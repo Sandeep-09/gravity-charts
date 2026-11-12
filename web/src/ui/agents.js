@@ -5,6 +5,7 @@ import { loadRegistry, registry } from '../chart/indicators.js';
 import { registerDrawingExtension, unregisterDrawingExtension } from '../chart/drawings.js';
 import { indicatorDefinition } from '../indicators/extensions.js';
 import { filterBuildHistory } from './agent-history.js';
+import { previousExtensionVersion } from './agent-versions.js';
 
 const terminal = new Set(['ready', 'failed', 'cancelled', 'interrupted']);
 const label = status => ({ queued: 'Queued', running: 'Building', validating: 'Checking', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' })[status] || status;
@@ -180,6 +181,7 @@ export class Agents {
     if (!job) { host.innerHTML = `<div class="agents-welcome">${icon('square', 40, 1)}<h3>Make the chart work your way.</h3><p>Describe a drawing tool or a calculated indicator. Choose your agent, follow its progress, and try the result here.</p><p class="agents-subtle">Completed builds stay in your library across reloads.</p></div>`; return; }
     const manifest = job.manifest, active = manifest && this.extensions.find(e => e.manifest && e.manifest.id === manifest.id);
     const installed = active && JSON.stringify(active.manifest) === JSON.stringify(manifest);
+    const previousVersion = previousExtensionVersion(active);
     const detailSignature = JSON.stringify({ job, active, root: this.app.active?.s.root });
     if (this.detailSignature === detailSignature && host.childElementCount) return;
     this.detailSignature = detailSignature;
@@ -189,13 +191,14 @@ export class Agents {
       ${job.error ? `<p class="agents-build-error" role="alert">${esc(job.error)}</p>` : ''}
       ${manifest ? `<canvas class="agents-preview" width="760" height="300" aria-label="Extension preview"></canvas><p class="agents-subtle">${manifest.kind === 'drawing' ? 'Drawing preview · drag the actual tool on your chart to use it.' : 'Preview uses the active chart’s available bars.'}</p>` : `<p class="agents-empty">${pr ? job.status === 'ready' ? 'The change passed its checks and is ready for review. Your live chart has not been changed.' : 'The pull request contains this build and its check results. Your live chart has not been changed.' : isTerminal ? 'This build did not produce a result. You can retry it.' : 'The agent is working in the background. You can close this panel.'}</p>`}
       ${pr ? `<p><a class="btn" href="${esc(pr)}" target="_blank" rel="noopener noreferrer">Open pull request</a></p>` : ''}
-      <div class="agents-actions">${!isTerminal ? '<button class="btn" data-cancel>Cancel build</button>' : ''}${job.status !== 'ready' && isTerminal ? '<button class="btn" data-retry>Retry build</button>' : ''}${manifest && job.status === 'ready' ? `<button class="btn primary" data-use>${installed ? (manifest.kind === 'drawing' ? 'Use tool' : 'Add to chart') : 'Install this version'}</button>` : ''}${active?.versions?.length > 1 ? '<button class="btn" data-rollback>Previous version</button>' : ''}</div>
+      <div class="agents-actions">${!isTerminal ? '<button class="btn" data-cancel>Cancel build</button>' : ''}${job.status !== 'ready' && isTerminal ? '<button class="btn" data-retry>Retry build</button>' : ''}${manifest && job.status === 'ready' ? `<button class="btn primary" data-use>${installed ? (manifest.kind === 'drawing' ? 'Use tool' : 'Add to chart') : 'Install this version'}</button>` : ''}${previousVersion ? '<button class="btn" data-rollback>Previous version</button>' : ''}${active ? '<button class="btn" data-disable>Disable extension</button>' : ''}</div>
       <p class="agents-subtle">${esc(job.provider || '')}${job.model ? ' · ' + esc(job.model) : ''} · ${esc(when(job.createdAt))}</p><p class="agents-action-error" role="alert"></p>`;
     const perform = action => async event => { const button = event.currentTarget; button.disabled = true; try { await action(); this.detailSignature = ''; await this.refresh(); } catch (error) { host.querySelector('.agents-action-error').textContent = error.message; } finally { button.disabled = false; } };
     const bind = (selector, action) => { const b = host.querySelector(selector); if (b) b.onclick = perform(action); };
     bind('[data-cancel]', () => this.request(`jobs/${encodeURIComponent(job.id)}/cancel`, {}));
     bind('[data-retry]', async () => { const r = await this.request(`jobs/${encodeURIComponent(job.id)}/retry`, {}); this.selection = (r.job || r).id; });
-    bind('[data-rollback]', () => this.request(`extensions/${encodeURIComponent(manifest.id)}/rollback`, {}));
+    bind('[data-rollback]', () => this.request(`extensions/${encodeURIComponent(manifest.id)}/rollback`, { version: previousVersion }));
+    bind('[data-disable]', () => this.request(`extensions/${encodeURIComponent(manifest.id)}/rollback`, { version: 0 }));
     bind('[data-use]', async () => {
       if (!installed) { await this.request(`jobs/${encodeURIComponent(job.id)}/activate`, {}); await this.refresh(); }
       if (manifest.kind === 'drawing') { this.app.setTool(manifest.id); this.dialog.close(); }
