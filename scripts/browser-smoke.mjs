@@ -14,7 +14,7 @@ const dir = mkdtempSync(join(tmpdir(), 'gravity-browser-')), children = [], fail
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 async function waitFor(fn, message, timeout=15000) { const start=Date.now();let error;while(Date.now()-start<timeout){try{const result=await fn();if(result)return result;}catch(e){error=e;}await sleep(100);}throw new Error(message+(error?' ('+error.message+')':'')); }
 async function port() {const s=http.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;}
-function child(command,args,env={}) {const p=spawn(command,args,{env:{...process.env,...env},stdio:['ignore','pipe','pipe']});p.stderr.on('data',c=>{if(process.env.GC_BROWSER_VERBOSE)process.stderr.write(c);});children.push(p);return p;}
+function child(command,args,env={}) {const p=spawn(command,args,{env:{...process.env,...env},stdio:['ignore','pipe','pipe']});p.stderrTail='';p.stderr.on('data',c=>{p.stderrTail=(p.stderrTail+c.toString()).slice(-6000);if(process.env.GC_BROWSER_VERBOSE)process.stderr.write(c);});p.on('error',error=>{p.startupError=error.message;});children.push(p);return p;}
 const rectangle={schemaVersion:1,id:'browser_zone',name:'Browser zone',kind:'drawing',base:'rect',style:{color:'#2563eb',fill:'#2563eb',fillAlpha:.12,width:2},extendRight:true};
 const average={schemaVersion:1,id:'browser_ema',name:'Browser EMA',kind:'indicator',position:'overlay',inputs:[{name:'period',label:'Period',type:'number',default:20,min:1,max:200}],plots:[{id:'ema',title:'EMA',type:'line',color:'#2563eb',expression:{op:'ema',source:{op:'field',name:'close'},period:{op:'input',name:'period'}}}]};
 const runner=new AgentRunner({dataDir:join(dir,'jobs'),makeInvocation:()=>({command:process.execPath,args:[],env:{}}),execute:async({prompt})=>{await sleep(100);const request=prompt.split('USER REQUEST (JSON string):').at(-1);return {stdout:JSON.stringify(/EMA/i.test(request)?average:rectangle)};}});
@@ -36,8 +36,10 @@ try {
   child(process.execPath,['scripts/preview.mjs'],{GC_PREVIEW_PORT:String(previewPort),GC_PREVIEW_MARKET_PORT:String(marketPort),GC_AGENT_PORT:String(agentPort),GC_AGENT_TOKEN:token});
   await waitFor(async()=>{const r=await fetch(`http://127.0.0.1:${previewPort}/`);return r.ok;},'Preview did not start');
   const chrome=process.env.CHROME_BIN||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome');
-  child(chrome,['--headless=new','--no-sandbox',`--remote-debugging-port=${cdpPort}`,`--user-data-dir=${join(dir,'chrome')}`,'--no-first-run','--no-default-browser-check','--disable-dev-shm-usage','about:blank']);
-  const target=await waitFor(async()=>{const pages=await(await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();return pages.find(p=>p.type==='page');},'Chromium did not start');
+  const browser=child(chrome,['--headless=new','--no-sandbox','--disable-gpu',`--remote-debugging-port=${cdpPort}`,`--user-data-dir=${join(dir,'chrome')}`,'--no-first-run','--no-default-browser-check','--disable-dev-shm-usage','about:blank']);
+  let target;
+  try { target=await waitFor(async()=>{const pages=await(await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();return pages.find(p=>p.type==='page');},'Chromium did not start',30000); }
+  catch(error) { throw new Error(error.message+'; exit='+browser.exitCode+'; '+(browser.startupError||browser.stderrTail)); }
   ws=new WebSocket(target.webSocketDebuggerUrl);await once(ws,'open');
   ws.addEventListener('message',event=>{const m=JSON.parse(event.data);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}if(m.method==='Runtime.exceptionThrown')failures.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);});
   await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
