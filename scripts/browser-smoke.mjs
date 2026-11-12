@@ -91,8 +91,12 @@ try {
     assert.equal(await evaluate("gravity.active.inds.list.some(i=>i.id==='browser_ema')"),true);
   });
   await check('disabling an extension removes its active calculation',async()=>{
-    await evaluate("fetch('/api/agents/extensions/browser_ema/rollback',{method:'POST',headers:{'Content-Type':'application/json'},body:'{\"version\":0}'}).then(r=>r.json()).then(()=>gravity.agents.refresh())");
+    await evaluate('gravity.agents.open()');
+    assert.equal(await evaluate("!!document.querySelector('[data-rollback]')"),false);
+    await click('[data-disable]');
+    await waitFor(()=>evaluate("!gravity.active.inds.list.some(i=>i.id==='browser_ema')"),'Disabled indicator remained active');
     assert.equal(await evaluate("gravity.active.inds.list.some(i=>i.id==='browser_ema')"),false);
+    await click('[data-close]');
   });
   await check('Agents remains usable at a narrow viewport',async()=>{
     await send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false});await evaluate('gravity.agents.open()');
