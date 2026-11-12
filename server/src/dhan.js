@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
-import { CONFIG, niftyInstrument, saveNiftyInstrument } from './config.js';
+import { CONFIG, niftyInstrument, saveNiftyInstrument, NIFTY_SPOT_INSTRUMENT } from './config.js';
 import { Book } from './book.js';
-import { parseDepth, parseQuotes, QuoteTracker, selectNiftyContract, instrumentKey, segmentByte, subscribeChunks, quoteTime } from './dhan-protocol.js';
+import { parseDepth, parseQuotes, QuoteTracker, selectNiftyContract, instrumentKey, segmentByte, subscribeChunks, quoteTime, indexQuoteTime } from './dhan-protocol.js';
 import { DhanUniverse, MASTER_URL } from './dhan-universe.js';
 import { refreshRegistry } from './registry.js';
 import { DepthAllocator, HistoryQueue } from './dhan-allocation.js';
@@ -19,9 +19,16 @@ export class DhanInstrumentState {
       quantityUnit: instrument.kind === 'EQ' ? 'shares' : 'lots', depthLevels: 5,
       recordedEvents: 0, receivedQuotes: 0, malformed: 0, historyBars: 0,
       dayDelta: 0, cvdCaptured: 0, capturedVolume: 0, gaps: [], errors: [] };
+    if (instrument.kind === 'INDEX') Object.assign(this.state, {
+      orderFlow: 'unavailable', classification: 'unavailable', quantityUnit: 'unavailable', depthLevels: 0,
+      volumeAvailable: false, oiAvailable: false, depthAvailable: false, footprintAvailable: false,
+      dayVolume: null, oi: null, dayDelta: null, cvdCaptured: null, capturedVolume: null,
+      recordedPriceEvents: 0, timestampSource: 'exchange',
+    });
   }
   resetConnection() { this.tracker.reset(); this.session = 'dhan:' + randomUUID(); this.seq = 0; }
   quote(q, now) {
+    if (this.instrument.kind === 'INDEX') return this.price(q, now);
     const ns = nseSession(now), previous = this.state.lastQuoteMs;
     if (this.state.date !== ns.date) {
       Object.assign(this.state, { date: ns.date, dayDelta: 0, cvdCaptured: 0, capturedVolume: 0, recordingStartedAt: null });
@@ -52,6 +59,32 @@ export class DhanInstrumentState {
     this.state.dayDelta += row[2] * row[3]; this.state.cvdCaptured = this.state.dayDelta;
     return [...row, this.session, seq];
   }
+  price(q, now) {
+    const clock = indexQuoteTime(q.rawTs, now, this.indexClockOffset), ns = nseSession(clock.ts);
+    if (clock.ts < (this.state.lastPriceMs || 0)) return null;
+    // Infer once from a fresh in-session sample. A late, closed-market snapshot
+    // cannot establish a clock convention for the next live session.
+    if (ns.open && Math.abs(now - clock.ts) < 60000) this.indexClockOffset = clock.offset;
+    const previous = this.state.lastQuoteMs;
+    if (previous && now - previous > 60000 && nseSession(now).open && nseSession(previous).open && istDate(previous) === ns.date) {
+      this.state.gaps.push({ from: previous, to: now }); this.state.gaps = this.state.gaps.slice(-20);
+    }
+    const price = Math.round(q.price / this.instrument.tick) * this.instrument.tick;
+    Object.assign(this.state, { date: ns.date, lastQuoteMs: now, lastPriceMs: clock.ts, lastTradeMs: null,
+      lastPrice: price, timestampOffsetMs: clock.offset });
+    this.state.receivedQuotes++;
+    if (this.referenceDate !== ns.date) this.updatePreviousClose(clock.ts);
+    if (!ns.open || !nseSession(now).open || now - clock.ts > 60000) return null;
+    const minute = Math.floor(clock.ts / 60000) * 60000, second = Math.floor(clock.ts / 1000) * 1000;
+    const update = (bar, t) => bar?.t === t
+      ? { ...bar, h: Math.max(bar.h, price), l: Math.min(bar.l, price), c: price }
+      : { t, o: price, h: price, l: price, c: price, v: null, bv: null, sv: null, n: 0,
+        volumeAvailable: false, flowCoverage: 'unavailable' };
+    this.minute = update(this.minute, minute); this.second = update(this.second, second);
+    this.state.recordedPriceEvents++;
+    return { t: clock.ts, price, timestampSource: 'exchange', timestampOffsetMs: clock.offset,
+      bar: { ...this.minute }, second: { ...this.second } };
+  }
   updatePreviousClose(ts) {
     this.referenceDate = istDate(ts);
     if (this.quotePreviousClose > 0 && (!this.quotePreviousDate || this.quotePreviousDate === this.referenceDate)) {
@@ -62,6 +95,7 @@ export class DhanInstrumentState {
     if (value > 0) { this.state.prevClose = value; this.state.chgReference = 'broker_previous_session_close'; }
   }
   setBook(levels, sides, now) {
+    if (this.instrument.kind === 'INDEX') return;
     if (!sides) return;
     let entry = this.books.get(levels);
     if (!entry) this.books.set(levels, entry = { book: new Book(this.instrument.tick), seen: {} });
@@ -84,9 +118,10 @@ export class DhanInstrumentState {
   snapshot(depth, orders, now = Date.now()) { const e = this.bestBook(now); return e ? { ...e.book.snapshot(Math.min(depth,e.levels),orders), depthLevels:e.levels } : null; }
   status(now = Date.now()) {
     const e = this.bestBook(now), s = this.state;
+    const eventAt=this.instrument.kind==='INDEX'?s.lastPriceMs:s.lastQuoteMs;
     return { ...s, symbol: this.symbol, securityId: this.instrument.securityId, expiry: this.instrument.expiry,
-      depthLevels: e?.levels || 5, lastEventAgeMs: s.lastQuoteMs ? now-s.lastQuoteMs : null,
-      lastQuoteAgeMs: s.lastQuoteMs ? now-s.lastQuoteMs : null,
+      depthLevels: this.instrument.kind === 'INDEX' ? 0 : e?.levels || 5, lastEventAgeMs: eventAt ? now-eventAt : null,
+      lastQuoteAgeMs: eventAt ? now-eventAt : null,
       lastDepthAgeMs: e && e.levels > 5 ? now-Math.min(e.seen.bids,e.seen.asks) : null, bookKnown: !!e, bookLevels:e?.book.levelCount()||0,
       flowCoverage: !s.capturedVolume ? 'unavailable' : Math.abs(s.capturedVolume-(s.dayVolume||0)) > .001 ? 'partial' : 'estimated' };
   }
@@ -120,6 +155,7 @@ export class DhanConnectionManager {
   }
   async start() {
     this.starting=true;
+    if(CONFIG.dhanSpotEnabled)this.addInstrument(NIFTY_SPOT_INSTRUMENT);
     const nifty=niftyInstrument();
     if(nifty && Date.parse(nifty.expiry+'T15:30:00+05:30')>=Date.now()) this.setNifty(nifty);
     this.universe=new DhanUniverse({file:CONFIG.dhanUniverseFile,limit:CONFIG.dhanUniverseLimit,
@@ -147,7 +183,7 @@ export class DhanConnectionManager {
   }
   applyUniverse(data) {
     const wanted=new Set(data.instruments.map(i=>i.id));
-    for(const [id,s] of this.states)if(s.instrument.kind && !wanted.has(id))this.states.delete(id);
+    for(const [id,s] of this.states)if(['EQ','FUT'].includes(s.instrument.kind) && !wanted.has(id))this.states.delete(id);
     for(const i of data.instruments)this.addInstrument(i);
     this.onInstrument?.(this.nifty);
     if(!this.starting)this.rebuild();
@@ -233,7 +269,13 @@ export class DhanConnectionManager {
     const e=this.sockets.get(kind);if(e?.ws.readyState!==1)return;
     if(kind==='nifty200'||kind==='focus200') {
       for(const i of instruments)e.ws.send(JSON.stringify({RequestCode:code,ExchangeSegment:i.segment,SecurityId:String(i.securityId)}));
-    } else for(const m of subscribeChunks(instruments,code,kind==='depth20'?50:100))e.ws.send(JSON.stringify(m));
+    } else {
+      // Price-only indexes share the existing socket, but use ticker mode.
+      const prices=kind==='quote'?instruments.filter(i=>i.kind==='INDEX'):[];
+      const full=kind==='quote'?instruments.filter(i=>i.kind!=='INDEX'):instruments;
+      for(const m of subscribeChunks(full,code,kind==='depth20'?50:100))e.ws.send(JSON.stringify(m));
+      for(const m of subscribeChunks(prices,code===22?16:15))e.ws.send(JSON.stringify(m));
+    }
   }
   replaceSubscriptions(kind,ids) {
     const e=this.sockets.get(kind);if(!e)return;
@@ -256,7 +298,9 @@ export class DhanConnectionManager {
       if(q.type==='previous'){s.quotePreviousClose=q.prevClose;s.quotePreviousDate=s.state.lastTradeMs?istDate(s.state.lastTradeMs):null;s.state.prevClose=q.prevClose;s.state.chgReference='quote_previous_close';continue;}
       const previousGap=s.state.gaps.at(-1)?.to; const row=s.quote(q,now);
       if(s.state.gaps.at(-1)?.to!==previousGap)this.onGap?.(s.symbol,s.state.gaps);
-      if(row)this.onTrades?.(s.symbol,[row]);
+      if(row && s.instrument.kind==='INDEX') {
+        this.onPrice?.(s.symbol,row);
+      } else if(row)this.onTrades?.(s.symbol,[row]);
       this.postBook(s,now);
     }
   }
@@ -268,12 +312,13 @@ export class DhanConnectionManager {
     }
   }
   postBook(s,now) {
+    if(s.instrument.kind==='INDEX')return;
     if(s.instrument.kind && !this.open.includes(s.symbol))return;
     if(now-(s.lastBookPost||0)<CONFIG.bookPostMs)return;
     const book=s.snapshot(200,false,now);if(book){s.lastBookPost=now;this.onBook?.(s.symbol,book);}
   }
   setInterest({pins=this.pins,open=this.open,focus=null}={}) {
-    const stock=id=>this.states.get(id)?.instrument.kind;
+    const stock=id=>['EQ','FUT'].includes(this.states.get(id)?.instrument.kind);
     this.pins=pins.filter(stock);this.open=open.filter(stock);
     this.allocator.update({pins:this.pins,open:this.open,focus:stock(focus)?focus:null});
     this.syncDepth20();
@@ -299,7 +344,7 @@ export class DhanConnectionManager {
     }
     if(!this.lastRefresh||now-this.lastRefresh>=300000){
       this.lastRefresh=now;
-      for(const s of this.states.values())if(!s.instrument.kind||this.pins.includes(s.symbol)||this.open.includes(s.symbol))this.queueHistory(s,false);
+      for(const s of this.states.values())if(!s.instrument.kind||s.instrument.kind==='INDEX'||this.pins.includes(s.symbol)||this.open.includes(s.symbol))this.queueHistory(s,false);
     }
     const ns=nseSession(now);
     if(ns.minute>=930 && ns.state!=='Market holiday' && new Date(now+19800000).getUTCDay()%6!==0 && this.closedRefresh!==ns.date){
@@ -315,7 +360,7 @@ export class DhanConnectionManager {
     try {
       const c=credentials(),response=await fetch('https://api.dhan.co/v2/charts/intraday',{
         method:'POST',headers:{'access-token':c.token,'client-id':c.id,'Content-Type':'application/json'},
-        body:JSON.stringify({securityId:i.securityId,exchangeSegment:i.segment,instrument:i.kind==='EQ'?'EQUITY':i.kind==='FUT'?'FUTSTK':'FUTIDX',interval:'1',oi:i.kind!=='EQ',
+        body:JSON.stringify({securityId:i.securityId,exchangeSegment:i.segment,instrument:i.kind==='INDEX'?'INDEX':i.kind==='EQ'?'EQUITY':i.kind==='FUT'?'FUTSTK':'FUTIDX',interval:'1',oi:i.kind!=='EQ'&&i.kind!=='INDEX',
           fromDate:istDate(now-(initial?(i.kind?CONFIG.dhanStockHistoryDays:7):1)*86400000)+' 09:15:00',toDate:istDate(now)+' 15:30:00'}),signal:AbortSignal.timeout(25000)});
       if([401,403].includes(response.status)){this.expired(response.status);throw new Error('auth');}
       if(response.status===429){this.historyQueue.pause(60000);throw new Error('rate');}
@@ -324,8 +369,8 @@ export class DhanConnectionManager {
       const rows=[];
       for(let n=0;n<data.timestamp.length;n++){
         const t=data.timestamp[n]*1000;if(t>=Math.floor(now/60000)*60000)continue;
-        const row=[t,data.open[n],data.high[n],data.low[n],data.close[n],data.volume[n]/i.lotSize,data.open_interest?.[n]??null];
-        if(!row.slice(0,6).every(Number.isFinite))throw new Error('history');rows.push(row);
+        const row=[t,data.open[n],data.high[n],data.low[n],data.close[n],i.kind==='INDEX'?null:data.volume[n]/i.lotSize,i.kind==='INDEX'?null:data.open_interest?.[n]??null];
+        if(!row.slice(0,i.kind==='INDEX'?5:6).every(Number.isFinite))throw new Error('history');rows.push(row);
       }
       if(this.stopped||this.states.get(s.symbol)!==s)return;
       if(i.kind) {
@@ -340,7 +385,7 @@ export class DhanConnectionManager {
   status(symbol=this.nifty?.symbol) {
     const s=this.states.get(symbol);return s?{...s.status(),connections:{...this.connections,...(!s.instrument.kind ? {depth:this.connections.nifty200} : {})},errors:this.errors}:{};
   }
-  watchlist() { const now=Date.now();return [...this.states.values()].filter(s=>s.instrument.kind).map(s=>s.watch(now)); }
+  watchlist() { const now=Date.now();return [...this.states.values()].filter(s=>['EQ','FUT'].includes(s.instrument.kind)).map(s=>s.watch(now)); }
   diagnostics() {
     const now=Date.now(),stocks=[...this.states.values()].map(s=>s.status(now));
     const stale=stocks.filter(s=>s.lastQuoteAgeMs==null||s.lastQuoteAgeMs>60000);

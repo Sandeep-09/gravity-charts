@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Gravity Chart</title>
-  <meta name="description" content="Gravity: live order-flow charts for CME NQ and GC">
+  <meta name="description" content="Gravity: NQ and GC on Probe, Nifty index and futures, and NSE cash stocks">
   <link rel="icon" href="assets/gravity-mark.svg" type="image/svg+xml">
   <script>
     // Fire every first-load request in parallel before any module loads (one tunnel round trip is about 0.45 s).
@@ -17,7 +17,8 @@
         var ws = st && st.workspaces && st.workspaces[st.ws || 0];
         var c = (ws && ws.charts && ws.charts[ws.active || 0]) || { root: 'NQ', tf: 300 };
         var requested = new URLSearchParams(location.search).get('symbol');
-        var root = (['NQ', 'GC', 'NIFTY'].includes(requested) || /^(EQ|FUT):[^\s:]+$/.test(requested || '')) ? requested : c.root || 'NQ';
+        var root = (['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT'].includes(requested) || /^(EQ|FUT):[^\s:]+$/.test(requested || '')) ? requested : c.root || 'NQ';
+        root = root.replace(/^FUT:/, 'EQ:');
         var tf = root === 'NIFTY' && (!st || !st.niftyComparisonVersion) ? 300 : c.tf || 300, tfms = tf * 1000, now = Date.now();
         var sp = c.spacing || 6, single = !ws || !ws.layout || ws.layout === 'l1';
         var plotW = Math.max(300, (window.innerWidth || 1400) - 52 - 80 - (st && st.panels && st.panels.length ? 420 : 0)) / (single ? 1 : 2);
@@ -69,6 +70,8 @@
   <link rel="preload" href="vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="vendor/fonts/barlow-semi-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles/app.css">
+  <link rel="stylesheet" href="styles/watchlist.css">
+  <link rel="stylesheet" href="styles/chart-presentation.css">
   <link rel="stylesheet" href="styles/drawings.css">
   <link rel="stylesheet" href="styles/agents.css">
   <!-- PRELOAD -->

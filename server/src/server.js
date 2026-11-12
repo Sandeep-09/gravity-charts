@@ -1,4 +1,5 @@
 import { DhanOptions } from './dhan-options.js';
+import { MarketGateway } from './market-gateway.js';
 import { createAgentProxy } from './agent-proxy.js';
 import { volIndex, cot, fred, openInterest } from './extdata/index.js';
 // Gravity Chart server: HTTP API (/api/*), WebSocket (/ws) and the static web app (/), on 127.0.0.1 only.
@@ -23,6 +24,7 @@ import { KronosClient } from './kronos.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STARTED = Date.now();
+const markets = new MarketGateway({ upstream: process.env.GC_DHAN_UPSTREAM || '' });
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 process.on('uncaughtException', (e) => log('[main] uncaught', e && e.stack ? e.stack : e));
@@ -69,6 +71,9 @@ function onWorkerMessage(m) {
         if (b.length > 200000) b.splice(0, b.length - 100000);
         break;
       }
+      case 'price':
+        for (const c of clients) if (c.subs.has(m.sym)) sendRaw(c, JSON.stringify({ ...m, ch: 'price', symbol: m.sym }));
+        break;
       case 'book':
         latestBook.set(m.sym, { ts: m.ts, bids: m.bids, asks: m.asks, depthLevels: m.depthLevels });
         broadcastBook(m.sym);
@@ -172,7 +177,8 @@ function refreshSummaries() {
     .finally(() => { summaryCache.pending = null; });
   return summaryCache.pending;
 }
-function symbols() {
+function symbols() { return markets.symbols(localSymbols()); }
+function localSymbols() {
   if (Date.now() - symCache.at < 1000 && symCache.v) return symCache.v;
   const now = Date.now();
   const sOpen = sessionStart(now);
@@ -185,8 +191,9 @@ function symbols() {
     out.push({
       symbol: sym, root, name: m.name, exchange: exchangeOf(root), tick: m.tick, pointValue: m.pointValue, decimals: m.decimals,
       live: !!(st && st.lastEventAgeMs != null && st.lastEventAgeMs < 60000),
-      lastPrice: st?.lastPrice ?? (last ? last.price : null), lastTs: st?.lastTradeMs ?? (last ? last.ts : null), prevClose: st?.prevClose ?? prev, dayVolume: st?.dayVolume ?? day.volume,
+      lastPrice: st?.lastPrice ?? (last ? last.price : null), lastTs: (root === 'NIFTY_SPOT' ? st?.lastPriceMs : st?.lastTradeMs) ?? (last ? last.ts : null), prevClose: st?.prevClose ?? prev, dayVolume: st?.dayVolume ?? day.volume,
       session: { tz: m.tz || 'America/New_York', open: m.open || '18:00', close: m.close || '17:00', rthOpen: m.rthOpen, rthClose: m.rthClose },
+      ...(root === 'NIFTY_SPOT' ? { ...m, dayVolume:null, lastQuoteAgeMs:st?.lastQuoteAgeMs ?? st?.lastEventAgeMs ?? null } : {}),
       ...(root === 'NIFTY' ? { provider: 'Dhan', bookType: 'MBP', depthLevels: 200, orderFlow: 'estimated', quantityUnit: 'lots', currency: 'INR',
         tz: m.tz, kind: 'FUTIDX', underlying: 'NIFTY', classification: CONFIG.dhanClassification, lotSize: m.lotSize, securityId: niftyInstrument()?.securityId, expiry: niftyInstrument()?.expiry, tradingSymbol: niftyInstrument()?.tradingSymbol,
         oi: st?.oi ?? null, recordingStartedAt: st?.recordingStartedAt ?? null } : {}),
@@ -224,7 +231,8 @@ const eld = monitorEventLoopDelay({ resolution: 20 });
 eld.enable();
 
 let statusCache = { at: 0, v: null };
-function statusPayload() {
+function statusPayload() { return markets.mergedStatus(localStatusPayload()); }
+function localStatusPayload() {
   if (Date.now() - statusCache.at < 1000 && statusCache.v) return statusCache.v;
   const now = Date.now();
   const sOpen = sessionStart(now);
@@ -235,6 +243,7 @@ function statusPayload() {
     const tradesToday = summaryCache.values[sym]?.day.trades ?? null;
     syms.push({
       symbol: sym, root,
+      ...(root === 'NIFTY_SPOT' ? { provider:'Dhan', kind:'INDEX', depthLevels:0, volumeAvailable:false, orderFlow:'unavailable', lastQuoteAgeMs:st.lastQuoteAgeMs, timestampOffsetMs:st.timestampOffsetMs, historyBars:st.historyBars, historyError:st.historyError, feedErrors:st.errors || [] } : {}),
       ...(root === 'NIFTY' ? { provider: 'Dhan', classification: st.classification, depthLevels: st.depthLevels, connections: st.connections, lastDepthAgeMs: st.lastDepthAgeMs, orderFlow: 'estimated',
         quantityUnit: 'lots', oi: st.oi, dayVolume: st.dayVolume, recordingStartedAt: st.recordingStartedAt, recordedEvents: st.recordedEvents,
         historyBars: st.historyBars, historyError: st.historyError, feedErrors: st.errors || [], malformed: st.malformed } : {}),
@@ -347,6 +356,12 @@ const kronos = new KronosClient({ history });
 async function api(req, res, url) {
   const q = url.searchParams;
   const now = Date.now();
+  const cancel = new AbortController();
+  const abort = () => cancel.abort();
+  res.once('close', abort);
+  let routed;
+  try { routed = await markets.api(url, localSymbols(), cancel.signal); } finally { res.removeListener('close', abort); }
+  if (routed) return sendJson(req, res, routed.code, routed.body, routed.headers);
   switch (url.pathname) {
     case '/api/ext/volindex':
       return sendJson(req, res, 200, await volIndex(q.get('symbol') || 'NQ'));
@@ -550,9 +565,10 @@ function sendRaw(c, str) {
 function onConnection(ws) {
   const c = { ws, subs: new Map(), alive: true, lastPong: Date.now() };
   clients.add(c);
+  c.market = markets.attach(m => sendRaw(c, JSON.stringify(m)), localSymbols, localStatusPayload);
   ws.on('pong', () => { c.lastPong = Date.now(); });
   ws.on('error', () => {});
-  ws.on('close', () => { clients.delete(c); updateWorkerDepth(); });
+  ws.on('close', () => { c.market?.close(); clients.delete(c); updateWorkerDepth(); });
   ws.on('message', (data, isBinary) => {
     if (isBinary) return;
     let m;
@@ -564,6 +580,10 @@ function onConnection(ws) {
 
 function onClientMessage(c, m) {
   if (!m || typeof m !== 'object') return;
+  if (c.market?.handle(m)) {
+    if (m.op === 'focus') { c.focus = null; updateWorkerDepth(); }
+    return;
+  }
   if (m.op === 'subscribe' && Array.isArray(m.channels) && m.channels.includes('watch')) {
     c.watch = true;
     sendRaw(c, JSON.stringify({ ch: 'watch', full: true, rows: ingestStatus.watchlist || [], pins: ingestStatus.dhan?.pins || [] }));
@@ -697,7 +717,7 @@ setInterval(() => {
 }, 15000);
 
 // ---------------- start ----------------
-await refreshSummaries();
+await Promise.all([refreshSummaries(), markets.start()]);
 setInterval(refreshSummaries, 1000).unref();
 startWorker();
 startBackfill();
@@ -708,6 +728,7 @@ function shutdown(sig) {
   if (shuttingDown) return;
   shuttingDown = true;
   log(`[main] ${sig}: shutting down`);
+  markets.close();
   history.close().catch((e) => log('[main] history shutdown', e.message));
   try { if (backfill) backfill.kill('SIGTERM'); } catch { /* gone */ }
   try { if (worker) { worker.postMessage({ type: 'shutdown' }); setTimeout(() => { try { worker && worker.terminate(); } catch { /* gone */ } }, 1200); } } catch { /* gone */ }

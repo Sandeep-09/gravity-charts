@@ -10,7 +10,20 @@ After checks pass and the maintained branch is clean:
 2. Run `server/deploy.sh` (`GC_DEPLOY_HOST` defaults to `kira`). It synchronizes source, preserves runtime `server/data` and dependencies, installs dependencies only when the lock changes, and restarts only `gravity-chart.service`.
 3. Check `/api/status`, both NQ/GC event ages and book availability, the UI, and the agent proxy. Keep the source backup and release commit id for rollback.
 
-The Nifty service and unrelated dashboards are separate deployments; this script does not restart them. `server/data/nse-holidays.json` is maintained source metadata and is copied explicitly.
+The Nifty recorder remains a separate service; this script does not restart it. When changing shared Dhan source, explicitly restart `gravity-nifty.service` after synchronization and verify its existing socket budget and credentials. Unrelated dashboards are separate deployments. `server/data/nse-holidays.json` is maintained source metadata and is copied explicitly.
+
+## Unified market origin
+
+The maintained installation runs Probe on `gravity-chart.service` (`8791`) and Dhan on `gravity-nifty.service` (`8793`), using the same deployed source and separate data directories. Keep Dhan disabled on the Probe process. A dedicated `40-unified-markets.conf` drop-in on the main service sets:
+
+```ini
+[Service]
+Environment=GC_DHAN_UPSTREAM=http://127.0.0.1:8793
+```
+
+The gateway merges only Dhan-owned index/futures/cash symbols; it excludes stock-futures watchlist rows and never overrides Probe NQ/GC metadata. It uses loopback HTTP/WebSocket connections rather than new broker sockets. Restart the main service after changing the drop-in. The Dhan process defaults to the additional `NIFTY_SPOT` ticker on its existing quote socket; index depth is unavailable.
+
+Back up both services' unit/drop-in configuration before the first unified deployment. Validate `/api/symbols` at `8791` contains NQ, GC, NIFTY, NIFTY_SPOT and EQ stocks without FUT stock rows, inspect `/api/status`, and open each market through the main URL. A rollback restores source plus that dedicated drop-in, retaining both data directories.
 
 ## Agent worker on the Mac
 

@@ -39,6 +39,7 @@ export const CONFIG = {
   dhanStockHistoryDays: Math.max(1, Math.min(90, num('GC_DHAN_STOCK_HISTORY_DAYS', 7))),
   retentionDaysDhanStocks: num('GC_RETENTION_DAYS_DHAN_STOCKS', 14),
   dhanEnabled: env.GC_DHAN_ENABLED === '1',
+  dhanSpotEnabled: env.GC_DHAN_SPOT_ENABLED !== '0',
   dhanClassification: env.GC_DHAN_CLASSIFICATION === 'quote-tick' ? 'quote-tick' : 'tick',
   dhanCredentials: env.GC_DHAN_CREDENTIALS || path.join(os.homedir(), '.config/dhan-mcp/credentials'),
   dhanInstrumentFile: env.GC_DHAN_INSTRUMENT || path.join(env.GC_DATA_DIR || path.join(SERVER_DIR, 'data'), 'dhan-nifty.json'),
@@ -59,6 +60,15 @@ export function saveNiftyInstrument(instrument) {
   niftyCache = instrument; niftyReadAt = Date.now();
 }
 
+// Public NSE INDEX row verified in Dhan's official compact master on 2026-11-12.
+// INDEX ticks are already in index points, unlike the derivative tick column.
+// https://images.dhan.co/api-data/api-scrip-master.csv
+export const NIFTY_SPOT_INSTRUMENT = Object.freeze({
+  id: 'NIFTY_SPOT', symbol: 'NIFTY_SPOT', root: 'NIFTY_SPOT', name: 'Nifty 50 Index',
+  underlying: 'NIFTY', kind: 'INDEX', segment: 'IDX_I', securityId: '13',
+  tradingSymbol: 'NIFTY', tick: .05, lotSize: 1, expiry: null,
+});
+
 // Static instrument metadata, keyed by root.
 export const META = {
   NQ: { name: 'E-mini Nasdaq-100', exchange: 'CME', tick: 0.25, pointValue: 20, decimals: 2, rthOpen: '09:30', rthClose: '16:00' },
@@ -67,6 +77,11 @@ export const META = {
     get pointValue() { return niftyInstrument()?.lotSize || 65; }, get lotSize() { return niftyInstrument()?.lotSize || 65; },
     decimals: 2, rthOpen: '09:15', rthClose: '15:30', tz: 'Asia/Kolkata', open: '09:15', close: '15:30',
     currency: 'INR', provider: 'Dhan', quantityUnit: 'lots', orderFlow: 'estimated', bookType: 'MBP' },
+  NIFTY_SPOT: { ...NIFTY_SPOT_INSTRUMENT, exchange: 'NSE', pointValue: 1, decimals: 2,
+    rthOpen: '09:15', rthClose: '15:30', tz: 'Asia/Kolkata', open: '09:15', close: '15:30',
+    currency: 'INR', provider: 'Dhan', quantityUnit: 'unavailable', orderFlow: 'unavailable',
+    volumeAvailable: false, oiAvailable: false, depthAvailable: false, footprintAvailable: false,
+    bookType: 'unavailable', depthLevels: 0 },
 };
 
 export const TFS = [1, 5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 14400, 86400];

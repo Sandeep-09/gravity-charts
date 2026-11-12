@@ -46,6 +46,18 @@ try {
   const state={workspaces:[{id:1,name:'Browser test',layout:'l1',active:0,charts:[{root:'NQ',tf:300,type:'candles',ofv:1,heatv:2,volume:true,svp:false,bubbles:false,studyHidden:{kronos:true},indicators:[],spacing:7}]}],ws:0,panels:[],chartSettingsVersion:1,niftyWorkspaceAdded:true,niftyComparisonVersion:1,theme:'dark'};
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('gravity-test-seeded')){localStorage.clear();localStorage.setItem('gravity.state',${JSON.stringify(JSON.stringify(state))});sessionStorage.setItem('gravity-test-seeded','1');}`});
   await send('Page.navigate',{url:`http://127.0.0.1:${previewPort}/?symbol=NQ`});await chartReady();
+  await check('one footer Agents entry, transparent legend, and local indicator previews',async()=>{
+    assert.equal(await evaluate('document.querySelectorAll("#topbar [data-open-agents]").length'),0);
+    assert.equal(await evaluate('document.querySelectorAll("#statusbar [data-open-agents]").length'),1);
+    assert.equal(await evaluate('document.querySelector(".agents-icon").complete && document.querySelector(".agents-icon").naturalWidth>0'),true);
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".lg-rows")).backgroundColor'),'rgba(0, 0, 0, 0)');
+    assert.equal(await evaluate('getComputedStyle(document.querySelector(".lg-rows")).backdropFilter'),'none');
+    await evaluate('gravity.openIndicatorsDialog()');
+    await waitFor(()=>evaluate('document.querySelectorAll(".ind-thumb img").length>5'),'Indicator previews missing');
+    await waitFor(()=>evaluate('[...document.querySelectorAll(".ind-thumb img")].slice(0,3).every(i=>i.complete&&i.naturalWidth>0)'),'Indicator previews failed to load');
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});
+  });
   await check('real pointer rectangle creation and north-edge resize',async()=>{
     await evaluate("gravity.setTool('rect')");
     const r=await evaluate('gravity.active.over.getBoundingClientRect().toJSON()');

@@ -1,6 +1,8 @@
+import { indicatorArtwork } from './ui/indicator-art.js';
 import { applyColorPreset } from './chart/color-presets.js';
 import { T, applyTheme } from './chart/theme.js';
-import { migrateWatchlist, isStockId } from './data/watchlist.js';
+import { migrateUnifiedMarkets } from './data/unified-markets.js';
+import { migrateWatchlist, isStockId, cashStockId } from './data/watchlist.js';
 import { createChartSettings, migrateChartSettings, LayoutAutosave, shouldApplyDeepLink, chartSettingsUrl } from './data/chart-settings.js';
 // Gravity Chart — app shell: top bar, ticker bar, tool sidebar, chart grid, side panels, status bar, menus, dialogs.
 import { icon } from './icons.js';
@@ -73,10 +75,11 @@ class App extends Emitter {
       this.state.niftyWorkspaceAdded = true; this.save();
     }
     if (!this.state.niftyComparisonVersion) { applyNiftyComparisonPreset(this.state); this.save(); }
-    const requested = new URLSearchParams(location.search).get('symbol')?.toUpperCase();
+    migrateUnifiedMarkets(this.state, CHART_DEFAULT);
+    const requested = cashStockId(new URLSearchParams(location.search).get('symbol')?.toUpperCase());
     const applyRequested=shouldApplyDeepLink(this.state,requested);
     this.requestedStock = applyRequested && isStockId(requested) ? requested : null;
-    if (applyRequested && ['NQ', 'GC', 'NIFTY'].includes(requested)) {
+    if (applyRequested && ['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT'].includes(requested)) {
       const idx = this.state.workspaces.findIndex(w => w.charts.some(c => c.root === requested));
       if (idx >= 0) this.state.ws = idx;
     }
@@ -317,7 +320,6 @@ class App extends Emitter {
       <button class="tb-layouts" data-tip="Layouts" aria-label="Layouts"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="4"/><path d="M8 21h8"/></svg>${icon('chevron-down', 14, 2)}</button>
       <div class="tabs" role="tablist" aria-label="Workspaces"></div>
       <div class="tb-right">
-        <button class="tb-icon" data-open-agents data-tip="Build a tool or indicator" aria-label="Build with an agent">${icon('message-square-heart', 16, 1.5)}</button>
         <button class="tb-icon" data-act="shot" data-tip="Save a screenshot of the charts" aria-label="Screenshot">${icon('camera', 14, 1.5)}</button>
         <button class="tb-icon" data-act="settings" data-tip="Settings" aria-label="Settings">${icon('settings', 14, 1.5)}</button>
         <button class="tb-icon" data-act="status" data-tip="Server status" aria-label="Server status">${icon('activity', 14, 1.5)}</button>
@@ -326,7 +328,6 @@ class App extends Emitter {
       </div>`;
     el.querySelector('.tb-layouts').onclick = e => this.openLayoutMenu(e.currentTarget);
     el.querySelector('.brand').onclick = e => e.preventDefault();
-    el.querySelector('[data-open-agents]').onclick = () => this.agents.open();
     el.querySelector('[data-act=shot]').onclick = () => this.screenshot();
     el.querySelector('[data-act=status]').onclick = () => this.openStatusDialog();
     el.querySelector('[data-act=settings]').onclick = e => this.openAppMenu(e.currentTarget);
@@ -419,8 +420,8 @@ class App extends Emitter {
     const ch = this.active; if (!ch) return;
     const el = $('#tickerbar'), s = ch.s;
     const meta = hub.meta(s.root) || ch.sym.meta;
-    el.querySelector('.tk-symbol .ex').textContent = (meta.exchange || 'CME') + (meta.kind === 'EQ' ? '.EQ' : '.F');
-    el.querySelector('.tk-symbol .sym').textContent = s.root + (isStockId(s.root) ? '' : '1!');
+    el.querySelector('.tk-symbol .ex').textContent = (meta.exchange || 'CME') + (meta.kind === 'EQ' ? '.EQ' : meta.kind === 'INDEX' ? '.IDX' : '.F');
+    el.querySelector('.tk-symbol .sym').textContent = (s.root === 'NIFTY_SPOT' ? 'NIFTY' : meta.kind === 'EQ' ? (meta.underlying || s.root.slice(3)) : s.root) + (isStockId(s.root) || meta.kind === 'INDEX' ? '' : '1!');
     el.querySelector('.tk-vol .lbl').textContent = isDhanSymbol(s.root) ? (s.root === 'NIFTY' ? 'SESSION QTY ÷10' : 'SESSION VOLUME') : '24H VOLUME';
     const favs = this.state.favTfs || PILL_TFS;
     const pills = [...favs]; if (!pills.includes(s.tf)) pills.push(s.tf);
@@ -470,6 +471,7 @@ class App extends Emitter {
     const statuses = hub.status?.symbols;
     const ds = isDhanSymbol(ch.s.root) ? (hub.watchlist.get(ch.s.root) || (Array.isArray(statuses) ? statuses : Object.values(statuses || {})).find(s => s.symbol === ch.sym.meta.symbol)) : null;
     const vol = ds?.dayVolume ?? ((meta.dayVolume || 0) + (sym.dayVolLive || 0));
+    el.querySelector('.tk-vol').style.display = meta.volumeAvailable === false || meta.kind === 'INDEX' ? 'none' : '';
     el.querySelector('.tk-vol .val').textContent = fmtVol(vol) + (ch.s.root === 'NIFTY' ? ' scaled units' : ' ' + (ch.sym.meta.quantityUnit || 'contracts'));
     document.title = (last != null ? fmtPrice(last, meta.decimals) + ' · ' : '') + ch.s.root + ' · Gravity';
   }
@@ -508,7 +510,7 @@ class App extends Emitter {
   buildStatus() {
     $('#statusbar').innerHTML = `
       <div class="sb-left">
-        <button class="sb-btn" data-open-agents aria-label="Agents" data-tip="Build history and agents">${icon('code-xml', 16, 1.6)}<span>Agents</span></button>
+        <button class="sb-btn" data-open-agents aria-label="Agents" data-tip="Build history and agents"><img src="/assets/icons/bot-message-square.svg" width="17" height="17" alt="" class="agents-icon"><span>Agents</span></button>
         <button class="sb-btn" data-k="undo" aria-label="Undo" data-tip="Undo" data-kbd="⌘Z" disabled>${icon('undo-2', 16, 1.6)}</button>
         <button class="sb-btn" data-k="redo" aria-label="Redo" data-tip="Redo" data-kbd="⌘⇧Z" disabled>${icon('redo-2', 16, 1.6)}</button>
         <span class="sb-src">Rithmic · CME</span>
@@ -750,25 +752,25 @@ class App extends Emitter {
     openDialog((d, close) => {
       d.style.width = 'min(640px, calc(100vw - 32px))';
       const cur = this.active.s.root;
-      d.innerHTML = `<div class="seg" role="tablist"><button class="active" role="tab">All</button><button role="tab">Futures</button></div>
-        <label class="search-card">${icon('search', 20, 1.8)}<span style="font-size:11px;color:var(--text-warm-sub);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:2px 9px;font-weight:600;white-space:nowrap">${escapeHTML(cur)}1!</span><input type="text" placeholder="Search symbol or company" value="${escapeHTML(initial)}" aria-label="Search symbols"></label>
+      d.innerHTML = `<div class="seg" role="tablist"><button class="active" role="tab">All</button><button role="tab">Indices & futures</button><button role="tab">Cash stocks</button></div>
+        <label class="search-card">${icon('search', 20, 1.8)}<span style="font-size:11px;color:var(--text-warm-sub);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:2px 9px;font-weight:600;white-space:nowrap">${escapeHTML(cur.replace('EQ:', '').replace('NIFTY_SPOT','Nifty Index'))}</span><input type="text" placeholder="Search symbol or company" value="${escapeHTML(initial)}" aria-label="Search symbols"></label>
         <div class="list-card" role="listbox"><div class="rows"></div><div class="foot-hints"><span><span class="kbdh">↑↓</span> Navigate</span><span><span class="kbdh">↵</span> Open</span><span><span class="kbdh">ESC</span> Close</span></div></div>`;
       const inp = d.querySelector('input'), body = d.querySelector('.rows');
-      let kb = 0, rows = [];
+      let kb = 0, rows = [], market = 'All';
       const pick = root => { close(); if (isStockId(root)) return this.openStock(root); this.active.setSymbol(root); this.renderTicker(); this.dock.sync(this.state.panels, root); this.renderTabs(); };
       const render = () => {
         const q = inp.value.trim().toUpperCase();
         const metas = [...hub.symbols.values()];
         if (!metas.length) metas.push({ root: 'NQ', symbol: 'NQ', name: 'E-mini Nasdaq-100', exchange: 'CME', decimals: 2 }, { root: 'GC', symbol: 'GC', name: 'Gold', exchange: 'COMEX', decimals: 1 });
-        rows = metas.filter(m => !q || m.root.includes(q) || (m.symbol || '').includes(q) || (m.name || '').toUpperCase().includes(q)).slice(0, 30);
+        rows = metas.filter(m => m.kind !== 'FUT' && !m.root.startsWith('FUT:') && (market === 'All' || (market === 'Cash stocks' ? m.kind === 'EQ' : m.kind !== 'EQ')) && (!q || m.root.includes(q) || (m.symbol || '').includes(q) || (m.name || '').toUpperCase().includes(q))).slice(0, 30);
         kb = Math.min(kb, Math.max(0, rows.length - 1));
         body.innerHTML = rows.map((m, i) => {
           const st = hub.states.get(m.root);
           const last = st && st.lastPrice != null ? st.lastPrice : m.lastPrice;
           const pct = last != null && m.prevClose ? (last - m.prevClose) / m.prevClose * 100 : null;
           return `<div class="sym-row${i === kb ? ' kb' : ''}" data-root="${m.root}" role="option" aria-selected="${i === kb}">
-            <span class="sym-logo ${m.root.toLowerCase()}">${escapeHTML(m.root)}</span>
-            <div style="flex:1;min-width:0"><div class="t">${escapeHTML(m.root)}${isStockId(m.root) ? '' : '1!'} <span style="color:var(--text-table);font-weight:500;font-size:13px">${escapeHTML(m.symbol || '')}</span></div><div class="s">${escapeHTML(m.name || '')} · ${m.kind === 'EQ' ? 'Cash' : 'Futures'} · ${escapeHTML(m.exchange || '')}</div></div>
+            <span class="sym-logo ${m.root.toLowerCase()}">${escapeHTML(m.root === 'NIFTY_SPOT' ? 'N50' : (m.underlying || m.root).slice(0,5))}</span>
+            <div style="flex:1;min-width:0"><div class="t">${escapeHTML(m.kind === 'EQ' ? (m.underlying || m.root.slice(3)) : m.root === 'NIFTY_SPOT' ? 'Nifty Index' : m.root === 'NIFTY' ? 'Nifty Futures' : m.root)} <span style="color:var(--text-table);font-weight:500;font-size:13px">${escapeHTML(m.symbol || '')}</span></div><div class="s">${escapeHTML(m.name || '')} · ${m.kind === 'EQ' ? 'Cash stock · Dhan' : m.kind === 'INDEX' ? 'Index · Dhan' : m.provider === 'Dhan' ? 'Futures · Dhan' : 'Futures · Probe'} · ${escapeHTML(m.exchange || '')}</div></div>
             <canvas class="spark" data-root="${m.root}" width="184" height="80" style="width:92px;height:40px"></canvas>
             <div class="px"><div class="v">${last != null ? fmtPriceComma(last, m.decimals) : '—'}</div><div class="c ${pct >= 0 ? 'r-up' : 'r-down'}">${pct != null ? (pct >= 0 ? '▲ +' : '▼ ') + pct.toFixed(2) + '%' : ''}</div></div>
           </div>`;
@@ -776,6 +778,7 @@ class App extends Emitter {
         body.querySelectorAll('.sym-row').forEach(r => r.onclick = () => pick(r.dataset.root));
         body.querySelectorAll('canvas.spark').forEach(c => this.drawSpark(c, c.dataset.root));
       };
+      d.querySelectorAll('.seg button').forEach(button => button.onclick = () => { market = button.textContent; kb = 0; d.querySelectorAll('.seg button').forEach(b => { b.classList.toggle('active', b === button); b.setAttribute('aria-selected', String(b === button)); }); render(); });
       inp.oninput = () => { kb = 0; render(); };
       inp.onkeydown = e => {
         if (e.key === 'ArrowDown') { kb = Math.min(rows.length - 1, kb + 1); render(); e.preventDefault(); }
@@ -808,10 +811,7 @@ class App extends Emitter {
         <div class="list-card"></div>`;
       const seg = d.querySelector('.seg'), inp = d.querySelector('input'), card = d.querySelector('.list-card'), cnt = d.querySelector('.cnt');
       const added = id => ch.inds.list.filter(i => i.id === id);
-      const thumb = def => {
-        const c = def.position === 'pane' ? '#cecece' : '#d97757';
-        return `<svg width="40" height="28" viewBox="0 0 40 28" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round">${def.position === 'pane' ? '<path d="M2 20 8 12l6 6 6-12 6 9 6-5 6 4"/><path d="M2 25h36" stroke="#3a3a3e"/>' : '<path d="M2 18c6-8 10 4 16-4s10-6 20-10"/><path d="M2 22c6-6 12 2 18-3s10-4 18-6" stroke="#5a5a60"/>'}</svg>`;
-      };
+      const thumb = def => indicatorArtwork(def);
       const renderSeg = () => {
         seg.innerHTML = ['All', ...groups].map(g => `<button role="tab" aria-selected="${g === tab}" class="${g === tab ? 'active' : ''}" data-g="${escapeHTML(g)}">${escapeHTML(g)}</button>`).join('');
         seg.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { tab = b.dataset.g; detail = null; render(); });
@@ -820,7 +820,7 @@ class App extends Emitter {
       const studyRowHTML = st => {
         const on = ch.studyOn(st.id);
         return `<div class="ind-row" data-sid="${st.id}" role="button" tabindex="0">
-          <span class="ind-thumb">${thumb({ position: st.position })}</span>
+          <span class="ind-thumb">${thumb(st)}</span>
           <div class="grow"><div class="t">${escapeHTML(studyTitle(st, ch.s.root))}<span class="badge-of">BUILT-IN</span></div><div class="d desc">${escapeHTML(studyDescription(st, ch.s.root))}</div><div class="m">Order Flow · ${st.position === 'pane' ? 'Own pane' : 'On price'} · no slot</div></div>
           <div class="ind-add">${on ? `<button class="pill-btn outline" data-srm="${st.id}">Remove</button>` : `<button class="pill-btn" data-sadd="${st.id}">Add</button>`}<small>free</small></div></div>`;
       };
@@ -852,6 +852,7 @@ class App extends Emitter {
         const vals = ch.studyIn(id);
         if (id === 'bubbles') vals.min = ch.studyIn('bubbles').min;
         card.innerHTML = `<button class="back-pill">${icon('chevron-left', 16, 2)} Back</button>
+          ${indicatorArtwork(st, { detail: true })}
           <div class="detail-title">${escapeHTML(studyTitle(st, ch.s.root))}</div>
           <div class="detail-meta">Order Flow · built in · ${st.position === 'pane' ? 'Own pane' : 'On price'} · ${on ? 'on this chart' : 'not on this chart'}</div>
           <div class="detail-desc">${escapeHTML(studyDescription(st, ch.s.root))}</div>
@@ -870,6 +871,7 @@ class App extends Emitter {
         const ind = det.uid ? ch.inds.list.find(x => x.uid === det.uid) : null;
         const vals = { ...defaultInputsFor(det.id), ...(ind ? ind.inputs : {}) };
         card.innerHTML = `<button class="back-pill">${icon('chevron-left', 16, 2)} Back</button>
+          ${indicatorArtwork(def, { detail: true })}
           <div class="detail-title">${escapeHTML(def.title)}</div>
           <div class="detail-meta">${escapeHTML(def.group || '')} · ${def.position === 'pane' ? 'Own pane' : 'On price'}</div>
           ${def.description ? `<div class="detail-desc">${escapeHTML(def.description)}</div>` : ''}

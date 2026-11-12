@@ -31,7 +31,7 @@ export class Legend {
     const names = def.titleInputs || (def.inputs || []).filter(i => i.type === 'number' || i.type === 'source').slice(0, 2).map(i => i.name);
     const args = names.map(nm => ind.inputs[nm]).filter(v => v != null && v !== '').join(', ');
     return `<div class="lg-ind${ind.visible ? '' : ' off'}" data-uid="${ind.uid}">
-      <span class="lg-ind-name">${escapeHTML(def.shortTitle || def.title)}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</span>
+      <button class="lg-ind-name" data-act="cfg" aria-label="${escapeHTML(def.title)} settings">${escapeHTML(def.shortTitle || def.title)}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</button>
       <span class="lg-ind-vals"></span>
       <span class="lg-ind-btns">
         <button data-act="vis" aria-label="${ind.visible ? 'Hide' : 'Show'}" data-tip="${ind.visible ? 'Hide' : 'Show'}">${icon(ind.visible ? 'eye' : 'eye-off', 12, 1.8)}</button>
@@ -55,7 +55,7 @@ export class Legend {
     const st = STUDY[id], hidden = !!(this.ch.s.studyHidden && this.ch.s.studyHidden[id]);
     const args = this.studyArgs(id);
     return `<div class="lg-ind${hidden ? ' off' : ''}" data-sid="${id}">
-      <span class="lg-ind-name">${escapeHTML(studyTitle(st, this.ch.s.root))}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</span>
+      <button class="lg-ind-name" data-act="cfg" aria-label="${escapeHTML(studyTitle(st, this.ch.s.root))} settings">${escapeHTML(studyTitle(st, this.ch.s.root))}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</button>
       <span class="lg-ind-vals"></span>
       <span class="lg-ind-btns">
         <button data-act="vis" aria-label="${hidden ? 'Show' : 'Hide'}" data-tip="${hidden ? 'Show' : 'Hide'}">${icon(hidden ? 'eye-off' : 'eye', 12, 1.8)}</button>
@@ -71,21 +71,22 @@ export class Legend {
     const studies = ch.activeStudies().filter(id => STUDY[id].position !== 'pane');
     const nInd = overlays.length + studies.length;
     const stock = meta.kind === 'EQ' || meta.kind === 'FUT';
+    const isIndex = meta.kind === 'INDEX' || meta.volumeAvailable === false;
+    const future = !stock && !isIndex;
     const fpOn = s.type === 'footprint' && !s.studyHidden?.footprint && !ch.inds.hidesPrice();
     const fp = fpOn ? footprintDisplay(s, ch.footprintView(), ch._fpHint) : null;
     const live = this.liveState();
     const collapsed = !!s.legendCollapsed, indsOpen = s.legendInds === true; // indicator list starts collapsed
     this.el.innerHTML = `
       <div class="lg-title">
-        <span class="lg-sym">${escapeHTML(s.root)}${meta.kind === 'EQ' || meta.kind === 'FUT' ? '' : '<span class="lg-sym-sub">1!</span>'}</span>
+        <span class="lg-sym">${escapeHTML(s.root === 'NIFTY_SPOT' ? 'NIFTY' : s.root)}${future ? '<span class="lg-sym-sub">1!</span>' : ''}</span>
         <span class="lg-name">${escapeHTML(name)}</span>
         <span class="lg-exch" title="${escapeHTML(meta.exchange || 'CME')}">${escapeHTML((meta.exchange || 'CME').slice(0, 1))}</span>
         <span class="lg-div"></span>
         <button class="lg-tf" data-act="tf" aria-label="Interval">${tfLabel(s.tf)}${icon('chevron-down', 12, 2)}</button>
         <span class="chip lg-live ${live.cls}" data-tip="${escapeHTML(live.detail || (meta.provider === 'Dhan' ? 'Dhan quotes and aggregated MBP depth' : live.cls === 'on' ? 'Live CME data from the Rithmic MBO recorder' : 'Data feed status'))}"><i></i>${live.text}</span>
-        ${stock ? '' : `<span class="chip lg-contract" data-tip="Front contract">${escapeHTML(meta.symbol || s.root)}</span>`}
+        ${stock || isIndex ? '' : `<span class="chip lg-contract" data-tip="Front contract">${escapeHTML(meta.symbol || s.root)}</span>`}
         ${s.root === 'NIFTY' ? `<span class="chip" data-tip="Volumes are raw quantity divided by 10, matching the reference's manual divisor; these are not tradable lots (${meta.lotSize} units per lot). Price rows default to 25 ticks (₹2.50). Footprint, delta and CVD use an estimated tick-rule allocation of received quote-volume increments. Capture gaps and earlier OHLCV contain no recovered flow. Exact GoCharting equality is not verified.">Dhan · qty ÷10 · tick estimate</span>` : ''}
-        ${meta.kind === 'EQ' || meta.kind === 'FUT' ? `<button class="chip" data-act="cashfut" aria-label="Switch cash or futures">${meta.kind === 'EQ' ? 'Cash → Fut' : 'Fut → Cash'}</button>` : ''}
         ${fp ? `<span class="chip lg-fp" data-tip="${escapeHTML(fp.tip)}"><i></i><span class="lg-fp-label">${escapeHTML(fp.text)}</span>${s.studyInputs?.footprint?.zoomBehavior === 'Always footprint' ? `<span class="lg-fp-hint${fp.hint ? '' : ' hidden'}">· Zoom in for numbers</span>` : ''}</span>` : ''}
         <span class="lg-acts">
           <button data-act="addind" aria-label="Add indicator" data-tip="Add indicator">${icon('list-plus', 14, 2)}</button>
@@ -93,11 +94,12 @@ export class Legend {
           <button data-act="fold" aria-label="${collapsed ? 'Expand' : 'Collapse'} legend" data-tip="${collapsed ? 'Expand' : 'Collapse'} legend">${icon('unfold-vertical', 14, 2)}</button>
         </span>
       </div>
+      ${isIndex ? '<div class="lg-stock-source">Dhan · Index</div>' : ''}
       ${stock ? `<div class="lg-stock-source">Dhan · MBP · ${meta.kind === 'EQ' ? 'shares' : `lots (${meta.lotSize} shares)`} · Order flow: estimated (quote) · <span class="lg-dhan-depth"></span> · <span class="lg-capture"></span></div>` : ''}
       <div class="lg-rows${collapsed ? ' hidden' : ''}">
         <div class="lg-row lg-ohlc"></div>
         <div class="lg-row lg-vol"></div>
-        ${nInd ? `<div class="lg-grp" data-act="grp" role="button" tabindex="0">${nInd} indicator${nInd > 1 ? 's' : ''} <i></i>${icon(indsOpen ? 'chevron-down' : 'chevron-right', 12, 2)}</div>
+        ${nInd ? `<button class="lg-grp" data-act="grp" aria-expanded="${indsOpen}">${nInd} indicator${nInd > 1 ? 's' : ''} <i></i>${icon(indsOpen ? 'chevron-down' : 'chevron-right', 12, 2)}</button>
           <div class="lg-inds${indsOpen ? '' : ' hidden'}">${studies.map(id => this.studyRow(id)).join('')}${overlays.map(x => this.indRow(x)).join('')}</div>` : ''}
       </div>`;
     this.panesEl.innerHTML = ch.panes.filter(p => p.kind === 'ind' || p.kind === 'cvd').map(p => `<div class="pane-legend" style="top:${p.top + 4}px">${p.kind === 'cvd' ? this.studyRow('cvd') : this.indRow(p.ind)}</div>`).join('');
@@ -148,7 +150,7 @@ export class Legend {
     const cls = chg >= 0 ? 'up' : 'down';
     this.ohlcEl.innerHTML = `<span>O</span><b>${fmtPrice(b.o, d)}</b><span>H</span><b>${fmtPrice(b.h, d)}</b><span>L</span><b>${fmtPrice(b.l, d)}</b><span>C</span><b>${fmtPrice(b.c, d)}</b><b class="${cls}">${fmtSigned(chg, d)} (${fmtSigned(pct, 2)}%)</b>`;
     const delta = b.bv - b.sv;
-    this.volEl.innerHTML = `<span>Vol${ch.s.root === 'NIFTY' ? ' ÷10' : ''}</span><b>${fmtVol(b.v)}</b><span>Δ${isDhanSymbol(ch.s.root) ? ' est.' : ''}</span><b class="${delta >= 0 ? 'up' : 'down'}">${b.flowCoverage === 'unavailable' ? '—' : (delta > 0 ? '+' : '') + fmtVol(delta)}</b>${b.flowCoverage === 'unavailable' ? '<span>Historical OHLCV · no recorded flow</span>' : b.flowCoverage === 'partial' ? '<span>Partial flow coverage</span>' : ''}`;
+    this.volEl.innerHTML = ch.sym.meta.kind === 'INDEX' || ch.sym.meta.volumeAvailable === false ? '' : `<span>Vol${ch.s.root === 'NIFTY' ? ' ÷10' : ''}</span><b>${fmtVol(b.v)}</b><span>Δ${isDhanSymbol(ch.s.root) ? ' est.' : ''}</span><b class="${delta >= 0 ? 'up' : 'down'}">${b.flowCoverage === 'unavailable' ? '—' : (delta > 0 ? '+' : '') + fmtVol(delta)}</b>${b.flowCoverage === 'unavailable' ? '<span>Historical OHLCV · no recorded flow</span>' : b.flowCoverage === 'partial' ? '<span>Partial flow coverage</span>' : ''}`;
     for (const row of this.el.querySelectorAll('.lg-ind[data-uid]')) this.fillInd(row, i);
     for (const row of this.panesEl.querySelectorAll('.lg-ind[data-uid]')) this.fillInd(row, i);
     const cv = this.panesEl.querySelector('[data-sid=cvd] .lg-ind-vals');
@@ -172,7 +174,6 @@ export class Legend {
     const btn = e.target.closest('[data-act]'); if (!btn) return;
     const ch = this.ch, s = ch.s;
     const act = btn.dataset.act;
-    if (act === 'cashfut') { ch.app.setActive(ch); const m = ch.sym.meta; return ch.app.openStock((m.kind === 'EQ' ? 'FUT:' : 'EQ:') + m.underlying); }
     if (act === 'tf') return ch.app.openTfMenu(btn, ch);
     if (act === 'addind') { ch.app.setActive(ch); return ch.app.openIndicatorsDialog(); }
     if (act === 'pin') { s.legendPinned = !s.legendPinned; ch.emit('settings'); return this.render(); }

@@ -57,6 +57,7 @@ export function activeContracts() {
     if (best) out[root] = best;
   }
   if (CONFIG.dhanEnabled && niftyInstrument()?.symbol) out.NIFTY = niftyInstrument().symbol;
+  if (CONFIG.dhanEnabled && CONFIG.dhanSpotEnabled) out.NIFTY_SPOT = 'NIFTY_SPOT';
   return out;
 }
 

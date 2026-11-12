@@ -24,7 +24,7 @@ export function rootOf(sym) {
 }
 export function meta(sym) { return refreshRegistry().get(sym) || META[rootOf(sym)] || null; }
 export function isKnown(sym) { return !!meta(sym); }
-export function isContract(sym) { return refreshRegistry().has(sym) || CONTRACT_RE.test(sym || '') && !!META[rootOf(sym)]; }
+export function isContract(sym) { return sym === 'NIFTY_SPOT' || refreshRegistry().has(sym) || CONTRACT_RE.test(sym || '') && !!META[rootOf(sym)]; }
 export function tickOf(sym) { return meta(sym)?.tick ?? .25; }
 export function sessionOf(sym) {
   const m = meta(sym);
