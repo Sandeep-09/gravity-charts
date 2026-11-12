@@ -1,0 +1,16 @@
+{
+  "name": "gravity-charts",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "test:web": "node scripts/test.mjs web",
+    "test:server": "node scripts/test.mjs server",
+    "test:agent": "node scripts/test.mjs agent",
+    "start": "node server/src/server.js",
+    "start:agent": "node agent/server.js",
+    "preview": "node scripts/preview.mjs"
+  }
+}

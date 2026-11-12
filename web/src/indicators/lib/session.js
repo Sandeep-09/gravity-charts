@@ -51,6 +51,13 @@ function ymd(day) {
   return [d.getUTCFullYear(), d.getUTCMonth()];
 }
 
+/** Resolve session/week/month from one exchange trading-day lookup. */
+export function periodIds(t, symbol = '') {
+  const day = tradingDay(t, symbol);
+  const [y, m] = ymd(day);
+  return { day, week: weekOf(day), month: y * 12 + m };
+}
+
 /** Period id of bar time t: "session" (trading day), "week", "month", "quarter", "year", "utcday". */
 export function periodId(t, anchor, symbol = '') {
   if (anchor === "utcday") return Math.floor(t / DAY);

@@ -9,7 +9,7 @@ const TYPES = new Set(["number", "boolean", "select", "color", "color[]", "sourc
 
 test("registry retains the original indicators and adds market profile / options studies", () => {
   const ids = Object.keys(INDICATORS);
-  assert.equal(ids.length, 50);
+  assert.equal(ids.length, 62);
   for (const id of ["cvd", "delta", "vwap", "bigtrades", "volumebubbles", "barstats", "ichimoku", "zigzag", "pivots"]) assert.ok(INDICATORS[id], id);
 });
 
@@ -38,7 +38,7 @@ for (const [id, def] of Object.entries(INDICATORS)) {
       plotIds.add(p.id);
       assert.ok(p.values instanceof Float64Array, `${p.id} Float64Array`);
       assert.equal(p.values.length, bars.length, `${p.id} length`);
-      if (!["previoussession", "footprintpoc", "imbalancecount"].includes(id)) assert.ok(p.values.some(Number.isFinite), `${p.id} has values`);
+      if (!["previoussession", "footprintpoc", "imbalancecount", "orderbookdepth", "orderbookpressure"].includes(id)) assert.ok(p.values.some(Number.isFinite), `${p.id} has values`);
       if (p.colors) assert.equal(p.colors.length, bars.length, `${p.id} colors length`);
       for (const k of ["open", "high", "low", "close", "widths"]) if (p[k]) assert.equal(p[k].length, bars.length);
     }

@@ -8,6 +8,9 @@ import { hub, API } from './data/hub.js';
 import { chartFeedStatus, chartMarketSession, refreshChartFeedLegends } from './data/feed-status.js';
 import { applyNiftyComparisonPreset } from './data/nifty-preset.js';
 import { Chart } from './chart/chart.js';
+import { DrawToolbar } from './chart/drawings/toolbar.js';
+import { TOOL_GROUPS, toolDef } from './chart/drawings.js';
+import { Agents } from './ui/agents.js';
 import { loadRegistry, registry, registrySource, defaultInputsFor, MAX_INDICATORS, isOrderFlow } from './chart/indicators.js';
 import { STUDIES, STUDY, studyDefaults, studyTitle, studyDescription } from './chart/studies.js';
 import { Dock } from './ui/panels.js';
@@ -43,21 +46,6 @@ const LAYOUT_IC = {
   l2v: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M1 7h18"/></svg>',
   l4: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M10 1v12M1 7h18"/></svg>',
 };
-// tool sidebar (spec §6). Groups open a menu from the corner triangle or a right-click.
-const TOOLS = [
-  { id: 'cursor', ic: 'crosshair', tip: 'Crosshair' },
-  { group: 'lines', tip: 'Lines', items: [{ id: 'trend', ic: 'trending-up', label: 'Trend Line', kbd: '⌥ T' }, { id: 'ray', ic: 'move-up-right', label: 'Ray', kbd: '⌥ R' }, { id: 'hline', ic: 'minus', label: 'Horizontal Line', kbd: '⌥ H' }] },
-  { group: 'shapes', tip: 'Shapes', items: [{ id: 'rect', ic: 'square', label: 'Rectangle', kbd: '⌥ ⇧ R' }] },
-  { group: 'text', tip: 'Text', items: [{ id: 'text', ic: 'type', label: 'Text', kbd: '⌥ X' }] },
-  { sep: true },
-  { id: 'measure', ic: 'ruler', tip: 'Measure', kbd: '⇧ drag' },
-  { toggle: 'magnet', ic: 'magnet', tip: 'Magnet: snap to OHLC' },
-  { toggle: 'stayInDrawMode', ic: 'pencil', tip: 'Stay in drawing mode' },
-  { toggle: 'lockDrawings', ic: 'lock-open', icOn: 'lock', tip: 'Lock all drawings' },
-  { toggle: 'hideDrawings', ic: 'eye-off', icOn: 'eye', tip: 'Hide all drawings' },
-  { sep: true },
-  { act: 'delete', ic: 'trash-2', tip: 'Remove drawings' },
-];
 const TZS = [['America/New_York', 'Exchange (New York)'], ['UTC', 'UTC'], ['local', 'Local'], ['America/Chicago', 'Chicago'], ['Europe/London', 'London'], ['Asia/Kolkata', 'Kolkata']];
 const RTH = { NQ: [9 * 60 + 30, 16 * 60], GC: [8 * 60 + 20, 13 * 60 + 30] };
 
@@ -92,13 +80,16 @@ class App extends Emitter {
       const idx = this.state.workspaces.findIndex(w => w.charts.some(c => c.root === requested));
       if (idx >= 0) this.state.ws = idx;
     }
-    for (const k of ['magnet', 'lockDrawings', 'hideDrawings', 'stayInDrawMode']) this[k] = !!this.state[k];
+    for (const k of ['lockDrawings', 'hideDrawings', 'stayInDrawMode', 'zoomMode']) this[k] = !!this.state[k];
+    this.magnet = this.state.magnet === true ? 'weak' : this.state.magnet || false;
+    this.crosshairMode = this.state.crosshairMode || 'crosshair';
     this.tool = 'cursor';
     this.charts = [];
     this.active = null;
     this.syncX = null; this.syncSource = null;
     this.undo = []; this.redo = [];
     this.marketOpen = true;
+    this.agents = new Agents(this);
   }
   get ws() { return this.state.workspaces[this.state.ws] || this.state.workspaces[0]; }
   get tz() { return this.state.tz === 'local' ? LOCAL_TZ : this.state.tz; }
@@ -114,6 +105,7 @@ class App extends Emitter {
     await Promise.all([needsLib ? loadRegistry() : null, Promise.race([hub.ready, new Promise(r => setTimeout(r, 2500))])]);
 
     for (const [root, min] of Object.entries(this.state.bigMin || {})) hub.sym(root).setBigMin(min);
+    await this.agents.initialize();
     this.mountCharts();
     if (this.requestedStock) { const requested = this.requestedStock; this.requestedStock = null; await this.openStock(requested, true); }
     this.save();
@@ -127,7 +119,6 @@ class App extends Emitter {
     hub.on('latency', () => this.renderStatus());
     hub.on('status', () => { this.renderStatus(); for (const c of this.charts) c.legend.updateThrottled(); });
     hub.on('symbols', () => this.renderTicker());
-    this.on('drawings', (root, src) => { for (const c of this.charts) if (c !== src && c.s.root === root) c.drawings.reloadFromStore(); });
     setInterval(() => this.tick1s(), 1000);
     this.tick1s();
     window.gravity = this; // console access for debugging
@@ -166,9 +157,10 @@ class App extends Emitter {
     while (this.ws.charts.length < n) this.ws.charts.push(createChartSettings(CHART_DEFAULT,EXTRA_CHARTS[(this.ws.charts.length - 1) % EXTRA_CHARTS.length]));
     for (let i = 0; i < n; i++) {
       const saved = this.ws.charts[i] || {};
-      const s = this.ws.charts[i] = createChartSettings(CHART_DEFAULT,saved);
-      if (!saved.ofv) { s.svp = true; s.bubbles = true; s.ofv = 1; } // v4 migration: order-flow defaults on
-      if ((saved.heatv || 0) < 2) { // v5 migration: heatmap colour scale v2 — drop the old default sensitivity
+      const previousOfv = saved.ofv, previousHeatV = saved.heatv;
+      const s = this.ws.charts[i] = Object.assign(saved, createChartSettings(CHART_DEFAULT, saved));
+      if (!previousOfv) { s.svp = true; s.bubbles = true; s.ofv = 1; } // v4 migration: order-flow defaults on
+      if ((previousHeatV || 0) < 2) { // v5 migration: heatmap colour scale v2 — drop the old default sensitivity
         if (s.studyInputs && s.studyInputs.heatmap) { const h = { ...s.studyInputs.heatmap }; delete h.sensitivity; s.studyInputs = { ...s.studyInputs, heatmap: h }; }
         s.heatv = 2;
       }
@@ -292,17 +284,23 @@ class App extends Emitter {
     this.syncBigTradeThresholds();this.save();target.legend.render();target.invalidate();
     for(const id of ['big','tape'])this.dock?.get(id)?.schedule();
   }
-  // drawing undo / redo across symbols
-  recordDrawing(root, before, after) {
-    this.undo.push({ root, before, after }); if (this.undo.length > 100) this.undo.shift();
+  // Drawing history retains the chart slot and symbol even across workspace remounts.
+  recordDrawing(ch, before, after, root = ch.s.root) {
+    this.undo.push({ settings: ch.s, root, before, after }); if (this.undo.length > 100) this.undo.shift();
     this.redo = []; this.renderUndo();
   }
-  applyDrawingState(root, json) {
-    store.set('drawings.' + root, JSON.parse(json || '[]'));
-    for (const c of this.charts) if (c.s.root === root) c.drawings.reloadFromStore();
+  applyDrawingState(entry, json) {
+    const ch = this.charts.find(c => c.s === entry.settings);
+    if (ch) ch.drawings.applyJSON(json, entry.root);
+    else {
+      entry.settings.drawingsBySymbol ||= {};
+      entry.settings.drawingsBySymbol[entry.root] = JSON.parse(json || '[]');
+      if (entry.settings.root === entry.root) entry.settings.drawings = entry.settings.drawingsBySymbol[entry.root];
+      this.save();
+    }
   }
-  undoDrawing() { const e = this.undo.pop(); if (!e) return; this.redo.push(e); this.applyDrawingState(e.root, e.before); this.renderUndo(); }
-  redoDrawing() { const e = this.redo.pop(); if (!e) return; this.undo.push(e); this.applyDrawingState(e.root, e.after); this.renderUndo(); }
+  undoDrawing() { const e = this.undo.pop(); if (!e) return; this.redo.push(e); this.applyDrawingState(e, e.before); this.renderUndo(); }
+  redoDrawing() { const e = this.redo.pop(); if (!e) return; this.undo.push(e); this.applyDrawingState(e, e.after); this.renderUndo(); }
   renderUndo() {
     const sb = $('#statusbar');
     sb.querySelector('[data-k=undo]').disabled = !this.undo.length;
@@ -319,6 +317,7 @@ class App extends Emitter {
       <button class="tb-layouts" data-tip="Layouts" aria-label="Layouts"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="4"/><path d="M8 21h8"/></svg>${icon('chevron-down', 14, 2)}</button>
       <div class="tabs" role="tablist" aria-label="Workspaces"></div>
       <div class="tb-right">
+        <button class="tb-icon" data-open-agents data-tip="Build a tool or indicator" aria-label="Build with an agent">${icon('message-square-heart', 16, 1.5)}</button>
         <button class="tb-icon" data-act="shot" data-tip="Save a screenshot of the charts" aria-label="Screenshot">${icon('camera', 14, 1.5)}</button>
         <button class="tb-icon" data-act="settings" data-tip="Settings" aria-label="Settings">${icon('settings', 14, 1.5)}</button>
         <button class="tb-icon" data-act="status" data-tip="Server status" aria-label="Server status">${icon('activity', 14, 1.5)}</button>
@@ -327,6 +326,7 @@ class App extends Emitter {
       </div>`;
     el.querySelector('.tb-layouts').onclick = e => this.openLayoutMenu(e.currentTarget);
     el.querySelector('.brand').onclick = e => e.preventDefault();
+    el.querySelector('[data-open-agents]').onclick = () => this.agents.open();
     el.querySelector('[data-act=shot]').onclick = () => this.screenshot();
     el.querySelector('[data-act=status]').onclick = () => this.openStatusDialog();
     el.querySelector('[data-act=settings]').onclick = e => this.openAppMenu(e.currentTarget);
@@ -467,59 +467,29 @@ class App extends Emitter {
       const pct = (last - meta.prevClose) / meta.prevClose * 100;
       pc.textContent = (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
     } else pc.textContent = '—';
-    const ds = isDhanSymbol(ch.s.root) ? (hub.watchlist.get(ch.s.root) || hub.status?.symbols?.find(s => s.symbol === ch.sym.meta.symbol)) : null;
+    const statuses = hub.status?.symbols;
+    const ds = isDhanSymbol(ch.s.root) ? (hub.watchlist.get(ch.s.root) || (Array.isArray(statuses) ? statuses : Object.values(statuses || {})).find(s => s.symbol === ch.sym.meta.symbol)) : null;
     const vol = ds?.dayVolume ?? ((meta.dayVolume || 0) + (sym.dayVolLive || 0));
     el.querySelector('.tk-vol .val').textContent = fmtVol(vol) + (ch.s.root === 'NIFTY' ? ' scaled units' : ' ' + (ch.sym.meta.quantityUnit || 'contracts'));
     document.title = (last != null ? fmtPrice(last, meta.decimals) + ' · ' : '') + ch.s.root + ' · Gravity';
   }
 
   // ---------------------------------------------------------------- tool sidebar (§6)
-  buildDrawbar() {
-    const el = $('#drawbar');
-    const tri = '<svg class="tri" viewBox="0 0 4 4" aria-hidden="true"><path d="M0 4L4 4L4 0Z" fill="currentColor"/></svg>';
-    el.innerHTML = TOOLS.map(t => {
-      if (t.sep) return '<span class="dt-sep"></span>';
-      if (t.group) { const cur = t.items.find(x => x.id === this.state.groupTool[t.group]) || t.items[0]; return `<button class="dt" data-group="${t.group}" data-tool="${cur.id}" data-tip="${cur.label}${t.items.length > 1 ? ' (right-click for more)' : ''}" data-kbd="${cur.kbd || ''}" data-tip-side="right" aria-label="${cur.label}">${icon(cur.ic, 24, 1.5)}${t.items.length > 1 ? tri : ''}</button>`; }
-      return `<button class="dt" ${t.id ? `data-tool="${t.id}"` : t.toggle ? `data-toggle="${t.toggle}"` : `data-act="${t.act}"`} data-tip="${t.tip}" ${t.kbd ? `data-kbd="${t.kbd}"` : ''} data-tip-side="right" aria-label="${t.tip}">${icon(t.ic, 24, 1.5)}</button>`;
-    }).join('') + `<span class="dt-spacer"></span><button class="dt-collapse" data-tip="Hide toolbar" data-tip-side="right" aria-label="Hide toolbar">${icon('chevron-left', 14, 1.8)}</button>`;
-    if (this._dbBound) { this.renderDrawbar(); return; }
-    this._dbBound = true;
-    el.addEventListener('click', e => {
-      const b = e.target.closest('button'); if (!b) return;
-      if (b.classList.contains('dt-collapse')) { el.classList.toggle('collapsed'); this.resizeAll(); return; }
-      if (b.dataset.group && b.querySelector('.tri') && e.offsetX > 26 && e.offsetY > 26) return this.openToolGroup(b);
-      if (b.dataset.tool) this.setTool(b.dataset.tool === this.tool && b.dataset.tool !== 'cursor' ? 'cursor' : b.dataset.tool);
-      if (b.dataset.toggle) { const k = b.dataset.toggle; this[k] = !this[k]; this.state[k] = this[k]; this.save(); this.renderDrawbar(); for (const c of this.charts) c.invalidate(); }
-      if (b.dataset.act === 'delete') this.deleteDrawings();
-    });
-    el.addEventListener('contextmenu', e => { const b = e.target.closest('[data-group]'); if (b) { e.preventDefault(); this.openToolGroup(b); } });
-    this.renderDrawbar();
-  }
-  openToolGroup(btn) {
-    const g = TOOLS.find(t => t.group === btn.dataset.group);
-    openPopover(btn, (el, close) => {
-      el.style.width = '238px';
-      sec(el, g.tip);
-      for (const it of g.items) item(el, { label: it.label, ic: `<span class="mi-glyph">${icon(it.ic, 20, 1.5)}</span>`, kbd: it.kbd ? it.kbd.split(' ') : null, sel: this.tool === it.id, onClick: () => { close(); this.setTool(it.id); } });
-    }, { side: 'right' });
-  }
-  renderDrawbar() {
-    const el = $('#drawbar');
-    el.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === this.tool));
-    el.querySelectorAll('[data-toggle]').forEach(b => {
-      const k = b.dataset.toggle, t = TOOLS.find(x => x.toggle === k);
-      b.classList.toggle('on', !!this[k]);
-      b.setAttribute('aria-pressed', this[k] ? 'true' : 'false');
-      if (t.icOn) b.innerHTML = icon(this[k] ? t.icOn : t.ic, 24, 1.5);
-    });
-  }
+  buildDrawbar() { if (!this.drawToolbar) this.drawToolbar = new DrawToolbar(this, $('#drawbar')); else this.drawToolbar.render(); }
+  openToolGroup(btn) { this.drawToolbar.openGroup(btn); }
+  renderDrawbar() { this.drawToolbar?.render(); }
   setTool(t) {
-    const g = TOOLS.find(x => x.group && x.items.some(i => i.id === t));
+    if (t !== 'cursor' && !toolDef(t)) return;
     this.tool = t;
-    if (g && this.state.groupTool[g.group] !== t) { this.state.groupTool[g.group] = t; this.save(); this.buildDrawbar(); }
-    this.renderDrawbar();
-    for (const c of this.charts) c.over.style.cursor = t === 'cursor' ? '' : 'crosshair';
+    const group = TOOL_GROUPS.find(g => g.tools.some(tool => tool.id === t));
+    if (group) { this.state.groupTool[group.id] = t; this.save(); }
+    this.renderDrawbar(); this.applyCursor();
   }
+  applyCursor() {
+    const cursor = this.cursorCss();
+    for (const ch of this.charts) ch.over.style.cursor = cursor;
+  }
+  cursorCss() { return this.zoomMode ? 'zoom-in' : this.tool !== 'cursor' ? 'crosshair' : this.crosshairMode === 'default' ? 'default' : this.crosshairMode === 'dot' ? 'none' : 'crosshair'; }
   deleteDrawings() {
     const ch = this.active; if (!ch) return;
     if (ch.drawings.deleteSelected()) return;
@@ -538,6 +508,7 @@ class App extends Emitter {
   buildStatus() {
     $('#statusbar').innerHTML = `
       <div class="sb-left">
+        <button class="sb-btn" data-open-agents aria-label="Agents" data-tip="Build history and agents">${icon('code-xml', 16, 1.6)}<span>Agents</span></button>
         <button class="sb-btn" data-k="undo" aria-label="Undo" data-tip="Undo" data-kbd="⌘Z" disabled>${icon('undo-2', 16, 1.6)}</button>
         <button class="sb-btn" data-k="redo" aria-label="Redo" data-tip="Redo" data-kbd="⌘⇧Z" disabled>${icon('redo-2', 16, 1.6)}</button>
         <span class="sb-src">Rithmic · CME</span>
@@ -553,6 +524,8 @@ class App extends Emitter {
         <span class="sb-item" data-k="lat" data-tip="Round trip to the Gravity server"><span class="dot idle"></span><span class="t num">—</span></span>
       </div>`;
     const sb = $('#statusbar');
+    sb.querySelector('[data-open-agents]').onclick = () => this.agents.open();
+    this.agents.updateBadge();
     sb.querySelector('[data-k=undo]').onclick = () => this.undoDrawing();
     sb.querySelector('[data-k=redo]').onclick = () => this.redoDrawing();
     const tz = sb.querySelector('[data-k=tz]');
@@ -986,9 +959,11 @@ class App extends Emitter {
   bindKeys() {
     document.addEventListener('keydown', e => {
       if (e.target.closest('input, select, textarea')) return;
+      if (document.querySelector('.backdrop')) return;
       const ch = this.active; if (!ch) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (e.key === 'Escape') { closePopover(); ch.drawings.cancel(); this.setTool('cursor'); return; }
+      if (e.key === 'Escape') { closePopover(); ch.drawings.cancel(); ch.drawings.select(null); this.setTool('cursor'); return; }
+      if (e.key === 'Enter' && ch.drawings.creating) { e.preventDefault(); ch.drawings.finishCreate(); return; }
       if (mod && e.code === 'KeyK') { e.preventDefault(); this.openIndicatorsDialog(); return; }
       if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? this.redoDrawing() : this.undoDrawing(); return; }
       if ((e.key === 'Delete' || e.key === 'Backspace') && ch.drawings.sel) { ch.drawings.deleteSelected(); e.preventDefault(); return; }
@@ -1008,7 +983,7 @@ class App extends Emitter {
       else if (e.key === '/' || /^[a-zA-Z0-9]$/.test(e.key)) { e.preventDefault(); this.openSymbolDialog(e.key === '/' ? '' : e.key.toUpperCase()); }
     });
     // hold Shift and drag = measure
-    document.addEventListener('keydown', e => { if (e.key === 'Shift' && this.tool === 'cursor' && !e.target.closest('input')) { this._shiftMeasure = true; this.setTool('measure'); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Shift' && this.tool === 'cursor' && !document.querySelector('.backdrop') && !e.target.closest('input,select,textarea')) { this._shiftMeasure = true; this.setTool('measure'); } });
     document.addEventListener('keyup', e => { if (e.key === 'Shift' && this._shiftMeasure) { this._shiftMeasure = false; if (this.tool === 'measure') this.setTool('cursor'); } });
     window.addEventListener('resize', () => closePopover());
   }

@@ -1,0 +1,24 @@
+[Unit]
+Description=Gravity Charts CLI agent runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hermes
+Group=hermes
+WorkingDirectory=/home/hermes/projects/gravity-chart
+Environment=HOME=/home/hermes
+Environment=PATH=/home/hermes/.local/bin:/home/hermes/.opencode/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/home/hermes/.config/gravity/agents.env
+ExecStart=/usr/local/bin/node /home/hermes/projects/gravity-chart/agent/server.js
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=10
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

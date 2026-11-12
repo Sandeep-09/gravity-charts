@@ -1,9 +1,9 @@
 #!/bin/bash
-# Deploy Gravity Chart to trading:/home/hermes/projects/gravity-chart/
+# Deploy Gravity Chart to kira:/home/hermes/projects/gravity-chart/
 #   ./deploy.sh            server + web, npm ci when package-lock changed, (re)install unit, restart
 #   ./deploy.sh --web      web/ only (no restart)
 set -euo pipefail
-HOST=${GC_DEPLOY_HOST:-trading}
+HOST=${GC_DEPLOY_HOST:-kira}
 DEST=/home/hermes/projects/gravity-chart
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(dirname "$HERE")

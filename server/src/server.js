@@ -1,4 +1,6 @@
 import { DhanOptions } from './dhan-options.js';
+import { createAgentProxy } from './agent-proxy.js';
+import { volIndex, cot, fred, openInterest } from './extdata/index.js';
 // Gravity Chart server: HTTP API (/api/*), WebSocket (/ws) and the static web app (/), on 127.0.0.1 only.
 // Live ingest runs in a worker thread; backfill runs in a separate niced child process.
 import fs from 'node:fs';
@@ -346,6 +348,14 @@ async function api(req, res, url) {
   const q = url.searchParams;
   const now = Date.now();
   switch (url.pathname) {
+    case '/api/ext/volindex':
+      return sendJson(req, res, 200, await volIndex(q.get('symbol') || 'NQ'));
+    case '/api/ext/cot':
+      return sendJson(req, res, 200, await cot(q.get('symbol') || 'NQ'));
+    case '/api/ext/series':
+      return sendJson(req, res, 200, await fred(q.get('id') || 'DGS10'));
+    case '/api/ext/openinterest':
+      return sendJson(req, res, 200, openInterest(q.get('symbol') || 'NQ'));
     case '/api/symbols':
       await refreshSummaries();
       return sendJson(req, res, 200, symbols());
@@ -494,9 +504,14 @@ function serveStatic(req, res, url) {
   s.pipe(res);
 }
 
+const proxyAgents = createAgentProxy();
 const server = http.createServer((req, res) => {
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch { res.writeHead(400); return res.end(); }
+  if (url.pathname.startsWith('/api/agents/')) {
+    proxyAgents(req, res, url).catch(() => { if (!res.headersSent) sendJson(req, res, 503, { error: 'Agent service unavailable' }); else res.destroy(); });
+    return;
+  }
   if (url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(req, res, 405, { error: 'method not allowed' });
     api(req, res, url).catch((e) => {

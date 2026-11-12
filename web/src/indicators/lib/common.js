@@ -81,3 +81,9 @@ export function smoothingBlock(result, inputs, values, bars, prefix, maColor) {
 }
 
 export const emptyResult = () => ({ plots: [], fills: [], levels: [], shapes: [] });
+
+/** Explain an unavailable source in the pane instead of silently drawing an empty result. */
+export function noteBox(result, title, message) {
+  result.table = { position: "top_left", rows: [[title, message]] };
+  return result;
+}

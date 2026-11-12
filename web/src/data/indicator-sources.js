@@ -2,6 +2,7 @@ import { periodId } from '../indicators/lib/session.js';
 import { symbolMeta } from '../util.js';
 import { sessionProfileRange } from './session-profile.js';
 import { projectResponse } from './volume-display.js';
+import { attachLiveSources } from '../indicators/parity-live.js';
 
 function selectedRanges(bars,symbol,inputs,allowClosing=false) {
   const ranges=new Map(),days=new Map();
@@ -14,6 +15,8 @@ function selectedRanges(bars,symbol,inputs,allowClosing=false) {
 export class IndicatorSources {
   constructor(changed, { request = (...args) => fetch(...args), now = Date.now } = {}) {
     this.changed = changed; this.request = request; this.now = now; this.entries = new Map(); this.closed = false;
+    // W3: order-book / macro studies share this request cache and redraw callback.
+    this._detachLive = attachLiveSources(this);
   }
   get(key, url, ttl, timeout = 15000) {
     let e = this.entries.get(key);
@@ -65,5 +68,5 @@ export class IndicatorSources {
   options(symbol) {
     return this.get(`options:${symbol}`, '/api/options?'+new URLSearchParams({symbol}),60000,45000);
   }
-  close() { this.closed = true; for (const e of this.entries.values()) e.controller?.abort(); this.entries.clear(); }
+  close() { this.closed = true; this._detachLive?.(); for (const e of this.entries.values()) e.controller?.abort(); this.entries.clear(); }
 }
