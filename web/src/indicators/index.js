@@ -20,6 +20,11 @@ import { deltaPercent, sessionDelta, footprintPoc, footprintImbalances } from ".
 import { bigTrades, volumeBubbles } from "./trades.js";
 import { sdZones } from "./sd-zones.js";
 
+import { trendParityIndicators } from './parity-trend.js';
+import { flowParityIndicators } from './parity-flow.js';
+import { orderBookParityIndicators } from './parity-orderbook.js';
+import { extParityIndicators } from './parity-ext.js';
+
 /** Merge `given` over the definition's defaults, coercing and clamping each value. */
 export function resolveInputs(def, given = {}) {
   const out = {};
@@ -58,7 +63,11 @@ const LIST = [
   // order flow
   cvd, volumeDelta, vwap, barStats, bigTrades, volumeBubbles,
   tpo, sessionTpo, initialBalance, previousSession, niftyMarketProfile, deltaPercent, sessionDelta, footprintPoc, footprintImbalances, ...optionIndicators,
+  ...trendParityIndicators, ...flowParityIndicators, ...orderBookParityIndicators, ...extParityIndicators,
 ];
+
+// Reuses the existing shared feed; no additional broker/WebSocket subscriptions.
+if (typeof window !== 'undefined') import('./parity-live-browser.js').catch(e => console.warn('[gravity] indicator bridge unavailable:', e));
 
 function wrap(def) {
   const compute = def.compute;

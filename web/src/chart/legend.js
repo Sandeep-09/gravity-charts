@@ -132,7 +132,8 @@ export class Legend {
       }
     }
     const bars = ch.bars;
-    const ds = hub.watchlist.get(ch.s.root) || hub.status?.symbols?.find(s => s.symbol === ch.sym.meta.symbol);
+    const statuses = hub.status?.symbols;
+    const ds = hub.watchlist.get(ch.s.root) || (Array.isArray(statuses) ? statuses : Object.values(statuses || {})).find(s => s.symbol === ch.sym.meta.symbol);
     const depth = this.el.querySelector('.lg-dhan-depth');
     if (depth) { const levels = ch.sym.book?.depthLevels || ds?.depthLevels || (ch.s.root === 'NIFTY' ? 200 : 5); depth.textContent = `Depth ${levels}${levels === 5 ? ' (quote)' : ''}`; }
     const capture = this.el.querySelector('.lg-capture');

@@ -44,7 +44,7 @@ export class IndicatorSet {
     this.list = [];
     this.lastRun = 0;
     this.timer = 0;
-    this.sourceTimer = setInterval(() => { if (this.list.some(x => x.visible && x.def.needs?.some(n => n === 'sessionBars' || n === 'options' || n === 'htfBars'))) { this.recompute(); this.ch.invalidate(); } }, 15000);
+    this.sourceTimer = setInterval(() => { if (this.list.some(x => x.visible && x.def.needs?.some(n => ['sessionBars', 'options', 'htfBars', 'book', 'external'].includes(n)))) { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); } }, 15000);
     this.sources = new IndicatorSources(() => { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); });
     for (const s of ch.s.indicators || []) this.add(s.id, s.inputs, s.visible, true);
   }

@@ -1,3 +1,4 @@
+import { ObjectsPanel } from './objects-panel.js';
 import { WatchlistPanel } from './watchlist.js';
 // Right-side panels (spec §11): Orderbook (Book + DOM ladder from the L3 book), Tape (time & sales), Big Trades.
 import { icon } from '../icons.js';
@@ -6,6 +7,7 @@ import { fmtPrice, fmtPriceComma, fmtPriceFixed, fmtVol, fmtHMS, pad2, localPart
 import { T, isLightTheme, heatColor } from '../chart/theme.js';
 
 export const PANEL_DEFS = {
+  objects: { title: 'Objects', ic: 'layers' },
   watchlist: { title: 'F&O Watchlist', ic: 'list' },
   book: { title: 'Orderbook', ic: 'book-open' },
   tape: { title: 'Tape', ic: 'scroll-text' },
@@ -300,7 +302,7 @@ class BigPanel extends Panel {
   }
 }
 
-const CLASSES = { watchlist: WatchlistPanel, book: BookPanel, tape: TapePanel, big: BigPanel };
+const CLASSES = { objects: ObjectsPanel, watchlist: WatchlistPanel, book: BookPanel, tape: TapePanel, big: BigPanel };
 
 export class Dock {
   constructor(app, el) {

@@ -2,7 +2,7 @@
 // does not pay one tunnel round trip per file. The server marks static files `no-cache` with ETags, so every
 // cached file is revalidated in the background once the page has loaded; when anything changed, the cache is
 // updated and the page is told (it offers a reload). /api/* and /ws are never touched.
-const CACHE = 'gravity-shell-v6.10-sd-zones-legout';
+const CACHE = 'gravity-shell-v7-agents-drawings';
 const SKIP = /^\/(api\/|ws$|dev\/)/;
 
 self.addEventListener('install', () => self.skipWaiting());

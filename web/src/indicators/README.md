@@ -1,9 +1,10 @@
 # Gravity Chart indicators
 
 Our own indicator library for Gravity Chart: plain ES modules, pure functions, no DOM, no dependencies.
-They run in the browser and in Node 26. The interface is the one in `CONTRACT.md` ("Indicator module interface").
-Behaviour, inputs, defaults, plot names and colours follow the reference chart's 33 built-ins. The code is
-written from scratch using standard TA maths. Three order-flow indicators are added on top: CVD, Volume Delta and VWAP.
+They run in the browser and in Node.js 24+. The interface is the one in `CONTRACT.md` ("Indicator module interface").
+The code is written independently using standard TA maths. The registry contains 62 library studies;
+the chart host also exposes its existing built-in order-flow surfaces. Numerical or visual parity
+with another app is established only by a matched-data comparison, not by the presence of an entry.
 
 ```js
 import { INDICATORS, defaultInputs } from "./indicators/index.js";
@@ -18,7 +19,7 @@ replaces unknown `select` values with the default. You can pass a partial `input
 
 | File | Contents |
 |---|---|
-| `index.js` | `INDICATORS` registry (36 entries), `resolveInputs`, `defaultInputs` |
+| `index.js` | `INDICATORS` registry (62 entries), `resolveInputs`, `defaultInputs` |
 | `lib/math.js` | `sma ema rma wma vwma stdev sum highest lowest highestBars lowestBars trueRange atr movingAverage shiftBack crossover crossunder source` |
 | `lib/session.js` | CME session calendar (America/New_York, 18:00 ET roll, DST rule built in): `tradingDay periodId periodEnd nyOffset barInterval` |
 | `lib/color.js`, `lib/format.js`, `lib/common.js` | `alpha()` (rgba at N% opacity), number formatting, shared input/level/smoothing blocks |
@@ -676,3 +677,52 @@ Order Flow · overlay · needs bars + trades
 
 Outputs: `shapes`: `circle` (or pill `label`) per selected bucket of a flagged bar; `table` readout for the last bar.
 
+
+## Additional studies and source coverage
+
+The additional library entries are MA Ribbon, Cumulative Returns by Session, Key Levels, CVD by
+Size, CVD Flow Dominance, Volume Ratio, Order Book Depth, Order Book Pressure, Volatility Index,
+CFTC COT Net Position, Open Interest, and Economic Series. Existing chart-owned Session/Visible
+Range/Developing/Delta/Book profiles remain authoritative; duplicate implementations are not
+registered under new names.
+
+CVD by Size uses captured classified tape, with gaps before the first matching print. It cannot
+reconstruct missing tape from candles. Key Levels use the loaded observed history; an absent
+regular-session opening bar cannot establish the regular opening price. Order-book studies use
+existing book/heat channels, invalidate live books on disconnect or stale receipt, and keep
+historical unavailable bars empty. Heatmap history aggregates per-price maxima within each
+returned interval; it is not an exact reconstruction of every historical live book snapshot.
+
+External source details and availability limits are documented in
+`server/src/extdata/README.md`. Observation-date macro series are not point-in-time backtest data.
+
+## Agent-created indicator packages
+
+`extensions.js` exports `validateIndicatorExtension(manifest)` and `indicatorDefinition(manifest)`.
+The validator throws a descriptive error on invalid input and returns a detached normalized JSON
+object otherwise. The definition uses the standard chart interface and the `My indicators` group.
+Packages contain data and expressions; they cannot contain executable JavaScript, network calls,
+or DOM access.
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "my_average",
+  "name": "My average",
+  "kind": "indicator",
+  "position": "overlay",
+  "inputs": [{"name": "length", "label": "Length", "type": "number", "default": 20, "min": 1, "max": 500}],
+  "plots": [{
+    "id": "average", "title": "Average", "type": "line", "color": "#d97757",
+    "expression": {"op": "sma", "source": {"op": "field", "name": "close"}, "period": {"op": "input", "name": "length"}}
+  }]
+}
+```
+
+Supported expressions are `field` (open/high/low/close/volume/delta), `constant`, `input`, unary
+`abs`, rolling `sma/ema/rsi/sum/highest/lowest`, and binary `add/sub/mul/div/min/max` with `left`
+and `right` expressions. A rolling period is an integer, an input expression, or a constant
+expression. Division by zero and unavailable fields produce gaps, not zeros. Inputs respect their
+bounds. Work is bounded by 8 plots, 16 inputs, 256 expression nodes, depth 16, periods up to 10,000,
+and 50,000 bars per computation. The package format can be extended in later schema versions;
+requests outside it should fail clearly rather than installing arbitrary code.

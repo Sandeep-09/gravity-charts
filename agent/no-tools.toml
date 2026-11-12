@@ -1,0 +1,6 @@
+# Generated extensions are declarative JSON. No tool execution is needed.
+[[rule]]
+toolName = "*"
+decision = "deny"
+priority = 999
+denyMessage = "Gravity package generation only permits a JSON response. Tool execution is disabled."

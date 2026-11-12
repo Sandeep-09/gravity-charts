@@ -764,12 +764,20 @@ export class Chart extends Emitter {
       if (sn != null) { price = sn; y = Math.round(this.y(pane, sn)) + 0.5; }
     }
     void i;
-    ctx.strokeStyle = T.cross; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, this.plotH);
-    if (pane) { ctx.moveTo(0, y); ctx.lineTo(this.plotW, y); }
-    ctx.stroke(); ctx.setLineDash([]);
+    /* === W2 === crosshair modes from the drawing toolbar (crosshair / dot / arrow) */
+    const cmode = this.app.crosshairMode || 'crosshair';
+    ctx.strokeStyle = T.cross; ctx.lineWidth = 1;
+    if (cmode === 'dot') {
+      ctx.setLineDash([]);
+      ctx.fillStyle = T.cross; ctx.beginPath(); ctx.arc(m.x, m.y, 3, 0, Math.PI * 2); ctx.fill();
+    } else if (cmode !== 'default') {
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, this.plotH);
+      if (pane) { ctx.moveTo(0, y); ctx.lineTo(this.plotW, y); }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
     // price label: full axis width, white, square corners
-    if (pane) {
+    if (pane && cmode !== 'default') {
       const txt = pane.kind === 'main' ? fmtPrice(Math.round(price / this.tick) * this.tick, this.decimals) : this.fmtAxis(pane, price);
       ctx.fillStyle = T.crossLabel; ctx.fillRect(this.plotW + 1, Math.round(y - 9), AXIS_W - 1, 18);
       ctx.fillStyle = T.crossLabelText; ctx.font = font(12, 600); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -780,14 +788,16 @@ export class Chart extends Emitter {
     const t = this.timeAtIdx(xi);
     const l1 = fmtCrosshairTime(t, this.app.tz, this.s.tf);
     const l2 = fmtAgo(Date.now() - t);
-    ctx.font = font(13, 700);
-    const tw = Math.max(ctx.measureText(l1).width, 60) + 28;
-    const lx = clamp(x - tw / 2, 0, this.plotW - tw);
-    ctx.fillStyle = T.timeHover; ctx.fillRect(lx, this.plotH + 1, tw, TIME_H - 1);
-    ctx.fillStyle = T.timeText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(l1, lx + tw / 2, this.plotH + 11);
-    ctx.font = font(10, 500); ctx.fillStyle = T.ageText;
-    ctx.fillText(l2, lx + tw / 2, this.plotH + 23);
+    if (cmode !== 'default') {
+      ctx.font = font(13, 700);
+      const tw = Math.max(ctx.measureText(l1).width, 60) + 28;
+      const lx = clamp(x - tw / 2, 0, this.plotW - tw);
+      ctx.fillStyle = T.timeHover; ctx.fillRect(lx, this.plotH + 1, tw, TIME_H - 1);
+      ctx.fillStyle = T.timeText; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(l1, lx + tw / 2, this.plotH + 11);
+      ctx.font = font(10, 500); ctx.fillStyle = T.ageText;
+      ctx.fillText(l2, lx + tw / 2, this.plotH + 23);
+    }
   }
   drawHoverTip(ctx, m) {
     let best = null, bd = 1e9;
@@ -842,8 +852,8 @@ export class Chart extends Emitter {
       if (z === 'plot') {
         if (this.drawings.onDown(p, e)) { drag = { kind: 'draw' }; return; }
         const pane = this.paneAt(p.y);
-        drag = { kind: 'pan', x: p.x, y: p.y, ro: this.ro, pane, lo: pane && pane.lo, hi: pane && pane.hi, moved: false };
-        c.style.cursor = 'grabbing';
+        drag = { kind: this.app.zoomMode ? 'zoom' : 'pan', x: p.x, y: p.y, sp: this.spacing, ro: this.ro, pane, lo: pane && pane.lo, hi: pane && pane.hi, moved: false };
+        c.style.cursor = this.app.zoomMode ? 'ns-resize' : 'grabbing';
       } else if (z === 'paxis') {
         const pane = this.paneAt(p.y);
         if (pane) drag = { kind: 'pscale', y: p.y, pane, lo: pane.lo, hi: pane.hi };
@@ -857,6 +867,10 @@ export class Chart extends Emitter {
       const z = this.zone(p.x, p.y);
       if (drag) {
         if (drag.kind === 'draw') { this.drawings.onMove(p, e); }
+        else if (drag.kind === 'zoom') {
+          const target = clamp(drag.sp * Math.exp(-(p.y - drag.y) * 0.006), MIN_SPACING, MAX_SPACING);
+          this.zoomAt(drag.x, target / this.spacing);
+        }
         else if (drag.kind === 'pan') {
           const dx = p.x - drag.x, dy = p.y - drag.y;
           if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
@@ -881,7 +895,7 @@ export class Chart extends Emitter {
       } else {
         this.drawings.onHover(p);
         if (this.navBar) this.navBar.classList.toggle('show', z === 'plot' && p.y > this.panes[0].h - 80 && p.y < this.panes[0].h);
-        c.style.cursor = z === 'paxis' ? 'ns-resize' : z === 'taxis' ? 'ew-resize' : (this.drawings.cursor() || (this.app.tool !== 'cursor' ? 'crosshair' : 'crosshair'));
+        c.style.cursor = z === 'paxis' ? 'ns-resize' : z === 'taxis' ? 'ew-resize' : (this.drawings.cursor() || (this.app.cursorCss ? this.app.cursorCss() : 'crosshair'));
       }
       this.app.syncCrosshair(this, z === 'plot' ? this.timeAtIdx(Math.round(this.idxAtX(p.x))) : null);
       this.invalidateOverlay();
@@ -892,7 +906,10 @@ export class Chart extends Emitter {
       drag = null; c.style.cursor = '';
     };
     c.addEventListener('pointerup', end);
-    c.addEventListener('pointercancel', end);
+    c.addEventListener('pointercancel', () => {
+      if (drag?.kind === 'draw') this.drawings.cancel();
+      drag = null; c.style.cursor = '';
+    });
     c.addEventListener('pointerleave', e => { if (this.navBar && !this.navBar.contains(e.relatedTarget)) this.navBar.classList.remove('show'); if (!drag) { this.mouse = null; this.app.syncCrosshair(this, null); this.invalidateOverlay(); this.legend.update(); } });
     c.addEventListener('dblclick', e => {
       const p = pos(e); const z = this.zone(p.x, p.y);
