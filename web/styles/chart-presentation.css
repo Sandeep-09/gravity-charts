@@ -117,3 +117,22 @@ img.agents-icon {
   .legend { left: 8px; }
   .lg-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
 }
+
+#statusbar .sb-btn[data-open-agents] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+@media (min-width: 761px) {
+  .tab:has(.tab-ic.nifty), .tab:has(.tab-ic.nifty_spot) { width: 144px; }
+}
+@media (max-width: 760px) {
+  #statusbar .sb-left { display: flex !important; }
+  #statusbar .sb-left .sb-src,
+  #statusbar .sb-left [data-k="undo"],
+  #statusbar .sb-left [data-k="redo"] { display: none; }
+}
