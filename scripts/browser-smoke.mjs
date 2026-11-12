@@ -113,7 +113,9 @@ try {
     await click('[data-close]');
   });
   await check('Agents remains usable at a narrow viewport',async()=>{
-    await send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false});await evaluate('gravity.agents.open()');
+    await send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false});
+    assert.equal(await evaluate('document.querySelector("#statusbar [data-open-agents]").checkVisibility()'),true);
+    await click('#statusbar [data-open-agents]');
     assert.ok(await evaluate('document.querySelector(".agents-dialog").getBoundingClientRect().right<=innerWidth'));
     const shot=await send('Page.captureScreenshot',{format:'png'});writeFileSync(process.env.GC_BROWSER_SCREENSHOT||join(tmpdir(),'gravity-browser-smoke.png'),Buffer.from(shot.data,'base64'));await click('[data-close]');
   });
