@@ -338,7 +338,7 @@ class App extends Emitter {
     tabs.innerHTML = this.state.workspaces.map((w, i) => {
       const root = (w.charts[0] && w.charts[0].root) || 'NQ';
       return `<div class="tab${i === this.state.ws ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${i === this.state.ws}" data-i="${i}" title="Double-click to rename">
-        <span class="tab-ic ${root.toLowerCase()}">${escapeHTML(root)}</span>
+        <span class="tab-ic ${root.toLowerCase()}">${escapeHTML(root === 'NIFTY_SPOT' ? 'NIFTY' : root.replace(/^EQ:/, ''))}</span>
         <span class="tab-name">${escapeHTML(w.name)}</span>
         ${this.state.workspaces.length > 1 ? `<button class="tab-x" data-x="${i}" aria-label="Close workspace">${icon('x', 12, 1.8)}</button>` : ''}
       </div>`;
@@ -473,7 +473,7 @@ class App extends Emitter {
     const vol = ds?.dayVolume ?? ((meta.dayVolume || 0) + (sym.dayVolLive || 0));
     el.querySelector('.tk-vol').style.display = meta.volumeAvailable === false || meta.kind === 'INDEX' ? 'none' : '';
     el.querySelector('.tk-vol .val').textContent = fmtVol(vol) + (ch.s.root === 'NIFTY' ? ' scaled units' : ' ' + (ch.sym.meta.quantityUnit || 'contracts'));
-    document.title = (last != null ? fmtPrice(last, meta.decimals) + ' · ' : '') + ch.s.root + ' · Gravity';
+    document.title = (last != null ? fmtPrice(last, meta.decimals) + ' · ' : '') + (ch.s.root === 'NIFTY_SPOT' ? 'Nifty Index' : ch.s.root.replace(/^EQ:/, '')) + ' · Gravity';
   }
 
   // ---------------------------------------------------------------- tool sidebar (§6)
@@ -536,7 +536,7 @@ class App extends Emitter {
   }
   renderStatus() {
     const sb = $('#statusbar');
-    sb.querySelector('.sb-src').textContent = isDhanSymbol(this.active?.s.root) ? 'Dhan · NSE · ' + (this.active?.sym.meta.quantityUnit || 'lots') : 'Rithmic · CME';
+    sb.querySelector('.sb-src').textContent = isDhanSymbol(this.active?.s.root) ? 'Dhan · NSE · ' + (this.active?.sym.meta.kind === 'INDEX' ? 'Index' : this.active?.sym.meta.quantityUnit || 'lots') : 'Rithmic · CME';
     let banner = document.querySelector('.dhan-auth-banner');
     if (!banner) { banner = document.createElement('div'); banner.className = 'dhan-auth-banner hidden'; banner.setAttribute('role', 'status'); banner.textContent = 'Dhan token expired — live NSE data paused.'; document.body.append(banner); }
     banner.classList.toggle('hidden', hub.status?.dhan?.auth !== 'expired');
