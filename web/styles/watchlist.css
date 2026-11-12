@@ -1,0 +1,43 @@
+/* Cash stocks share the chart dock; quantities below are unscaled shares. */
+.panel-watchlist { min-height: 310px; }
+.panel-watchlist .panel-head { min-height: 38px; }
+.panel-watchlist .panel-title { font-size: 12px; letter-spacing: 0; text-transform: none; }
+.panel-watchlist .wl-count { margin-left: 7px; padding: 2px 5px; border-radius: 4px; background: var(--field); font-variant-numeric: tabular-nums; }
+.panel-watchlist .wl-tools { padding: 9px 10px; }
+.panel-watchlist .wl-search { min-height: 34px; padding: 7px 9px; font-family: var(--font); }
+.panel-watchlist .wl-search:focus-visible { outline: 1px solid var(--text-muted); outline-offset: 1px; }
+.panel-watchlist .wl-filters { gap: 3px; margin-top: 8px; }
+.panel-watchlist .wl-filters button { min-height: 27px; padding: 4px 6px; font-size: 10px; white-space: nowrap; }
+.panel-watchlist .wl-filters button.on { background: var(--active); color: var(--text-hi); }
+.panel-watchlist .wl-filters button:focus-visible,
+.panel-watchlist .wl-cols button:focus-visible,
+.panel-watchlist .wl-star:focus-visible { outline: 1px solid var(--text-muted); outline-offset: 1px; }
+.panel-watchlist .wl-grid { grid-template-columns: 22px minmax(105px, 1fr) 67px 66px 66px; min-width: 360px; gap: 4px; }
+.panel-watchlist .wl-cols { box-sizing: border-box; height: 32px; padding: 0 10px; background: var(--field); }
+.panel-watchlist .wl-cols button { height: 30px; font-family: var(--font); font-size: 10px; white-space: nowrap; }
+.panel-watchlist .wl-cols button:first-child { text-align: center; }
+.panel-watchlist .wl-cols button.on { color: var(--text-hi); }
+.panel-watchlist .wl-cols button.on:not(:first-child)::after { content: ' ↓'; color: var(--text-muted); font-size: 9px; }
+.panel-watchlist .wl-cols button[aria-sort="ascending"].on:not(:first-child)::after { content: ' ↑'; }
+.panel-watchlist .wl-scroll { min-width: 360px; min-height: 160px; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.panel-watchlist .wl-row { height: 44px; padding: 0 10px; border-bottom-color: var(--border); font: 11px var(--font); }
+.panel-watchlist .wl-row:hover { background: var(--hover); outline: none; }
+.panel-watchlist .wl-row:focus-visible { background: var(--hover); outline: 1px solid var(--text-muted); outline-offset: -1px; }
+.panel-watchlist .wl-row.selected { background: var(--active); box-shadow: inset 2px 0 var(--up); }
+.panel-watchlist .wl-symbol { display: flex; min-width: 0; flex-direction: column; gap: 3px; font-weight: 400; }
+.panel-watchlist .wl-symbol strong { overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; }
+.panel-watchlist .wl-symbol small { overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 9px; }
+.panel-watchlist .wl-price { font-weight: 550; }
+.panel-watchlist .wl-row.stale .wl-price { color: var(--text-muted); }
+.panel-watchlist .wl-volume { color: var(--text-warm-sub); }
+.panel-watchlist .wl-star { display: grid; width: 22px; height: 28px; place-items: center; font-size: 16px; }
+.panel-watchlist .wl-note { padding: 9px 10px; }
+.panel-watchlist .wl-source { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 5px 10px; color: var(--text-warm-sub); font-size: 10px; }
+.panel-watchlist .wl-status { color: var(--text-muted); font-size: 9px; }
+.panel-watchlist .wl-status.on { color: var(--live); }
+.panel-watchlist .wl-status.stale { color: var(--amber); }
+.panel-watchlist .wl-hint { display: block; margin-top: 5px; font-size: 9px; line-height: 1.5; }
+.panel-watchlist .wl-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 35px 20px; text-align: center; }
+.panel-watchlist .wl-empty strong { color: var(--text-warm-sub); font-size: 12px; font-weight: 550; }
+.panel-watchlist .wl-empty span { max-width: 270px; font-size: 11px; line-height: 1.6; }
+.panel-watchlist .wl-empty button { margin-top: 4px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--field); color: var(--text-hi); font: 11px var(--font); cursor: pointer; }

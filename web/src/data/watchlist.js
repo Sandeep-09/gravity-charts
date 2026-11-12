@@ -1,6 +1,29 @@
-export function watchlistRows(rows, {kind='EQ',search='',filter='All',sort='underlying',direction=1,pins=[]}={}) {
- const starred=new Set(pins),query=search.trim().toLocaleLowerCase();
- return rows.filter(r=>r.kind===kind)
+export const isStockId = id => /^(EQ|FUT):[^\s:]+$/.test(id || '');
+// NIFTY is the separate index-futures chart, never a stock FUT:* alias.
+export const cashStockId = id => isStockId(id) ? id.replace(/^FUT:/, 'EQ:') : id;
+export const cashStockPins = pins => [...new Set((Array.isArray(pins) ? pins : []).filter(isStockId).map(cashStockId))];
+export function cashWatchlistControls(saved = {}) {
+ const controls={search:'',filter:'All',sort:'underlying',direction:1,...saved,kind:'EQ'};
+ controls.search=typeof controls.search==='string'?controls.search:'';
+ if(!['All','Pinned','Gainers','Losers','Most active'].includes(controls.filter))controls.filter='All';
+ if(!['pin','underlying','ltp','chgPct','dayVolume'].includes(controls.sort))controls.sort='underlying';
+ controls.direction=controls.direction===-1?-1:1;
+ if(controls.filter==='Most active'){controls.sort='dayVolume';controls.direction=-1;}
+ return controls;
+}
+export function watchlistEmpty({loading=false,error=false,total=0,search='',filter='All',auth}={}) {
+ if(total) {
+  if(search.trim())return {title:'No matching cash stocks',detail:'Try another symbol or company name, or clear your filters.'};
+  if(filter==='Pinned')return {title:'No pinned cash stocks',detail:'Select a star beside a stock to keep it here.'};
+  return {title:'No stocks in this filter',detail:'Choose All to see the F&O cash stocks.'};
+ }
+ if(loading)return {title:'Loading cash stocks…',detail:'Fetching the F&O stock list from Dhan.'};
+ if(auth==='expired')return {title:'Dhan data unavailable',detail:'The Dhan token has expired. Reconnect Dhan to load cash stock data.'};
+ return {title:'Cash stock list unavailable',detail:error?'The stock list could not be loaded. Check the data connection and retry.':'Waiting for the Dhan cash stock directory.'};
+}
+export function watchlistRows(rows, {search='',filter='All',sort='underlying',direction=1,pins=[]}={}) {
+ const starred=new Set(cashStockPins(pins)),query=search.trim().toLocaleLowerCase();
+ return rows.filter(r=>r.kind==='EQ' && /^EQ:[^\s:]+$/.test(r.id || ''))
   .filter(r=>!query || `${r.underlying} ${r.name}`.toLocaleLowerCase().includes(query))
   .filter(r=>filter==='Pinned'?starred.has(r.id):filter==='Gainers'?r.chgPct>0:filter==='Losers'?r.chgPct<0:true)
   .sort((a,b)=>{
@@ -11,8 +34,7 @@ export function watchlistRows(rows, {kind='EQ',search='',filter='All',sort='unde
   });
 }
 export function autoRowTicks(price,tick) { return Number.isFinite(price)&&price>0&&Number.isFinite(tick)&&tick>0 ? Math.max(1,Math.round(price*.0005/tick)) : 1; }
-export const isStockId = id => /^(EQ|FUT):[^\s:]+$/.test(id || '');
-export const stockUrl = id => '/?'+new URLSearchParams({symbol:id}).toString();
+export const stockUrl = id => '/?'+new URLSearchParams({symbol:cashStockId(id)}).toString();
 export function migrateWatchlist(state) {
  if(state.fnoWatchlistVersion>=1)return state;
  state.panels=[...new Set([...(state.panels||[]),'watchlist'])];state.fnoWatchlistVersion=1;return state;

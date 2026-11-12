@@ -343,8 +343,8 @@ export class Chart extends Emitter {
       // Otherwise the mode changes the scale, which can flip readability every frame.
       const fp = this.s.type === 'footprint' && this.studyVis('footprint') && !this.inds.hidesPrice()
         && this.spacing >= (this.studyIn('footprint').zoomBehavior === 'Always footprint' ? 3 : 60);
-      // footprint cells must not sit under the legend: keep the top of the price range below it
-      const topM = fp ? Math.min(0.45, Math.max(0.08, (this.legendBottom() + 10 - mp.top) / mp.h)) : 0.08, botM = fp ? 0.1 : 0.08;
+      // Keep a small label margin; expanding studies must not squeeze the chart.
+      const topM = fp ? Math.min(0.18, Math.max(0.08, (this.legendBottom() + 10 - mp.top) / mp.h)) : 0.08, botM = fp ? 0.1 : 0.08;
       const flo = this.fwd(mp, lo), fhi = this.fwd(mp, hi);
       const span = (fhi - flo) / (1 - topM - botM);
       mp.hi = fhi + span * topM; mp.lo = flo - span * botM;
@@ -365,7 +365,10 @@ export class Chart extends Emitter {
   legendBottom() {
     const el = this.legend && this.legend.el;
     if (!el || !el.offsetParent) return 0;
-    return el.offsetTop + el.offsetHeight;
+    const values = el.querySelector('.lg-ohlc');
+    const title = el.querySelector('.lg-title');
+    const bottom = values?.offsetHeight ? values.getBoundingClientRect().bottom : title?.getBoundingClientRect().bottom;
+    return Number.isFinite(bottom) ? bottom - this.el.getBoundingClientRect().top : el.offsetTop + el.offsetHeight;
   }
   footprintView() { return this._footprintView || (this.s.type === 'footprint' ? 'candles' : 'off'); }
   resolveFootprintView(hidePrice = false) {

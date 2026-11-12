@@ -14,6 +14,7 @@ import { JsonlReader, GzReader } from './segreader.js';
 import { listFolders, listSegments, activeContracts, snapshotPath, mtimeMs } from './probe.js';
 import { BackgroundWriter } from './background-store.js';
 import { DhanFeed } from './dhan.js';
+import { IndexPriceWriter } from './index-price-store.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const yieldNow = () => new Promise((r) => setImmediate(r));
@@ -59,10 +60,12 @@ const lastBookVersion = new Map();
 const xcheck = new Map();                      // sym -> stats
 const snapInfo = new Map();                    // sym -> {dropped, writtenAt, ...}
 const insertBrokerMinute = db.prepare('INSERT OR REPLACE INTO broker_min(sym,t,o,h,l,c,v,oi) VALUES(?,?,?,?,?,?,?,?)');
+const indexPriceWriter = new IndexPriceWriter(db);
 const capturedDay = db.prepare('SELECT MIN(t) AS first, COALESCE(SUM(bv+sv),0) AS volume, COALESCE(SUM(bv-sv),0) AS delta FROM min WHERE sym=? AND t>=?');
 const dhan = CONFIG.dhanEnabled ? new DhanFeed({
   pins: kvGet(db, 'dhan:pins') || [],
   onState: s => {
+    if (s.instrument.kind === 'INDEX') return;
     const now = Date.now(), day = capturedDay.get(s.symbol, sessionStart(now, s.symbol));
     Object.assign(s.state, { date: istDate(now), recordingStartedAt: day.first, capturedVolume: day.volume, dayDelta: day.delta, cvdCaptured: day.delta, gaps: kvGet(db, 'dhan:gaps:' + s.symbol) || [] });
   },
@@ -70,6 +73,10 @@ const dhan = CONFIG.dhanEnabled ? new DhanFeed({
   onTrades: (sym, rows) => {
     for (const r of rows) tradeQueue.push([sym, ...r]);
     post({ type: 'trades', sym, rows: rows.map(r => r.slice(0, 6)) });
+  },
+  onPrice: (sym, payload) => {
+    indexPriceWriter.write(sym,payload);
+    post({type:'price',sym,...payload});
   },
   onBook: (sym, s) => post({ type: 'book', sym, ...s }),
   onHeat: (sym, col) => {

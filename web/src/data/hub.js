@@ -1,3 +1,4 @@
+import { applyIndexPrice, markIndexHistory } from './index-price.js';
 // Data layer: REST helpers, the WebSocket feed, per-symbol live state and per-(symbol, tf) bar series.
 import { Emitter, barTime, sessionStart, lowerBound, store, registerSymbolMeta, isDhanSymbol, symbolMeta } from '../util.js';
 import { projectResponse, projectFrame, canonicalQuantity } from './volume-display.js';
@@ -111,6 +112,11 @@ class SymbolState extends Emitter {
     this._ft = setTimeout(() => this.filter.flush(), 150);
     this.emit('trades', data);
   }
+  onPrice(m) {
+    if (!Number.isFinite(m.t) || !Number.isFinite(m.price)) return;
+    if (!this.lastTs || m.t >= this.lastTs) { this.lastPrice = m.price; this.lastTs = m.t; }
+    this.emit('price', m);
+  }
   addBig(row, live) {
     const a = this.big;
     if (!a.length || row[0] >= a[a.length - 1][0]) a.push(row);
@@ -195,8 +201,10 @@ export class Series extends Emitter {
     this.refs = 0;
     this.sym = hub.sym(root);
     this._unsub = [];
-    this.buffer = [];
+    this.buffer = []; this.priceBuffer = [];
     this._unsub.push(this.sym.on('trades', d => this.onTrades(d)));
+    this._unsub.push(this.sym.on('price', m => this.onPrice(m)));
+    this._unsub.push(hub.feed.on('provider_reconnect', m => { if (m.provider === 'Dhan' && isDhanSymbol(this.root) && this.ready) this.resync(); }));
     this._unsub.push(hub.feed.on('reconnect', () => { if (this.ready) this.resync(); }));
     this.load();
   }
@@ -212,6 +220,7 @@ export class Series extends Emitter {
       const r = await (pf || API('bars', { symbol: this.root, tf: this.tf, limit: this.limitFor(), fp: 1 }));
       if (gen !== this.gen) return;
       this.bars = r.bars || [];
+      if (this.root === 'NIFTY_SPOT' || this.sym.meta.kind === 'INDEX') markIndexHistory(this.bars,this.tf,this.root);
       // draw immediately; the forming bar is rebuilt from raw trades right after (live trades stay buffered until then)
       this.computeCVD(0);
       this.ready = true; this.error = null;
@@ -230,6 +239,11 @@ export class Series extends Emitter {
   // rebuild the forming bar from raw trades so live trades can be de-duplicated against it
   async rebuildLast() {
     const last = this.bars[this.bars.length - 1];
+    if (this.sym.meta.kind === 'INDEX' || this.root === 'NIFTY_SPOT') {
+      this.buffer = null;
+      for (const m of this.priceBuffer.splice(0)) applyIndexPrice(this.bars, m, this.tf, this.root);
+      return;
+    }
     if (!last) { const buf = this.buffer; this.buffer = null; for (const t of buf) this.applyTrade(t); return; }
     let trades = null;
     try {
@@ -258,11 +272,16 @@ export class Series extends Emitter {
       this.buffer = [];
       const r = await API('bars', { symbol: this.root, tf: this.tf, from, fp: 1 });
       const i = lowerBound(this.bars, from, b => b.t);
-      this.bars.splice(i, this.bars.length - i, ...(r.bars || []));
+      const fresh = r.bars || [];
+      if (this.root === 'NIFTY_SPOT' || this.sym.meta.kind === 'INDEX') markIndexHistory(fresh,this.tf,this.root);
+      this.bars.splice(i, this.bars.length - i, ...fresh);
       await this.rebuildLast();
       this.computeCVD(Math.max(0, i - 1));
       this.emit('update', true);
-    } catch { this.buffer = null; }
+    } catch {
+      this.buffer = null;
+      if (this.root === 'NIFTY_SPOT' || this.sym.meta.kind === 'INDEX') { for (const m of this.priceBuffer.splice(0)) applyIndexPrice(this.bars,m,this.tf,this.root); this.emit('update',true); }
+    }
   }
   // older history, one page at a time; the chart asks again while the left edge is within a screen or so
   async loadMore(want = 0) {
@@ -281,6 +300,11 @@ export class Series extends Emitter {
       }
     } catch (e) { console.warn('loadMore', e); this.holdMoreUntil = Date.now() + 3000; }
     finally { if (gen === this.gen) { this.loadingMore = false; this.emit('loading'); } }
+  }
+  onPrice(m) {
+    if (this.buffer || !this.ready) { this.priceBuffer.push(m); if (this.priceBuffer.length > 5000) this.priceBuffer.shift(); return; }
+    const appended = applyIndexPrice(this.bars, m, this.tf, this.root);
+    this.emit('update', appended > 0);
   }
   onTrades(data) {
     if (this.buffer) { this.buffer.push(...data); return; }
@@ -364,6 +388,7 @@ class Hub extends Emitter {
     });
     this.feed.on('hello', m => this.setSymbols(m.symbols));
     this.feed.on('trades', m => { const s = this.byContract(m.symbol); if (s && m.data && m.data.length) s.onTrades(m.data); });
+    this.feed.on('price', m => { const s = this.byContract(m.symbol); if (s) s.onPrice(m); });
     this.feed.on('book', m => { const s = this.byContract(m.symbol); if (s) { s.book = m; s.emit('book', m); } });
     this.feed.on('heat', m => { const s = this.byContract(m.symbol); if (s) s.emit('heat', m); });
     this.feed.on('status', m => { this.status = m; this.statusReceivedAt = performance.now(); this.emit('status', m); });
@@ -386,7 +411,7 @@ class Hub extends Emitter {
     for (const m of list) {
       registerSymbolMeta(m); this.symbols.set(m.root, m);
       const st = this.states.get(m.root);
-      if (st) { st.meta = m; }
+      if (st) { st.meta = m; if (Number.isFinite(m.lastPrice) && (st.lastPrice == null || (Number.isFinite(m.lastTs) && m.lastTs > (st.lastTs || 0)))) { st.lastPrice = m.lastPrice; st.lastTs = m.lastTs; } }
     }
     this.emit('symbols');
   }

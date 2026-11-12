@@ -1,0 +1,119 @@
+/* Chart labels sit directly on the canvas. Only their controls catch a pointer. */
+.legend,
+.legend > *,
+.pane-legend,
+.lg-rows,
+.lg-inds,
+.lg-row,
+.lg-ind {
+  pointer-events: none;
+}
+
+.lg-title,
+.lg-rows,
+.lg-row,
+.lg-grp,
+.lg-ind {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.lg-title { padding: 0 4px; }
+.lg-rows { width: max-content; margin-top: 5px; padding: 0; border-radius: 0; }
+.lg-row:empty { display: none; }
+.lg-title .chip { background: transparent; padding-inline: 5px; }
+.lg-stock-source { margin: 2px 4px 4px; }
+.lg-ind { gap: 5px; }
+
+.legend button,
+.legend [data-tip],
+.pane-legend button {
+  pointer-events: auto;
+}
+
+.lg-acts,
+.lg-ind-btns {
+  display: inline-flex;
+  align-items: center;
+  opacity: .64;
+}
+
+.lg-acts { margin-left: 2px; }
+.lg-ind-btns { gap: 1px; }
+.lg-title:hover .lg-acts,
+.lg-title:focus-within .lg-acts,
+.lg-ind:hover .lg-ind-btns,
+.lg-ind:focus-within .lg-ind-btns { opacity: 1; }
+
+button.lg-ind-name {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0;
+  gap: 3px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.legend .lg-grp:hover,
+.legend .lg-ind-name:hover,
+.pane-legend .lg-ind-name:hover { background: var(--hover); color: var(--text-hi); }
+
+.legend button:focus-visible,
+.pane-legend button:focus-visible {
+  outline: 2px solid var(--up);
+  outline-offset: 2px;
+}
+
+/* Locally hosted Lucide icon: the SVG inherits black in image context. */
+img.agents-icon {
+  flex: none;
+  object-fit: contain;
+  filter: brightness(0) invert(1);
+  opacity: .84;
+}
+:root[data-theme="light"] img.agents-icon { filter: brightness(0); opacity: .8; }
+
+/* Original illustrations identify a study family without implying live results. */
+.ind-thumb {
+  width: 72px;
+  height: 44px;
+  border-radius: 6px;
+  background: #151517;
+}
+.ind-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.indicator-preview {
+  margin: 12px 8px 16px;
+  max-width: 600px;
+}
+.indicator-preview .ind-art {
+  width: 100%;
+  height: auto;
+  max-height: 200px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #151517;
+}
+.indicator-preview figcaption {
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+@media (max-width: 600px) {
+  .ind-thumb { width: 56px; height: 40px; }
+  .legend { left: 8px; }
+  .lg-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+}

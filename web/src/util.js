@@ -6,7 +6,7 @@ const niftyMetadata = { provider: 'Dhan', tz: 'Asia/Kolkata', tick: .1, quantity
 export function registerSymbolMeta(meta) { if (meta?.root) instrumentMetadata.set(meta.root, meta); if (meta?.symbol) instrumentMetadata.set(meta.symbol, meta); }
 export function symbolMeta(value) {
   if (value && typeof value === 'object') return value;
-  return instrumentMetadata.get(value) || (value === 'NIFTY' || /^NIFTY[FGHJKMNQUVXZ]\d{1,2}$/.test(value || '') ? niftyMetadata : null);
+  return instrumentMetadata.get(value) || (value === 'NIFTY_SPOT' ? { ...niftyMetadata, tick:.05, kind:'INDEX', volumeAvailable:false, orderFlow:'unavailable', depthLevels:0 } : null) || (value === 'NIFTY' || /^NIFTY[FGHJKMNQUVXZ]\d{1,2}$/.test(value || '') ? niftyMetadata : null);
 }
 export const isDhanSymbol = value => symbolMeta(value)?.provider === 'Dhan';
 export const isNseSymbol = value => { const m = symbolMeta(value); return m?.tz === 'Asia/Kolkata' || m?.session?.tz === 'Asia/Kolkata' || m?.provider === 'Dhan'; };

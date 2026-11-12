@@ -1,6 +1,6 @@
 # Gravity Charts
 
-Order-flow charting for NQ, GC, and the existing Dhan/NSE instruments. Plain ES modules and Canvas 2D in the browser; Node.js 24+ on the server. The chart, market-data ingestion, and optional CLI agent worker remain separate processes.
+One chart application for NQ and GC on Probe/Rithmic, Nifty 50 index and Nifty futures on Dhan, and the complete NSE F&O cash-stock universe on Dhan. Plain ES modules and Canvas 2D in the browser; Node.js 24+ on the server. The chart, market-data ingestion, and optional CLI agent worker remain separate processes.
 
 ## Develop and verify
 
@@ -13,6 +13,16 @@ node scripts/browser-smoke.mjs
 The browser checks require Chromium (`CHROME_BIN` overrides its path). They run a local fixture market and injected agent responses, exercise real mouse/keyboard interactions, and never call a paid model. Unit tests cover server ingestion/history, indicator calculations/data availability, drawing geometry/interactions, and agent job persistence/publication checks.
 
 For a UI preview against an existing market tunnel on `127.0.0.1:8791`, run `npm run preview` and open `http://127.0.0.1:8799`. The preview only forwards market reads and the existing WebSocket. Agent mutations go to the separate loopback worker through the authenticated same-origin proxy.
+
+## Markets and watchlist
+
+The main app origin combines the independent Probe and Dhan recorders. Set `GC_DHAN_UPSTREAM=http://127.0.0.1:8793` on the Probe chart server; it proxies market reads and live subscriptions over loopback without opening another broker connection. NQ/GC always stay on Probe. A Dhan outage leaves CME charts available and marks the NSE provider as reconnecting.
+
+**Nifty Index** (`NIFTY_SPOT`) and **Nifty Futures** (`NIFTY`) are separate chart symbols. The F&O watchlist lists cash equities only, including company names, share volumes, search, filters and pins. Saved stock-futures chart roots and pins migrate to the matching cash symbol; existing Nifty futures layouts retain their contract identity and settings.
+
+The Nifty index provides price-only OHLC. Volume, footprints, depth, OI and trade-side flow are unavailable rather than fabricated. It uses the documented Dhan IDX_I ticker on the existing quote socket, with captured seconds and broker minute history. `GC_DHAN_SPOT_ENABLED=0` disables the added index instrument if necessary.
+
+Chart legends have transparent backgrounds and click-through space. The indicator library uses local, original illustrative previews; the footer Agents icon is from Lucide with its license retained in [asset attribution](web/assets/THIRD_PARTY.md).
 
 ## Drawing tools
 
@@ -30,7 +40,7 @@ Missing history, uncaptured order flow, stale books, and unavailable external da
 
 ## Build with an agent
 
-Open **Agents** in the footer or the build button at the top. Describe the feature, choose an installed CLI and optional model, and follow the queued/building/checking/ready states. Jobs persist independently of the chart tab; completed jobs produce an in-app notification and an optional browser notification. Closing the browser does not cancel a job.
+Open **Agents** in the footer. Describe the feature, choose an installed CLI and optional model, and follow the queued/building/checking/ready states. Jobs persist independently of the chart tab; completed jobs produce an in-app notification and an optional browser notification. Closing the browser does not cancel a job.
 
 - **Drawing or indicator:** the worker produces a validated declarative package. Rectangle-based custom tools appear in **My tools**; calculated studies appear in **My indicators**. Indicator expressions support OHLCV/delta fields, numeric inputs, arithmetic, and bounded rolling functions. Generated JavaScript is never executed. Installation can be automatic or preview-only; retained versions can be restored.
 - **App change:** the configured source worker uses an isolated Git worktree and a reviewed GitHub pull request workflow. This mode supports Codex initially. It never edits the live deployment or automatically merges/deploys generated source changes. The UI reports provider/configuration availability rather than claiming an unauthenticated CLI is ready.

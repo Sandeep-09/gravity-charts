@@ -1,4 +1,4 @@
-import { isDhan } from './registry.js';
+import { isDhan, meta } from './registry.js';
 // Read-side queries for the HTTP API (history worker, its own read-only SQLite connection).
 import { bucketOf } from './time.js';
 import { unpackFpInto } from './db.js';
@@ -17,6 +17,7 @@ export class Queries {
       minRange: p('SELECT t,o,h,l,c,v,bv,sv,n,fp FROM min WHERE sym=? AND t>=? AND t<=? ORDER BY t'),
       brokerRange: p('SELECT t,o,h,l,c,v,0,0,0,NULL FROM broker_min WHERE sym=? AND t>=? AND t<=? ORDER BY t'),
       firstBroker: p('SELECT MIN(t) FROM broker_min WHERE sym=?'),
+      indexPriceTimes: p('SELECT ? + CAST((t-?)/? AS INTEGER)*? AS bucket, MAX(t) FROM sec WHERE sym=? AND t>=? AND t<? GROUP BY bucket'),
       secFp: p('SELECT fp FROM sec WHERE sym=? AND t>=? AND t<?'),
       minFp: p('SELECT fp FROM min WHERE sym=? AND t>=? AND t<?'),
       firstMin: p('SELECT MIN(t) FROM min WHERE sym=?'),
@@ -51,6 +52,7 @@ export class Queries {
 
   static aggregate(rows, tf, wantFp, sym = '') {
     const bars = [];
+    const priceOnly = meta(sym)?.kind === 'INDEX';
     let b = null, fpm = null;
     const close = () => {
       if (!b) return;
@@ -59,6 +61,7 @@ export class Queries {
         b.fp = keys.map((k) => { const x = fpm.get(k); return [k, r6(x[0]), r6(x[1])]; });
       }
       b.v = r6(b.v); b.bv = r6(b.bv); b.sv = r6(b.sv);
+      if (priceOnly) Object.assign(b, { v: null, bv: null, sv: null, volumeAvailable: false });
       if (b.n === 0) b.flowCoverage = 'unavailable';
       else if (isDhan(sym)) b.flowCoverage = Math.abs(b.v - b.bv - b.sv) > .001 ? 'partial' : 'estimated';
       bars.push(b);
@@ -79,7 +82,25 @@ export class Queries {
     return bars;
   }
 
-  bars({ sym, tf, from, to, limit, fp }) {
+  bars(args) {
+    if (meta(args.sym)?.kind !== 'INDEX') return this._bars(args);
+    // OHLC and its exact observed-price watermark must come from one WAL snapshot.
+    // Reuse a caller's transaction when present.
+    const ownTransaction=!this.db.isTransaction;
+    if(ownTransaction)this.db.exec('BEGIN');
+    try {
+      const bars=this._bars(args);
+      if(bars.length) {
+        const start=bars[0].t,ms=args.tf*1000,end=Math.min(args.to+1,bars.at(-1).t+ms);
+        const times=new Map(this.q.indexPriceTimes.all(start,start,ms,ms,args.sym,start,end));
+        for(const bar of bars)bar.priceTs=times.get(bar.t)??null;
+      }
+      if(ownTransaction)this.db.exec('COMMIT');
+      return bars;
+    } catch(error) {if(ownTransaction)this.db.exec('ROLLBACK');throw error;}
+  }
+
+  _bars({ sym, tf, from, to, limit, fp }) {
     if (from != null) {
       const rows = this._rows(sym, tf, bucketOf(from, tf, sym), to);
       return Queries.aggregate(rows, tf, fp, sym).slice(0, limit);

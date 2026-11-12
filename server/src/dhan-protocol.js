@@ -36,6 +36,13 @@ export function parseQuotes(message, securityId) {
     const sid = message.readUInt32LE(p + 4), segment = message[p + 3];
     const instrument = securityId instanceof Map ? securityId.get(instrumentKey(segment, sid)) : null;
     if (code === 6 && instrument && len >= 16) out.push({ type: 'previous', instrument, securityId: sid, segment, prevClose: message.readFloatLE(p + 8) });
+    // IDX_I ticker packets contain only LTP and LTT; never derive traded volume.
+    if (code === 2 && segment === 0 && instrument?.kind === 'INDEX') {
+      if (len < 16) throw new Error('truncated index ticker');
+      const price = message.readFloatLE(p + 8);
+      if (!(price > 0) || !Number.isFinite(price)) throw new Error('invalid index price');
+      out.push({ type: 'price', instrument, securityId: sid, segment, price, rawTs: message.readUInt32LE(p + 12) * 1000 });
+    }
     if (code === 8 && (instrument || sid === +securityId)) {
       if (len < 162) throw new Error('truncated full packet');
       const price = message.readFloatLE(p + 8), volume = message.readUInt32LE(p + 22);
@@ -60,6 +67,20 @@ export function parseQuotes(message, securityId) {
 // Live LTT was verified against wall time and REST candles: this feed encodes IST wall
 // seconds as epoch. REST history already uses UTC and must NOT receive this correction.
 export function quoteTime(rawTs, offset = IST_OFFSET) { return rawTs - offset; }
+
+// Ticker LTT is documented as UTC epoch; Full futures packets have also been
+// observed using IST wall epoch. Select a plausible exchange clock without ever
+// replacing the source timestamp with receipt time, and expose its chosen offset.
+export function indexQuoteTime(rawTs, receivedAt, knownOffset = null) {
+  const offsets = knownOffset == null ? [0, IST_OFFSET] : [knownOffset];
+  const candidates = offsets.map(offset => ({ ts: rawTs - offset, offset })).filter(({ ts }) => {
+    if (!Number.isFinite(ts) || !(rawTs > 0) || ts > receivedAt + 60000 || ts < receivedAt - 7 * 86400000) return false;
+    const minute = Math.floor((ts + IST_OFFSET) % 86400000 / 60000);
+    return minute >= 555 && minute <= 930;
+  }).sort((a, b) => Math.abs(receivedAt - a.ts) - Math.abs(receivedAt - b.ts));
+  if (!candidates.length) throw new Error('Dhan index timestamp outside expected session/range');
+  return candidates[0];
+}
 
 export function tickRuleSide(price, previousPrice, previousSide = 1) {
   return previousPrice != null && price !== previousPrice ? (price > previousPrice ? 1 : -1) : previousSide;
@@ -128,7 +149,7 @@ export function selectNiftyContract(csv, now = Date.now()) {
 }
 
 export const instrumentKey = (segment, securityId) => `${segment}:${securityId}`;
-export const segmentByte = segment => segment === 'NSE_EQ' ? 1 : segment === 'NSE_FNO' ? 2 : null;
+export const segmentByte = segment => segment === 'IDX_I' ? 0 : segment === 'NSE_EQ' ? 1 : segment === 'NSE_FNO' ? 2 : null;
 export class DhanDisconnect extends Error {
   constructor(code) { super(`Dhan disconnected (${code})`); this.code = code; }
 }
