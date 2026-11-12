@@ -32,6 +32,6 @@ Kira's chart service reads the same proxy token from `/home/hermes/.config/gravi
 
 ## Source-change requests
 
-Source requests use clean `origin/main` in an isolated worktree, protect the runner/workflows/dependency manifests/existing tests, check diffs for secrets and private artifacts, push a new branch, and create a draft pull request. Generated application/test code runs only in GitHub Actions, where the workflow has read-only permissions and does not persist checkout credentials. Exact head-commit CI success is required before the worker marks the PR ready. Source jobs never merge or deploy automatically.
+Source requests use clean `origin/main` in an isolated worktree, protect the runner/workflows/dependency manifests/existing tests, check diffs for secrets and private artifacts, push a new branch, and create a draft pull request. The runner executes candidate tests only in GitHub Actions, where the workflow has read-only permissions and does not persist checkout credentials. The source agent is instructed to inspect and edit files without executing project code; its standard CLI sandbox and shell access are not a guarantee that an LLM cannot attempt a project command. Exact head-commit CI success is required before the worker marks the PR ready. Source jobs never merge or deploy automatically.
 
 To roll back an extension, choose its retained version in Agents. To roll back application source, restore the previous checked release (or the pre-deployment code backup), preserve runtime data, and restart only the affected chart service.
