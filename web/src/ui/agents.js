@@ -4,6 +4,7 @@ import { openDialog, toast } from './popover.js';
 import { loadRegistry, registry } from '../chart/indicators.js';
 import { registerDrawingExtension, unregisterDrawingExtension } from '../chart/drawings.js';
 import { indicatorDefinition } from '../indicators/extensions.js';
+import { filterBuildHistory } from './agent-history.js';
 
 const terminal = new Set(['ready', 'failed', 'cancelled', 'interrupted']);
 const label = status => ({ queued: 'Queued', running: 'Building', validating: 'Checking', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' })[status] || status;
@@ -15,7 +16,7 @@ export class Agents {
   constructor(app) {
     this.app = app; this.jobs = []; this.providers = []; this.extensions = []; this.applied = new Map();
     this.notified = new Set(store.get('agentNotified', [])); this.read = new Set(store.get('agentRead', []));
-    this.selection = null; this.offline = ''; this.loaded = false; this.refreshing = false;
+    this.selection = null; this.historyQuery = ''; this.offline = ''; this.loaded = false; this.refreshing = false;
   }
   async request(path, body) {
     const response = await fetch('/api/agents/' + path, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
@@ -112,7 +113,7 @@ export class Agents {
           <div class="agents-options"><label>Agent<select name="provider" aria-label="Agent"></select></label><label>Model<input name="model" maxlength="120" placeholder="Provider default" aria-label="Model"></label></div>
           <label class="agents-check"><input type="checkbox" name="autoActivate" checked> Add to My tools or My indicators when ready</label>
           <div class="agents-compose-foot"><button class="btn primary" type="submit">Build it</button><button class="btn" type="button" data-notifications>Enable notifications</button></div>
-          <p class="agents-form-error" role="alert"></p></form><div class="agents-history-head"><h3>Build history</h3><button class="btn" data-refresh aria-label="Refresh builds">${icon('refresh-cw', 14, 1.8)}</button></div><div class="agents-history" aria-label="Build history"></div></section>
+          <p class="agents-form-error" role="alert"></p></form><div class="agents-history-head"><h3>Build history</h3><button class="btn" data-refresh aria-label="Refresh builds">${icon('refresh-cw', 14, 1.8)}</button></div><input class="agents-history-search" type="search" aria-label="Search builds by extension name, request text or provider" placeholder="Search name, request or provider"><div class="agents-history" aria-label="Build history"></div></section>
           <section class="agents-detail" aria-label="Build details"></section></div>`;
       el.querySelector('[data-close]').onclick = close;
       const form = el.querySelector('form');
@@ -123,6 +124,9 @@ export class Agents {
       form.elements.mode.onchange = () => { this.populateProviders(); form.querySelector('.agents-check').hidden = form.elements.mode.value === 'source'; this.renderConnection(); };
       for (const button of el.querySelectorAll('[data-example]')) button.onclick = () => { form.elements.prompt.value = button.dataset.example; form.elements.prompt.focus(); };
       el.querySelector('[data-refresh]').onclick = () => this.refresh();
+      const historySearch = el.querySelector('.agents-history-search');
+      historySearch.value = this.historyQuery;
+      historySearch.oninput = () => { this.historyQuery = historySearch.value; this.renderHistory(); };
       el.querySelector('[data-notifications]').onclick = async e => {
         if (typeof Notification === 'undefined') { e.currentTarget.textContent = 'Notifications unavailable'; return; }
         const permission = await Notification.requestPermission(); e.currentTarget.textContent = permission === 'granted' ? 'Notifications enabled' : 'In-app alerts enabled';
@@ -165,7 +169,9 @@ export class Agents {
   renderHistory() {
     const host = this.dialog?.el.querySelector('.agents-history'); if (!host) return;
     if (!this.jobs.length) { host.innerHTML = '<p class="agents-empty">Your builds will appear here. You can keep charting while an agent works.</p>'; return; }
-    host.innerHTML = [...this.jobs].sort((a,b) => (Number(b.createdAt) || Date.parse(b.createdAt)) - (Number(a.createdAt) || Date.parse(a.createdAt))).map(j => `<button class="agents-job${j.id === this.selection ? ' selected' : ''}" data-job="${esc(j.id)}"><span class="agents-job-name">${esc(j.manifest?.name || j.prompt?.slice(0,75) || 'Build')}</span><span class="agents-job-status" data-state="${esc(j.status)}">${esc(label(j.status))}</span><span class="agents-job-meta">${esc(j.provider)} · ${esc(when(j.createdAt))}</span></button>`).join('');
+    const jobs = filterBuildHistory(this.jobs, this.historyQuery);
+    if (!jobs.length) { host.innerHTML = '<p class="agents-empty" role="status">No builds match your search. Clear the search to see all builds.</p>'; return; }
+    host.innerHTML = jobs.sort((a,b) => (Number(b.createdAt) || Date.parse(b.createdAt)) - (Number(a.createdAt) || Date.parse(a.createdAt))).map(j => `<button class="agents-job${j.id === this.selection ? ' selected' : ''}" data-job="${esc(j.id)}"><span class="agents-job-name">${esc(j.manifest?.name || j.prompt?.slice(0,75) || 'Build')}</span><span class="agents-job-status" data-state="${esc(j.status)}">${esc(label(j.status))}</span><span class="agents-job-meta">${esc(j.provider)} · ${esc(when(j.createdAt))}</span></button>`).join('');
     host.querySelectorAll('[data-job]').forEach(b => b.onclick = () => { this.selection = b.dataset.job; this.read.add(this.selection); store.set('agentRead', [...this.read].slice(-500)); this.updateBadge(); this.renderHistory(); this.renderDetail(); });
   }
   renderDetail() {
