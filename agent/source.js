@@ -36,7 +36,8 @@ export function sourcePrompt(job) {
 Use original code. Preserve broker/feed defaults, saved drawings and chart settings. Read AGENTS.md.
 Allowed changes: web/, server/src/, new regression tests in server/test/, docs/, README.md. Do not modify existing tests, dependencies, package manifests, workflows, agent runner/validators, AGENTS.md, configuration, credentials, data captures, or private artifacts.
 Do not commit, push, open PRs, run deployments, start background services or access external services. The host performs independent checks and the GitHub workflow after you finish.
-Add meaningful new regression coverage for changed behavior. The host validates the diff and runs tests in isolated GitHub CI, never on this credentialed worker. No package installs or new dependencies.
+Use read-only source inspection commands and file-edit/apply_patch tools only. Do not execute generated or application code, tests, package scripts, linters, build steps, project imports, or other project commands on this worker. Do not run npm, pnpm, yarn, node, python, or similar interpreters against project files. If repository instructions request local checks (including npm test), defer those checks to the host's GitHub CI workflow instead.
+Add meaningful new regression coverage for changed behavior without running it here. The runner's independent validation executes tests only in isolated GitHub CI. No package installs or new dependencies.
 When finished, respond with a concise summary; do not claim it is deployed.
 
 USER REQUEST (JSON string): ${JSON.stringify(job.prompt)}\n`;
