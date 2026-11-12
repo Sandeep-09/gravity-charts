@@ -1,0 +1,294 @@
+# Gravity Chart — shared contract (v1)
+
+Our own order-flow chart for live CME **NQ** and **GC** from the Rithmic MBO (L3) DataProbe recorder
+on the `trading` VPS. The look and UX follow the OpenMarket (Kiyotaka) chart closely,
+but **all code, names and logos are our own**. Never copy OpenMarket code, logos or the
+"openmarket" / "kiyotaka" names into this project. Lucide icons (ISC) and Google fonts (OFL) are fine.
+
+## Layout and ownership (one owner per folder, so nobody touches anyone else's files)
+
+| Path | Owner | What |
+|---|---|---|
+| `spec/` | UI-spec agent | `UI-SPEC.md`, `tokens.json`, `screens/*.png`, `icons/` (reference only) |
+| `server/` | server agent | Node 26 engine, API, WebSocket, deploy script, systemd unit |
+| `web/` (except `web/src/indicators/`) | web agent | Frontend app: plain ES modules + Canvas 2D, **no build step** |
+| `web/src/indicators/` | indicators agent | Indicator library (pure functions) + tests |
+| `CONTRACT.md` | lead (main session) | Change only by asking the lead |
+
+- Local repo: `/Users/sandeep/Projects/trading-dashboards/gravity-chart` (git initialised; **do not commit**).
+- Deploy target: `trading:/home/hermes/projects/gravity-chart/` (owned by `hermes`). Copy with `server/deploy.sh`.
+- The service runs as `hermes` on **127.0.0.1:8791** and serves `web/` at `/`, the API at `/api/*` and the WebSocket at `/ws`.
+- Reach it from the Mac with `ssh -N -o ExitOnForwardFailure=yes -L 8791:127.0.0.1:8791 trading`. First check whether `curl -s localhost:8791/api/status` already answers: another agent may already have a tunnel open.
+- Never open a public port and never change UFW, other services, MotiveWave or the probe.
+  The `trading` box has 4 cores and is already busy. Run under `Nice=10` and keep CPU modest.
+
+## Data source (read-only)
+
+- Probe events: `/home/hermes/MotiveWave Extensions/logs/DataProbe/events/<CONTRACT>-<instance>/`.
+  - Files are `YYYY-MM-DD-<session>-NNNNNN.jsonl`. The live file grows; closed files are gzipped to `.jsonl.gz`.
+  - A new `<CONTRACT>-<instance>` folder appears whenever MotiveWave or the watchdog restarts a chart.
+- Status snapshots: `.../DataProbe/<CONTRACT>-<instance>.json`. They are rewritten every second; check `written_at_ms`.
+- Each JSON line carries `seq`, `session`, `received_at_ms` and `type`. Types:
+  - `trade`, with `data`: `source_at_ms`, `price`, `volume_float`, `bid_price`, `ask_price`, `is_ask_tick` (true = buy aggressor),
+    `exchange_order_id` (resting order), `aggregate_exchange_order_id` (aggressor order).
+  - `depth_diff`, with `data.upsert` = `{ "bid:N"|"ask:N": {is_ask, price, size, order_count_reported, orders:[{exchange_order_id, quantity}]}}`
+    and `data.deleted` = [keys]. **Keys are level indexes (0 = best), not prices.** When the best price moves, many keys are re-upserted.
+    An upsert replaces the whole level.
+  - `depth_pdiff` (probe 1.4.0+, replaces `depth_diff`): same level objects, keyed `"bid@<price>"`/`"ask@<price>"`; `data.deleted` lists price keys. Rows are best-first by price, so a new level no longer re-sends every deeper row. Apply in writer `seq` order after the latest checkpoint; a size-0 level removes that price.
+  - `checkpoint`, with `data.book` = the full book in the same key format. One is written at every segment start.
+  - Ignore `instrument_property`, `metrics` and `segment_start`; they are L1 property noise and probe health.
+- An existing trade-only store, `/home/hermes/orderflow/data/trades.db` (SQLite, read-only for us), has a table
+  `trades(contract, ts, price, vol, buy, oid, agg, session, seq)` going back to 2026-10-21 05:30 IST. Use it for fast trade backfill.
+- Big Trades rules (MotiveWave AggregateFilter) are in `/home/hermes/projects/bigtrades-tap/bigtrades.py`:
+  1. Merge consecutive fills with the same non-zero aggressor id.
+  2. Merge consecutive groups with the same side and price while `t - group_first_t <= 100 ms`.
+  3. Keep groups with size >= min. Price is the VWAP; time, side and id come from the last fill.
+
+## Conventions
+
+- Time is epoch **milliseconds** (UTC). Trades use `source_at_ms`; book and heatmap use `received_at_ms`.
+- Price ticks: `pt = Math.round(price / tick)`. Footprint, profile, heatmap and book levels use integer `pt`; `o/h/l/c` are floats.
+- Side: `+1` = buy aggressor (`is_ask_tick: true`), `-1` = sell aggressor.
+- Symbols: `NQ` → tick 0.25, point value $20, 2 decimals. `GC` → tick 0.1, point value $100, 1 decimal.
+  The API accepts the root (`NQ`) or a contract (`NQZ6`); the root resolves to the newest live contract.
+- Sessions: CME Globex trading day opens 18:00 America/New_York and closes 17:00. RTH: NQ 09:30–16:00 ET, GC 08:20–13:30 ET.
+- Intraday bar time `t = floor(ts / tfms) * tfms`. Daily bars (`tf=86400`) are anchored to the 18:00 ET session open.
+
+## HTTP API (all JSON, gzip when `Accept-Encoding: gzip`)
+
+- `GET /api/symbols` →
+  `[{"symbol":"NQZ6","root":"NQ","name":"E-mini Nasdaq-100","exchange":"CME","tick":0.25,"pointValue":20,"decimals":2,"live":true,"lastPrice":30049.75,"lastTs":1792601688500,"prevClose":29717.0,"dayVolume":613700,"session":{"tz":"America/New_York","open":"18:00","close":"17:00","rthOpen":"09:30","rthClose":"16:00"}}]`
+- `GET /api/bars?symbol=NQ&tf=300&from=&to=&limit=500&fp=1`
+  - `tf` in seconds: 1,5,10,15,30,60,120,180,300,600,900,1800,3600,7200,14400,86400.
+  - With no `from`: the last `limit` bars (default 500, max 5000) ending at `to` (default now).
+  - Returns `{"symbol":"NQZ6","tick":0.25,"tf":300,"bars":[{"t":..,"o":..,"h":..,"l":..,"c":..,"v":..,"bv":..,"sv":..,"n":..,"fp":[[pt,sellVol,buyVol],...]}]}`.
+    `fp` is only present when `fp=1`, sorted by `pt` ascending. `n` = number of fills. Delta = `bv - sv`.
+- `GET /api/trades?symbol=NQ&from=&to=&limit=5000` → `{"symbol":"NQZ6","trades":[[ts,price,size,side,aggId,oid],...]}`, ascending.
+- `GET /api/bigtrades?symbol=NQ&from=&to=&min=1` → `{"symbol":"NQZ6","trades":[[ts,price,size,side,fills,aggId],...]}`, using the MotiveWave merge rules above.
+- `GET /api/profile?symbol=NQ&from=&to=&va=0.7` → `{"symbol":"NQZ6","tick":0.25,"rows":[[pt,sellVol,buyVol],...],"poc":pt,"vah":pt,"val":pt,"total":v}`.
+  - Value area: start at the POC (the highest total). Repeatedly add the larger of the row directly below and the row directly above (a tie goes to the row below) until the total reaches `va` × total.
+- `GET /api/heatmap?symbol=NQ&from=&to=&res=1000&lo=<pt>&hi=<pt>` →
+  `{"symbol":"NQZ6","tick":0.25,"res":1000,"cols":[{"t":ms,"b":[[pt,size],...],"a":[[pt,size],...]}]}`.
+  - The base resolution is 1000 ms, from resting book snapshots of about ±400 ticks around mid.
+  - When `res` is larger, each output level is the maximum size seen in its window. `lo`/`hi` clip the price range.
+- `GET /api/book?symbol=NQ&depth=50&orders=0|1` → `{"symbol":"NQZ6","ts":ms,"bids":[[pt,size,count],...],"asks":[[pt,size,count],...]}`.
+  - Bids are sorted best first (descending), asks best first (ascending).
+  - With `orders=1` each level gains a 4th item: `[[oid,qty],...]` in queue order.
+- `GET /api/status` → health per symbol: `instance`, `session`, `lastEventAgeMs`, `tradesToday`, `bookLevels`, `probeDroppedCallbacks`, `backfill`, `errors`.
+
+## WebSocket `/ws` (JSON text frames)
+
+Client → server:
+- `{"op":"subscribe","symbol":"NQ","channels":["trades","book","heat"],"depth":100}`
+- `{"op":"unsubscribe","symbol":"NQ"}`
+
+Server → client:
+- `{"ch":"hello","serverTime":ms,"symbols":[...same as /api/symbols...]}`
+- `{"ch":"trades","symbol":"NQZ6","data":[[ts,price,size,side,aggId,oid],...]}`. Batched; flushed every ≤50 ms when not empty.
+- `{"ch":"book","symbol":"NQZ6","ts":ms,"bids":[[pt,size,count],...],"asks":[[pt,size,count],...]}`. Top `depth` levels per side, at most 10 per second.
+- `{"ch":"heat","symbol":"NQZ6","t":ms,"b":[[pt,size],...],"a":[[pt,size],...]}`. One heatmap column per second, in the `/api/heatmap` format.
+- `{"ch":"status", ...}` every 5 s; `{"ch":"ping","t":ms}` every 15 s.
+
+The client builds the forming bar, its footprint and CVD itself from `trades`, using the same bar alignment as the server.
+
+## Indicator module interface (`web/src/indicators/`)
+
+```js
+// web/src/indicators/index.js
+export const INDICATORS = { [id]: definition, ... };
+// definition:
+{
+  id: "rsi", title: "RSI", group: "Momentum",
+  position: "overlay" | "pane",            // overlay = drawn on the price chart, pane = its own sub-pane
+  inputs: [{ name, label, type: "number"|"boolean"|"select"|"color"|"color[]"|"source", default, min, max, step, options }],
+  needs: ["bars"] | ["bars","trades"] | ["bars","footprint"],
+  compute(ctx) // ctx = { bars, inputs, tick, trades?, symbol } -> result
+}
+// result:
+{
+  plots:  [{ id, title, type: "line"|"histogram"|"area"|"step"|"dots", color, width, values: Float64Array /*NaN = gap*/, colors?: (string|null)[] }],
+  fills:  [{ from: plotId, to: plotId, color }],
+  levels: [{ value, color, dash: true }],          // horizontal reference lines in a pane
+  shapes: [{ i, price, kind: "circle"|"label"|"line", size, color, text, ... }] // bubbles, labels, zigzag lines
+}
+```
+Bars passed to `compute` are `{t,o,h,l,c,v,bv,sv,n}`, ascending.
+
+## Indicator result extensions (v1.1, added by the lead)
+The indicator library (done, 36 entries, 142 tests passing) returns more fields than the base result format.
+The renderer must support all of them. The authoritative table is in `web/src/indicators/README.md` (around lines 45–65):
+- **plot fields**
+  - `visible:false`: anchor series; don't stroke it and leave it out of the legend
+  - `breaks:[i]`: don't join bar i-1 to bar i
+  - `widths` per bar
+  - `type:"candles"` with `open/high/low/close`
+  - `ext`/`extColors`: values projected past the last bar, one bar interval apart
+- **fill fields**
+  - `from`/`to` may be a **number**, meaning a constant level
+  - `colors`/`extColors`: a colour per bar
+- **shape fields**
+  - `t`/`atTime`
+  - `kind` is one of `line` (`i2`, `t2`, `price2`, `width`, `dash`, `extend`), `label` (`position`, `background`), `circle`/`square` (`size` = diameter in CSS px, `stroke`, `text`, `tooltip`, `glow`), or `triangle-up`/`triangle-down`
+- **result fields**
+  - `rows` + definition `display:"table"`: the Bar Statistics table under the bars
+  - `table:{position,rows}`: a readout box
+- **helper:** `defaultInputs(id)` returns the default settings for an indicator
+
+## v1.2 additions (server, append-only)
+
+### `GET /api/init` — chart bootstrap in one round trip
+`GET /api/init?symbol=NQ&tf=300&limit=500` returns everything a chart needs to open, in ONE response (gzip when `Accept-Encoding: gzip`).
+Each nested object has exactly the body of the matching single endpoint, plus the echo fields marked *(echo)*.
+
+```jsonc
+{
+  "serverTime": 1792654000000,
+  "symbols":   [ /* exactly GET /api/symbols */ ],
+  "symbol": "NQZ6", "tick": 0.25, "tf": 300,
+  "bars":      { "symbol": "NQZ6", "tick": 0.25, "tf": 300,
+                 "bars": [ { "t":..,"o":..,"h":..,"l":..,"c":..,"v":..,"bv":..,"sv":..,"n":..,"fp":[[pt,sellVol,buyVol],...] } ] },
+                 // = GET /api/bars?symbol&tf&limit&to&fp=1 (the last `limit` bars ending at `to`)
+  "profile":   { "symbol": "NQZ6", "tick": 0.25, "from": ms, "to": ms /*(echo)*/,
+                 "rows": [[pt,sellVol,buyVol],...], "poc": pt, "vah": pt, "val": pt, "total": v },
+                 // = GET /api/profile, default range = current session (18:00 ET open .. to)
+  "bigtrades": { "symbol": "NQZ6", "from": ms, "to": ms, "min": 1 /*(echo)*/,
+                 "trades": [[ts,price,size,side,fills,aggId],...] },
+                 // = GET /api/bigtrades, default range = current session, default min = 1
+  "heatmap":   { "symbol": "NQZ6", "tick": 0.25, "res": 1000, "from": ms, "to": ms /*(echo)*/,
+                 "cols": [ { "t": ms, "b": [[pt,size],...], "a": [[pt,size],...] } ] }
+                 // = GET /api/heatmap, default = the last 300 columns at `res` ending at `to`
+}
+```
+
+Query parameters (all optional except `symbol`):
+
+| Param | Default | Meaning |
+|---|---|---|
+| `tf`, `limit`, `to` | 300, 500 (max 5000), now | bars (`fp=1` always) |
+| `profileFrom`, `va` | session open of `to`, 0.7 | profile range start / value area |
+| `bigFrom`, `min` | session open of `to`, 1 | big trades (scan capped at 3 days) |
+| `heatRes`, `heatFrom`, `heatLo`, `heatHi` | 1000, `to − 300·heatRes`, — , — | heatmap slice (max 5000 columns) |
+
+`/api/init` is always `Cache-Control: no-cache` without an ETag (it carries live fields).
+
+### History caching (all history endpoints: bars, trades, bigtrades, profile, heatmap)
+- Every response has a strong `ETag` (content hash). Send it back as `If-None-Match` to get `304 Not Modified` when nothing changed.
+- When the request has an explicit `to` older than 5 minutes (a closed range), the response is `Cache-Control: private, max-age=300`,
+  so the browser may reuse it for 5 minutes without asking. Otherwise it is `no-cache` (revalidate with the ETag).
+  The max-age is bounded, not `immutable`: backfill can still fill old gaps (e.g. heatmap history from the archives).
+
+### `/api/status` additions
+`backfill.zst` (and `symbols[].backfill.zst`): heatmap-history replay from the probe-zstd day packs —
+`{archives, done, segments, columns, trades, bytes, oldestDay, current:{file,contract,date,segments,todo,bytes,pos}, error}`.
+
+## v1.3 — Dhan F&O watchlist (production rollout, 25 October 2026)
+
+Canonical ids are `EQ:<exchange trading symbol>` and `FUT:<exchange trading symbol>`.
+Punctuation is preserved, for example `EQ:M&M` and `FUT:BAJAJ-AUTO`. Encode query values
+using URLSearchParams (`EQ%3AM%26M`). These ids bypass CME contract parsing. FUT ids resolve
+to the nearest unexpired stock future; Nifty's contract ids and CME ids remain unchanged.
+
+`/api/symbols` adds stock records with `id, symbol, root, provider, kind, underlying, name,
+securityId, segment, tradingSymbol, tick, lotSize, quantityUnit, expiry, tz, session,
+bookType, orderFlow`. Provider is Dhan, bookType MBP, orderFlow estimated. Quantities are
+shares for EQ and lots for FUT. All existing history/book endpoints and WS symbol
+subscriptions accept these ids. Dhan bar `flowCoverage` is unavailable/partial/estimated;
+broker OHLCV/OI never creates prints or footprints. Nifty's browser-only /10 projection is
+unchanged; stock quantities are raw canonical units.
+
+`GET /api/watchlist` returns an array of rows kept in the ingest worker, without history
+SQL per call. Responses support gzip. Row fields: `id, underlying, name, kind, ltp,
+chgPct, dayVolume, dayDelta, cvdCaptured, oi, depthLevels, lastQuoteAgeMs, flowCoverage,
+recordingStartedAt`. `chgPct = (ltp / previous close - 1) * 100`; dayDelta and cvdCaptured
+cover received estimated prints only. Missing quotes/previous close are null; unavailable
+flow is explicitly labelled. OI is populated for FUT. No historical trades are fabricated.
+
+WS additions:
+
+- `{"op":"subscribe","channels":["watch"]}` needs no symbol. Initial frame is
+  `{"ch":"watch","full":true,"rows":[...],"pins":[...]}`. Later frames, at most once/second,
+  carry changed `rows`, `removed` ids and `pins`.
+- `{"op":"focus","symbol":"EQ:SBIN"}` chooses the active chart; null clears focus.
+  Most recently active connected client controls focused 200-depth. Open chart
+  subscriptions across clients form the union considered for 20-depth.
+- `{"op":"pin","symbols":["EQ:SBIN",...]}` replaces the single-user pin list,
+  persisted in `kv` by the ingest writer.
+
+Book frames and `/api/book` add `depthLevels` (5 quote / 20 / 200). Heat is recorded only
+from fresh 20/200 MBP books. No stock chart requests individual order queues.
+`/api/status.dhan` reports safe socket kinds/state/counts, budget, universe/unmatched,
+history queue, quote freshness, token-file mtime, auth error code and NSE market state.
+It never exposes account credentials or authenticated URLs. Auth expiry pauses live NSE
+reconnect/history attempts with 60-second backoff; replacing the private credentials file
+allows recovery. Renewal and trading/order endpoints are outside this contract.
+
+The production rollout enables continuous quote-derived flow and volume profiles for all
+213 stocks, with 427 quote subscriptions including Nifty. Stock deep-book/heat connections
+are disabled (max sockets 2, stock depth20 max 0); Nifty retains 200-depth. The user explicitly
+authorized deployment before market-session checks. Live capture and full-universe capacity
+remain unverified off-session, as recorded in server/README.md.
+
+The stock row's optional `chgReference` distinguishes `quote_previous_close` from
+`broker_previous_session_close`. The latter uses the prior traded session's latest available
+broker candle and is displayed with `≈`; it does not assert an official exchange close.
+Directory NSETEST instruments are excluded with user approval; the current full universe
+contains 213 real underlyings (426 cash/future ids). The maintained holiday calendar covers
+regular NSE sessions, with special-session times requiring manual maintenance.
+
+## v1.4 — Market profile and read-only options snapshots
+
+`GET /api/options?symbol=<known id>` returns `{status,...}`. The status is one of
+`ready`, `disabled`, `unsupported`, `unavailable`, `auth-expired`, `rate-limited`
+or `busy`. Successful responses contain `provider: "Dhan"`, `underlying`,
+`expiry`, `fetchedAt` (retrieval time in epoch milliseconds), `spot`, `rows`,
+`oiUnit`, `basis` and `model`. Each row is `{strike, ce?, pe?}`; each leg contains
+`oi`, `gamma` and `delta`. Missing Greeks are `null`. Credentials, authenticated
+URLs and transport error bodies are excluded. Cash and FUT ids share the cash
+underlying's nearest-expiry cache. CME symbols are unsupported. Snapshots are
+cached for 60 seconds; requests use a bounded serial REST queue with 3.2-second
+spacing and do not add WebSockets or database writes.
+
+GEX assumes OI underlying quantity, gamma × OI × spot² × 0.01 and call+/put−
+signs. It is an OI-based proxy; dealer inventory and gamma flip are unknown.
+DEX is delta × OI × spot. Walls and max pain refer only to returned strikes of
+the selected nearest expiry. Futures basis is not adjusted. `fetchedAt` does
+not establish an exchange quote timestamp. Historical GEX is not synthesized.
+
+Indicator definitions may declare `needs: ["bars", "sessionBars"]` to receive
+independent observed 1-minute session history. Results may include `profiles`
+and `profileOptions` for the TPO renderer, or `optionsProfile` for strike-based
+exposure bars. `status` is a plain-text source/coverage readout in the legend;
+empty or unsupported sources are explained on the chart. Existing plot/fill/
+shape/table results and saved indicator settings remain compatible. TPO counts
+one opportunity per price row per observed bracket, rather than volume, and
+never interpolates missing brackets. These studies require intraday charts.
+
+
+### v1.4 TPO correction
+
+The two TPO study ids default to separate daily exchange sessions, a 30-tick
+price grid and two-row value-area expansion. rowTicks=0 from early layouts
+resolves to 30; explicit positive overrides are preserved. Initial balance in
+the TPO profile refers to quantized row centres. The standalone OHLC initial-
+balance indicator is unchanged. Profile-only rendering preserves the saved
+underlying chart settings. Visible TPO studies fit recent sessions once;
+hidden studies and existing non-TPO layouts do not migrate their viewport.
+Numerical reference validation is scoped to the recorded NQ sessions documented
+in the server README. No API/WS or stored-market-data contract changed.
+
+## v1.5 — Chart-scoped settings and Nifty MP
+
+Frontend layout schema `chartSettingsVersion:1` keeps preferences on each chart
+slot across symbol changes. `symbolPresets` caches are obsolete; the current
+saved chart state is retained. Workspaces and their nested settings are
+independent. Browser-local saves flush on page hide/hidden visibility, and the
+active symbol URL follows chart selection without choosing another same-symbol
+workspace on reload. No market-data API or WebSocket schema changed.
+
+Indicator `marketprofile` is the optional Nifty Market Profile surface. Its
+independent period defaults to 15 minutes and its row grid to 50 Nifty ticks
+(₹5). It consumes observed minute price history, with actual-only closing
+snapshots, and separately consumes recorded `/api/profile` rows for optional
+session VP. It cannot synthesize executions, delta or VAP from OHLCV. Current
+Dhan/reference feed differences and incomplete captured VP remain explicit.
+Existing CME TPO definitions and Nifty footprint `/10` projection are unchanged.

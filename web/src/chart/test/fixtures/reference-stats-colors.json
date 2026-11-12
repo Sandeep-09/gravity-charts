@@ -1,0 +1,184 @@
+[
+  {
+    "id": "volume",
+    "ref": "volume",
+    "polarity": "magnitude",
+    "range": {
+      "min": 3090,
+      "max": 7810
+    },
+    "values": [
+      3090,
+      3390,
+      5250,
+      7810
+    ],
+    "samples": [
+      {
+        "value": 3090,
+        "fill": "rgb(255, 255, 255)",
+        "expected": [
+          255,
+          255,
+          255,
+          1
+        ]
+      },
+      {
+        "value": 3390,
+        "fill": "rgb(241, 242, 255)",
+        "expected": [
+          241,
+          242,
+          255,
+          1
+        ]
+      },
+      {
+        "value": 5250,
+        "fill": "rgb(151, 160, 254)",
+        "expected": [
+          151,
+          160,
+          254,
+          1
+        ]
+      },
+      {
+        "value": 7810,
+        "fill": "rgb(28, 47, 253)",
+        "expected": [
+          28,
+          47,
+          253,
+          1
+        ]
+      }
+    ]
+  },
+  {
+    "id": "cvd",
+    "ref": "cum_delta",
+    "polarity": "diverging",
+    "range": {
+      "min": 41940,
+      "max": 43440
+    },
+    "values": [
+      41940,
+      42350,
+      43010,
+      43440
+    ],
+    "samples": [
+      {
+        "value": 41940,
+        "fill": "rgb(31, 166, 26)",
+        "expected": [
+          31,
+          166,
+          26,
+          1
+        ]
+      },
+      {
+        "value": 42350,
+        "fill": "rgb(29, 165, 24)",
+        "expected": [
+          29,
+          165,
+          24,
+          1
+        ]
+      },
+      {
+        "value": 43010,
+        "fill": "rgb(25, 164, 20)",
+        "expected": [
+          25,
+          164,
+          20,
+          1
+        ]
+      },
+      {
+        "value": 43440,
+        "fill": "rgb(23, 163, 18)",
+        "expected": [
+          23,
+          163,
+          18,
+          1
+        ]
+      }
+    ]
+  },
+  {
+    "id": "delta_pct",
+    "ref": "delta_by_vol",
+    "polarity": "diverging",
+    "range": {
+      "min": -0.14,
+      "max": 0.28
+    },
+    "values": [
+      -0.14,
+      -0.12,
+      0,
+      0.09,
+      0.28
+    ],
+    "samples": [
+      {
+        "value": -0.14,
+        "fill": "rgb(248, 5, 29)",
+        "expected": [
+          248,
+          5,
+          29,
+          1
+        ]
+      },
+      {
+        "value": -0.12,
+        "fill": "rgb(249, 41, 61)",
+        "expected": [
+          249,
+          41,
+          61,
+          1
+        ]
+      },
+      {
+        "value": 0,
+        "fill": "rgb(255, 255, 255)",
+        "expected": [
+          255,
+          255,
+          255,
+          1
+        ]
+      },
+      {
+        "value": 0.09,
+        "fill": "rgb(180, 225, 179)",
+        "expected": [
+          180,
+          225,
+          179,
+          1
+        ]
+      },
+      {
+        "value": 0.28,
+        "fill": "rgb(23, 163, 18)",
+        "expected": [
+          23,
+          163,
+          18,
+          1
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gravity Chart</title>
+  <meta name="description" content="Gravity: live order-flow charts for CME NQ and GC">
+  <link rel="icon" href="assets/gravity-mark.svg" type="image/svg+xml">
+  <script>
+    // Fire every first-load request in parallel before any module loads (one tunnel round trip is about 0.45 s).
+    // The modules take them over through window.__prefetch (src/data/hub.js, src/chart/heatmap.js).
+    (function () {
+      try {
+        var ls = function (k) { try { return JSON.parse(localStorage.getItem('gravity.' + k) || 'null'); } catch (e) { return null; } };
+        var st = ls('state'), syms = ls('symbols');
+        document.documentElement.dataset.theme = st && st.theme === 'light' ? 'light' : 'dark';
+        var ws = st && st.workspaces && st.workspaces[st.ws || 0];
+        var c = (ws && ws.charts && ws.charts[ws.active || 0]) || { root: 'NQ', tf: 300 };
+        var requested = new URLSearchParams(location.search).get('symbol');
+        var root = (['NQ', 'GC', 'NIFTY'].includes(requested) || /^(EQ|FUT):[^\s:]+$/.test(requested || '')) ? requested : c.root || 'NQ';
+        var tf = root === 'NIFTY' && (!st || !st.niftyComparisonVersion) ? 300 : c.tf || 300, tfms = tf * 1000, now = Date.now();
+        var sp = c.spacing || 6, single = !ws || !ws.layout || ws.layout === 'l1';
+        var plotW = Math.max(300, (window.innerWidth || 1400) - 52 - 80 - (st && st.panels && st.panels.length ? 420 : 0)) / (single ? 1 : 2);
+        var vb = Math.ceil(plotW / sp) + 5;                      // bars on screen
+        var lim = Math.min(1500, Math.max(400, vb + 60));
+        var j = function (u) { return fetch(u, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }); };
+        var pf = window.__prefetch = { root: root, tf: tf, limit: lim, t0: performance.now() };
+        var min = (c.root === root && c.studyInputs && c.studyInputs.bubbles && c.studyInputs.bubbles.min) || (st && st.bigMin && st.bigMin[root]) || (root === 'GC' ? 30 : 50);
+        var rawMin=min;
+        if(root==='NIFTY' && syms)for(var qi=0;qi<syms.length;qi++)if(syms[qi].root==='NIFTY' && syms[qi].lotSize>0){pf.bigLotSize=syms[qi].lotSize;rawMin=min*10/pf.bigLotSize;break;}
+        pf.bigMin = min; pf.bigFrom = now - Math.min(8 * 3600000, Math.max(2 * 3600000, vb * tfms));
+        var barsU = '/api/bars?symbol=' + encodeURIComponent(root) + '&tf=' + tf + '&limit=' + lim + '&fp=1';
+        var bigU = '/api/bigtrades?symbol=' + encodeURIComponent(root) + '&from=' + pf.bigFrom + '&min=' + rawMin; // the active threshold, never min=1
+        if (!/[?&]init=0/.test(location.search)) {
+          // v1.2: bars + symbols + big trades (recent part of the screen) in one round trip; heatmap slice left empty,
+          // the profile is tiny. Falls back to the single endpoints when /api/init is missing or fails.
+          pf.init = j('/api/init?symbol=' + encodeURIComponent(root) + '&tf=' + tf + '&limit=' + lim + '&to=' + now + '&bigFrom=' + pf.bigFrom + '&min=' + rawMin +
+            '&profileFrom=' + (now - 1000) + '&heatRes=1000&heatFrom=' + (now - 1000) + '&heatLo=1&heatHi=1');
+          pf.bars = pf.init.then(function (r) { if (!r.bars || !r.bars.bars) throw new Error('init'); return r.bars; }).catch(function () { return j(barsU); });
+          pf.symbols = pf.init.then(function (r) { if (!r.symbols) throw new Error('init'); return r.symbols; }).catch(function () { return j('/api/symbols'); });
+          pf.big = pf.init.then(function (r) { if (!r.bigtrades || !r.bigtrades.trades) throw new Error('init'); return r.bigtrades; }).catch(function () { return j(bigU); });
+        } else {
+          // most important first: the server runs history queries one at a time, in arrival order
+          pf.bars = j(barsU);
+          pf.symbols = j('/api/symbols');
+          pf.big = j(bigU);
+        }
+        if (tf < 86400) { pf.tradesFrom = Math.floor(now / tfms) * tfms; pf.trades = j('/api/trades?symbol=' + encodeURIComponent(root) + '&from=' + pf.tradesFrom + '&limit=5000'); }
+        // heatmap for the expected view (mirrors HeatLayer.pickRes / request); rows around the cached last price
+        var meta = null; if (syms && syms.length) for (var i = 0; i < syms.length; i++) if (syms[i].root === root) meta = syms[i];
+        var heatOn = (c.heat && !(c.studyHidden && c.studyHidden.heatmap)) || c.type === 'heatmap';
+        if (heatOn && meta && meta.lastPrice && tf < 86400) {
+          var RES = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 86400], res = 86400000;
+          for (var k = 0; k < RES.length; k++) if (RES[k] * 1000 >= tfms / sp * 2) { res = RES[k] * 1000; break; }
+          res = Math.max(1000, Math.min(res, tfms));
+          var from = Math.floor((now - vb * tfms * 1.5) / res) * res;
+          if ((now - from) / res > 3200) from = Math.floor((now - 3200 * res) / res) * res;
+          var mid = Math.round(meta.lastPrice / meta.tick), hh = ls('heatHint'), up = 700, dn = 700;
+          if (hh && hh.root === root && hh.tf === tf) { up = hh.up; dn = hh.dn; }
+          var pad = Math.round((up + dn) * 0.3) + 40, lo = mid - dn - pad, hi = mid + up + pad;
+          if (hi - lo + 1 > 3200) { var cut = Math.ceil((hi - lo + 1 - 3200) / 2); lo += cut; hi -= cut; }
+          pf.heatQ = { res: res, from: from, to: now, lo: lo, hi: hi };
+          pf.heat = j('/api/heatmap?symbol=' + encodeURIComponent(root) + '&from=' + from + '&to=' + now + '&res=' + res + '&lo=' + pf.heatQ.lo + '&hi=' + pf.heatQ.hi);
+        }
+        for (var key of ['init', 'symbols', 'bars', 'trades', 'big', 'heat']) if (pf[key]) pf[key].catch(function () {});
+      } catch (e) { window.__prefetch = null; }
+    })();
+  </script>
+  <link rel="preload" href="vendor/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="vendor/fonts/barlow-semi-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles/app.css">
+  <!-- PRELOAD -->
+  <link rel="modulepreload" href="src/chart/adaptive-footprint.js">
+  <link rel="modulepreload" href="src/chart/chart.js">
+  <link rel="modulepreload" href="src/chart/drawings.js">
+  <link rel="modulepreload" href="src/chart/heatmap.js">
+  <link rel="modulepreload" href="src/chart/indicators.js">
+  <link rel="modulepreload" href="src/chart/legend.js">
+  <link rel="modulepreload" href="src/chart/of-indicators.js">
+  <link rel="modulepreload" href="src/chart/orderflow.js">
+  <link rel="modulepreload" href="src/chart/studies.js">
+  <link rel="modulepreload" href="src/chart/theme.js">
+  <link rel="modulepreload" href="src/data/hub.js">
+  <link rel="modulepreload" href="src/data/feed-status.js">
+  <link rel="modulepreload" href="src/icons.js">
+  <link rel="modulepreload" href="src/main.js">
+  <link rel="modulepreload" href="src/ui/panels.js">
+  <link rel="modulepreload" href="src/ui/popover.js">
+  <link rel="modulepreload" href="src/util.js">
+  <!-- /PRELOAD -->
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar" id="topbar"></header>
+    <div class="tickerbar" id="tickerbar"></div>
+    <main class="body">
+      <nav class="drawbar" id="drawbar" aria-label="Drawing tools"></nav>
+      <section class="charts" id="charts" aria-label="Charts"></section>
+      <aside class="dock hidden" id="dock" aria-label="Panels"></aside>
+    </main>
+    <footer class="statusbar" id="statusbar"></footer>
+  </div>
+  <div id="layer"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+[Unit]
+Description=Gravity Chart (Rithmic MBO DataProbe -> L3 book, heatmap, footprint API + WebSocket on 127.0.0.1:8791)
+After=network.target
+
+[Service]
+Type=simple
+User=hermes
+Group=hermes
+WorkingDirectory=/home/hermes/projects/gravity-chart/server
+Environment=NODE_ENV=production
+Environment=GC_HOST=127.0.0.1
+Environment=GC_PORT=8791
+Environment=GC_WEB_DIR=/home/hermes/projects/gravity-chart/web
+ExecStart=/usr/local/bin/node --max-old-space-size=1024 /home/hermes/projects/gravity-chart/server/src/server.js
+Restart=always
+RestartSec=3
+KillMode=control-group
+TimeoutStopSec=10
+# Live ingest runs at Nice=10; the backfill child re-nices itself to 19 with ionice idle.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+MemoryMax=2G
+UMask=0022
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

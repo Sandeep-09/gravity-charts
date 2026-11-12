@@ -1,0 +1,83 @@
+{
+  "base": "http://127.0.0.1:18792",
+  "queries": [
+    {
+      "phase": "distinct",
+      "ms": 491.47,
+      "bytes": 3822533,
+      "hash": "5ec3343961c784da3751d3dbd4df1921164a4e37c7052ea9069da554b9c044ac"
+    },
+    {
+      "phase": "distinct",
+      "ms": 328.73,
+      "bytes": 3823403,
+      "hash": "c875369a035cb0ad609d1d74f655464851017b60043974d1a849d7c2f39f15cd"
+    },
+    {
+      "phase": "distinct",
+      "ms": 304.17,
+      "bytes": 3823909,
+      "hash": "1a92be155d80cf9a428fe262561d3a38cc541cab3f5dd03c6296704c30cef208"
+    },
+    {
+      "phase": "distinct",
+      "ms": 237.89,
+      "bytes": 3825067,
+      "hash": "99ab884de1fbabb371f007061bffa9f0e0c4f5fc293116fede826298fcc91ff5"
+    },
+    {
+      "phase": "distinct",
+      "ms": 256.22,
+      "bytes": 3825405,
+      "hash": "ef4593145f910cda6fb00cf9d52b07b0538d5f21e3f6ac62d4082fc00e842797"
+    },
+    {
+      "phase": "distinct",
+      "ms": 243.65,
+      "bytes": 3826043,
+      "hash": "8ee72b4834b7cca3775bfc04471499ac8cbc3dd7ec432ebceee57954e225faff"
+    },
+    {
+      "phase": "repeat",
+      "ms": 66.18,
+      "bytes": 3822533,
+      "hash": "5ec3343961c784da3751d3dbd4df1921164a4e37c7052ea9069da554b9c044ac"
+    },
+    {
+      "phase": "repeat",
+      "ms": 54.26,
+      "bytes": 3822533,
+      "hash": "5ec3343961c784da3751d3dbd4df1921164a4e37c7052ea9069da554b9c044ac"
+    },
+    {
+      "phase": "repeat",
+      "ms": 61.41,
+      "bytes": 3822533,
+      "hash": "5ec3343961c784da3751d3dbd4df1921164a4e37c7052ea9069da554b9c044ac"
+    },
+    {
+      "phase": "repeat",
+      "ms": 55.41,
+      "bytes": 3822533,
+      "hash": "5ec3343961c784da3751d3dbd4df1921164a4e37c7052ea9069da554b9c044ac"
+    },
+    {
+      "phase": "repeat",
+      "ms": 44.48,
+      "bytes": 3822533,
+      "hash": "5ec3343961c784da3751d3dbd4df1921164a4e37c7052ea9069da554b9c044ac"
+    },
+    {
+      "phase": "repeat",
+      "ms": 38.89,
+      "bytes": 3822533,
+      "hash": "5ec3343961c784da3751d3dbd4df1921164a4e37c7052ea9069da554b9c044ac"
+    }
+  ],
+  "websocketPingMs": {
+    "n": 271,
+    "p50": 0.39,
+    "p95": 2.58,
+    "max": 4.87
+  }
+}

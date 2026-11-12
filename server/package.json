@@ -1,0 +1,16 @@
+{
+  "name": "gravity-chart-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gravity Chart engine: Rithmic MBO DataProbe ingest, L3 book, heatmap, footprint API and WebSocket",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "8.22.0"
+  }
+}

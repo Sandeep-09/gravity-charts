@@ -1,0 +1,235 @@
+import { isDhanSymbol, isNseSymbol } from '../util.js';
+// Order-flow indicators built from the per-bar aggressor split (bv = buy volume, sv = sell volume):
+// Cumulative Volume Delta, Volume Delta, VWAP (session anchored) and Bar Statistics.
+
+import { nan, sma, source } from "./lib/math.js";
+import { alpha, LEVEL_COLOR, pick } from "./lib/color.js";
+import { emptyResult, inp, line } from "./lib/common.js";
+import { periodId } from "./lib/session.js";
+
+const ANCHORS = { Session: "session", Week: "week", Month: "month", "UTC day": "utcday", Continuous: "none" };
+const deltaOf = (b) => (Number.isFinite(b.bv) ? b.bv : 0) - (Number.isFinite(b.sv) ? b.sv : 0);
+
+/** Running CVD per bar, reset at each anchor period. Returns open/close of each bar's CVD step. */
+export function cvdSeries(bars, anchor, symbol = '') {
+  const n = bars.length;
+  const open = new Float64Array(n);
+  const close = new Float64Array(n);
+  let acc = 0;
+  let pid = null;
+  for (let i = 0; i < n; i++) {
+    const id = periodId(bars[i].t, anchor, symbol);
+    if (anchor !== "none" && id !== pid) acc = 0;
+    pid = id;
+    if (bars[i].flowCoverage === 'unavailable') { open[i] = NaN; close[i] = NaN; continue; }
+    open[i] = acc;
+    acc += deltaOf(bars[i]);
+    close[i] = acc;
+  }
+  return { open, close };
+}
+
+export const cvd = {
+  id: "cvd", title: "Cumulative Volume Delta", group: "Order Flow", position: "pane", needs: ["bars"], titleInputs: ["anchor"],
+  inputs: [
+    inp.colors(["#26A69A", "#EF5350", "#6C9BD2"]),
+    inp.select("anchor", "Reset", "Session", ["Session", "Week", "Month", "Continuous"]),
+    inp.select("style", "Style", "Candles", ["Candles", "Line"]),
+    inp.width(),
+  ],
+  compute({ bars, inputs, symbol }) {
+    const n = bars.length;
+    const anchor = ANCHORS[inputs.anchor] || "session";
+    const { open, close } = cvdSeries(bars, anchor, symbol);
+    const up = pick(inputs.colors, 0);
+    const down = pick(inputs.colors, 1);
+    const r = emptyResult();
+    const breaks = [];
+    for (let i = 1; i < n; i++) if (anchor !== "none" && periodId(bars[i].t, anchor, symbol) !== periodId(bars[i - 1].t, anchor, symbol)) breaks.push(i);
+    if (inputs.style === "Line") {
+      r.plots.push(line("cvd", "CVD", close, pick(inputs.colors, 2), inputs.width, { breaks }));
+    } else {
+      const high = new Float64Array(n);
+      const low = new Float64Array(n);
+      const colors = new Array(n);
+      for (let i = 0; i < n; i++) {
+        high[i] = Math.max(open[i], close[i]);
+        low[i] = Math.min(open[i], close[i]);
+        colors[i] = close[i] >= open[i] ? up : down;
+      }
+      r.plots.push({ id: "cvd", title: "CVD", type: "candles", color: up, width: inputs.width, values: close, open, high, low, close, colors });
+    }
+    r.levels.push({ value: 0, color: LEVEL_COLOR, dash: true });
+    return r;
+  },
+};
+
+export const volumeDelta = {
+  id: "delta", title: "Volume Delta", group: "Order Flow", position: "pane", needs: ["bars"],
+  inputs: [inp.colors(["#26A69A", "#EF5350"]), inp.width()],
+  compute({ bars, inputs }) {
+    const v = new Float64Array(bars.length);
+    const colors = new Array(bars.length);
+    const up = pick(inputs.colors, 0);
+    const down = pick(inputs.colors, 1);
+    for (let i = 0; i < bars.length; i++) {
+      v[i] = bars[i].flowCoverage === 'unavailable' ? NaN : deltaOf(bars[i]);
+      colors[i] = v[i] >= 0 ? up : down;
+    }
+    const r = emptyResult();
+    r.plots.push({ id: "delta", title: "Delta", type: "histogram", color: up, width: inputs.width, values: v, colors });
+    r.levels.push({ value: 0, color: LEVEL_COLOR, dash: true });
+    return r;
+  },
+};
+
+/** Anchored VWAP with the volume-weighted standard deviation of the source around it. */
+export function vwapSeries(bars, src, anchor, symbol = '') {
+  const n = bars.length;
+  const vwap = nan(n);
+  const sd = nan(n);
+  const breaks = [];
+  let pv = 0, v = 0, p2v = 0, pid = null;
+  for (let i = 0; i < n; i++) {
+    const id = periodId(bars[i].t, anchor, symbol);
+    if (id !== pid) {
+      pv = 0; v = 0; p2v = 0;
+      if (pid !== null) breaks.push(i);
+      pid = id;
+    }
+    const vol = Number.isFinite(bars[i].v) ? bars[i].v : 0;
+    pv += src[i] * vol;
+    p2v += src[i] * src[i] * vol;
+    v += vol;
+    if (v > 0) {
+      const m = pv / v;
+      vwap[i] = m;
+      sd[i] = Math.sqrt(Math.max(p2v / v - m * m, 0));
+    }
+  }
+  return { vwap, sd, breaks };
+}
+
+export const vwap = {
+  id: "vwap", title: "VWAP", group: "Order Flow", position: "overlay", needs: ["bars"], titleInputs: ["anchor"],
+  inputs: [
+    inp.colors(["#2962FF", "#A7BE94", "#E0A064", "#AF6870"]),
+    inp.select("anchor", "Anchor", "Session", ["Session", "Week", "Month"]),
+    { ...inp.source(), default: "hlc3" },
+    inp.width(),
+    inp.bool("band1", "Band 1", true, "Bands"), inp.num("mult1", "Band 1 Multiplier", 1, { min: 0, step: 0.1, group: "Bands" }),
+    inp.bool("band2", "Band 2", false, "Bands"), inp.num("mult2", "Band 2 Multiplier", 2, { min: 0, step: 0.1, group: "Bands" }),
+    inp.bool("band3", "Band 3", false, "Bands"), inp.num("mult3", "Band 3 Multiplier", 3, { min: 0, step: 0.1, group: "Bands" }),
+    inp.num("bandOpacity", "Band Opacity", 6, { min: 0, max: 100, step: 1, group: "Bands" }),
+  ],
+  compute({ bars, inputs, symbol }) {
+    const n = bars.length;
+    const { vwap: m, sd, breaks } = vwapSeries(bars, source(bars, inputs.source), ANCHORS[inputs.anchor] || "session", symbol);
+    const r = emptyResult();
+    r.plots.push(line("vwap", "VWAP", m, pick(inputs.colors, 0), inputs.width, { breaks }));
+    for (let k = 1; k <= 3; k++) {
+      if (!inputs[`band${k}`]) continue;
+      const mult = inputs[`mult${k}`];
+      const up = new Float64Array(n);
+      const dn = new Float64Array(n);
+      for (let i = 0; i < n; i++) { up[i] = m[i] + mult * sd[i]; dn[i] = m[i] - mult * sd[i]; }
+      const c = pick(inputs.colors, k);
+      r.plots.push(line(`upper${k}`, `Upper Band #${k}`, up, c, 1, { breaks, priceLabel: false }));
+      r.plots.push(line(`lower${k}`, `Lower Band #${k}`, dn, c, 1, { breaks, priceLabel: false }));
+      if (inputs.bandOpacity > 0) r.fills.push({ from: `upper${k}`, to: `lower${k}`, color: alpha(c, inputs.bandOpacity) });
+    }
+    return r;
+  },
+};
+
+// ---------------------------------------------------------------- Bar Statistics
+
+const ROWS = [
+  // [input name, label, default, row title, format, polarity, priority]
+  ["show_volume", "Volume", true, "Volume", "si", "magnitude", 1],
+  ["show_delta", "Delta", true, "Delta", "signedSi", "diverging", 1],
+  ["show_delta_pct", "Delta %", true, "Delta %", "percent", "diverging", 2],
+  ["show_cvd", "CVD", true, "CVD", "signedSi", "diverging", 2],
+  ["show_buy", "Buy Volume", false, "Buy Vol", "si", "magnitude", 3],
+  ["show_sell", "Sell Volume", false, "Sell Vol", "si", "magnitude", 3],
+  ["show_buy_pct", "Buy %", false, "Buy %", "percent", "none", 3],
+  ["show_trades", "Trades", false, "Trades", "si", "magnitude", 3],
+  ["show_vol_chg", "Volume change %", false, "Vol Δ%", "percent", "diverging", 3],
+  ["show_rvol", "Relative Volume", false, "rVol", "raw", "none", 3],
+  ["show_range", "Range %", false, "Range %", "percent", "magnitude", 3],
+  ["show_vwap_dist", "VWAP distance %", false, "VWAP Δ%", "percent", "diverging", 2],
+  ["show_poc", "POC price", false, "POC", "price", "none", 3],
+];
+
+/** Highest-volume price of a bar's footprint ([[pt, sellVol, buyVol], ...]); NaN without one. */
+function barPoc(b, tick) {
+  if (!Array.isArray(b.fp) || !b.fp.length || !(tick > 0)) return NaN;
+  let best = -1, at = NaN;
+  for (const [pt, s, bu] of b.fp) {
+    const v = s + bu;
+    if (v > best) { best = v; at = pt; }
+  }
+  return at * tick;
+}
+
+export const barStats = {
+  id: "barstats", title: "Bar Statistics", group: "Order Flow", position: "pane", needs: ["bars"], display: "table",
+  inputs: [
+    ...ROWS.map(([name, label, dflt]) => inp.bool(name, label, dflt, "1. Rows")),
+    inp.select("cvd_anchor", "CVD anchor", "Session", ["Session", "UTC day", "Continuous"], "2. Data"),
+    inp.num("rvol_len", "Relative Volume lookback", 20, { min: 2, max: 200, step: 1, group: "2. Data" }),
+    inp.color("vol_color", "#7d8aa0", "Volume", "3. Colors"),
+    inp.select("statsGrading", "Grade heat against", "Rolling", ["Rolling", "Daily", "Weekly", "Visible range", "Whole chart"], "4. Display"),
+    inp.select("statsLabelSide", "Labels side", "Left", ["Left", "Right"], "4. Display"),
+    inp.select("statsTheme", "Theme", "Candle colors", ["Candle colors", "Reference", "Teal / Rose", "Viridis", "Inferno", "Blue / Red", "Monochrome"], "4. Display"),
+  ],
+  compute({ bars, inputs, tick, symbol }) {
+    const n = bars.length;
+    const series = {};
+    const mk = () => nan(n);
+    const vol = source(bars, "volume");
+    const volMean = sma(vol, inputs.rvol_len);
+    const { close: cvdClose } = cvdSeries(bars, ANCHORS[inputs.cvd_anchor] || "session", symbol);
+    const { vwap: vw } = vwapSeries(bars, source(bars, "hlc3"), "session", symbol);
+    for (const [name] of ROWS) series[name] = mk();
+    for (let i = 0; i < n; i++) {
+      const b = bars[i];
+      const hasSplit = b.flowCoverage !== 'unavailable' && Number.isFinite(b.bv) && Number.isFinite(b.sv);
+      const total = hasSplit ? b.bv + b.sv : NaN;
+      const delta = hasSplit ? b.bv - b.sv : NaN;
+      series.show_volume[i] = b.v;
+      series.show_delta[i] = delta;
+      const ratioVolume = isDhanSymbol(symbol) ? b.v : total;
+      series.show_delta_pct[i] = ratioVolume > 0 ? delta / ratioVolume : NaN;
+      series.show_cvd[i] = cvdClose[i];
+      series.show_buy[i] = hasSplit ? b.bv : NaN;
+      series.show_sell[i] = hasSplit ? b.sv : NaN;
+      series.show_buy_pct[i] = total > 0 ? b.bv / total : NaN;
+      series.show_trades[i] = Number.isFinite(b.n) ? b.n : NaN;
+      series.show_vol_chg[i] = i > 0 && bars[i - 1].v !== 0 ? (b.v - bars[i - 1].v) / bars[i - 1].v : NaN;
+      series.show_rvol[i] = volMean[i] > 0 ? b.v / volMean[i] : NaN;
+      series.show_range[i] = b.c > 0 ? (b.h - b.l) / b.c : NaN;
+      series.show_vwap_dist[i] = vw[i] > 0 ? (b.c - vw[i]) / vw[i] : NaN;
+      series.show_poc[i] = barPoc(b, tick);
+    }
+    const r = emptyResult();
+    r.rows = [];
+    for (const [name, , , title, format, polarity, priority] of ROWS) {
+      if (!inputs[name]) continue;
+      const row = { id: name.slice(5), title, format, polarity, priority, values: series[name] };
+      if (name === "show_volume" && inputs.vol_color !== "#7d8aa0") row.color = inputs.vol_color;
+      r.rows.push(row);
+    }
+    if (isDhanSymbol(symbol)) {
+      const order = ['volume', 'cvd', 'delta_pct', 'delta'];
+      r.rows.sort((a, b) => (order.indexOf(a.id) < 0 ? 100 : order.indexOf(a.id)) - (order.indexOf(b.id) < 0 ? 100 : order.indexOf(b.id)));
+      for (const row of r.rows) {
+        if (row.id === 'cvd') row.title = 'CVD captured';
+        if (row.id === 'delta_pct') { row.title = 'Delta/Vol'; row.format = 'raw'; }
+        if (row.id === 'trades') row.title = 'Quote updates';
+      }
+    }
+    r.display = { grading: inputs.statsGrading, labelSide: inputs.statsLabelSide, theme: inputs.statsTheme };
+    return r;
+  },
+};

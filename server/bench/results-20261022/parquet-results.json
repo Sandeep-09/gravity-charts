@@ -1,0 +1,23 @@
+{
+  "duckdb": "1.5.4",
+  "rows": 250000,
+  "from": 1792604079775,
+  "to": 1792653981886,
+  "sqlite_bytes": 44253184,
+  "parquet_bytes": 2627037,
+  "queries": {
+    "recent_60s": {
+      "sqlite_median_ms": 0.331,
+      "parquet_duckdb_median_ms": 2.395,
+      "equal": true,
+      "result_rows": 348
+    },
+    "whole_sample_volume_by_price": {
+      "sqlite_median_ms": 98.102,
+      "parquet_duckdb_median_ms": 5.898,
+      "equal": true,
+      "result_rows": 2472
+    }
+  },
+  "scope": "Warm reads of 250k NQ trade rows on one VPS, one DuckDB thread. No MBO depth replay, cold-cache, or peak-load claim."
+}

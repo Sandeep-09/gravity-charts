@@ -1,0 +1,20 @@
+[Unit]
+Description=Verify Gravity Chart archive-import completion (read-only)
+After=gravity-chart.service
+
+[Service]
+Type=oneshot
+User=hermes
+Group=hermes
+WorkingDirectory=/home/hermes/projects/gravity-chart/server
+ExecStart=/usr/bin/python3 scripts/import-audit.py --db data/gravity.db --output /var/lib/gravity-chart-audit/status.json
+StateDirectory=gravity-chart-audit
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=15%
+MemoryMax=192M
+TimeoutStartSec=300
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
