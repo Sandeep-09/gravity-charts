@@ -182,9 +182,10 @@ export class DhanConnectionManager {
     if(changed && !this.starting)this.rebuild();
   }
   applyUniverse(data) {
-    const wanted=new Set(data.instruments.map(i=>i.id));
+    const instruments=data.instruments.filter(i=>!CONFIG.dhanCashOnly || i.kind==='EQ');
+    const wanted=new Set(instruments.map(i=>i.id));
     for(const [id,s] of this.states)if(['EQ','FUT'].includes(s.instrument.kind) && !wanted.has(id))this.states.delete(id);
-    for(const i of data.instruments)this.addInstrument(i);
+    for(const i of instruments)this.addInstrument(i);
     this.onInstrument?.(this.nifty);
     if(!this.starting)this.rebuild();
   }

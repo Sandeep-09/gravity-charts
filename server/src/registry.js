@@ -7,7 +7,7 @@ export function refreshRegistry(force = false) {
   if (!force && Date.now() - checkedAt < 2000) return stocks;
   checkedAt = Date.now();
   const data = loadUniverse(CONFIG.dhanUniverseFile);
-  stocks = new Map(data.instruments.map(i => [i.id, {
+  stocks = new Map(data.instruments.filter(i => !CONFIG.dhanCashOnly || i.kind === 'EQ').map(i => [i.id, {
     ...i, symbol: i.id, root: i.id, provider: 'Dhan', exchange: 'NSE', tz: 'Asia/Kolkata',
     open: '09:15', close: '15:30', rthOpen: '09:15', rthClose: '15:30',
     session: { tz: 'Asia/Kolkata', open: '09:15', close: '15:30', rthOpen: '09:15', rthClose: '15:30' },

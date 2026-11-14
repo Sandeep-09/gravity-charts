@@ -504,16 +504,22 @@ function serveStatic(req, res, url) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-cache' });
     return res.end('not found');
   }
-  const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+  let html = null;
+  if (file === path.join(root, 'index.html')) {
+    html = Buffer.from(fs.readFileSync(file, 'utf8').replace('<!-- GRAVITY_RUNTIME -->',
+      `<script>document.documentElement.dataset.marketScope=${JSON.stringify(CONFIG.marketScope)};</script>`));
+  }
+  const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}-${html ? CONFIG.marketScope : 'static'}"`;
   const headers = {
     'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
     'Cache-Control': 'no-cache', ETag: etag, 'Last-Modified': new Date(st.mtimeMs).toUTCString(),
     'X-Content-Type-Options': 'nosniff',
   };
   if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
-  headers['Content-Length'] = st.size;
+  headers['Content-Length'] = html ? html.length : st.size;
   res.writeHead(200, headers);
   if (req.method === 'HEAD') return res.end();
+  if (html) return res.end(html);
   const s = fs.createReadStream(file);
   s.on('error', () => res.destroy());
   s.pipe(res);
