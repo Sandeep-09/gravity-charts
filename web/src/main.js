@@ -57,7 +57,7 @@ class App extends Emitter {
     super();
     const saved = store.get('state', null);
     this.state = saved && saved.workspaces && saved.workspaces.length ? saved : {
-      workspaces: [{ id: 1, name: 'Nasdaq', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT)] }, { id: 2, name: 'Gold', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root:'GC'})] }],
+      workspaces: [{ id: 1, name: NSE_ONLY ? 'Nifty Futures' : 'Nasdaq', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT)] }, { id: 2, name: 'Gold', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root:'GC'})] }],
       ws: 0, tz: 'local', panels: [], magnet: false, lockDrawings: false, hideDrawings: false, stayInDrawMode: false, syncCrosshair: true, favTfs: PILL_TFS, bigAlerts: false, bigMin: {}, groupTool: {},
     };
     this.state.theme = applyTheme(this.state.theme);
@@ -540,7 +540,7 @@ class App extends Emitter {
     const sb = $('#statusbar');
     sb.querySelector('.sb-src').textContent = isDhanSymbol(this.active?.s.root) ? 'Dhan · NSE · ' + (this.active?.sym.meta.kind === 'INDEX' ? 'Index' : this.active?.sym.meta.quantityUnit || 'lots') : 'Rithmic · CME';
     let banner = document.querySelector('.dhan-auth-banner');
-    if (!banner) { banner = document.createElement('div'); banner.className = 'dhan-auth-banner hidden'; banner.setAttribute('role', 'status'); banner.textContent = 'Dhan token expired — live NSE data paused.'; document.body.append(banner); }
+    if (!banner) { banner = document.createElement('div'); banner.className = 'dhan-auth-banner hidden'; banner.setAttribute('role', 'status'); banner.textContent = 'Dhan access unavailable — check the token and Data APIs plan. Live NSE data is paused.'; document.body.append(banner); }
     banner.classList.toggle('hidden', hub.status?.dhan?.auth !== 'expired');
     const feed = sb.querySelector('[data-k=feed]');
     const resolved = chartFeedStatus(this.active, hub);
