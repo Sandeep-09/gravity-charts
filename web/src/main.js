@@ -1,7 +1,7 @@
 import { indicatorArtwork } from './ui/indicator-art.js';
 import { applyColorPreset } from './chart/color-presets.js';
 import { T, applyTheme } from './chart/theme.js';
-import { migrateUnifiedMarkets } from './data/unified-markets.js';
+import { migrateUnifiedMarkets, migrateNseMarkets } from './data/unified-markets.js';
 import { migrateWatchlist, isStockId, cashStockId } from './data/watchlist.js';
 import { createChartSettings, migrateChartSettings, LayoutAutosave, shouldApplyDeepLink, chartSettingsUrl } from './data/chart-settings.js';
 // Gravity Chart — app shell: top bar, ticker bar, tool sidebar, chart grid, side panels, status bar, menus, dialogs.
@@ -21,8 +21,9 @@ import { Emitter, store, TFS, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtH
 
 const $ = (s, r = document) => r.querySelector(s);
 
-const CHART_DEFAULT = { root: 'NQ', tf: 300, type: 'candles', volume: true, bubbles: true, heat: false, svp: true, vvp: false, cvd: false, dsp: false, dprof: false, obprof: false, ofv: 1, studyInputs: {}, studyHidden: {}, grid: false, log: false, countdown: true, indicators: [], spacing: 6, heatv: 2 };
-const EXTRA_CHARTS = [{ root: 'GC', tf: 300 }, { root: 'NQ', tf: 60 }, { root: 'GC', tf: 60 }];
+const NSE_ONLY = document.documentElement.dataset.marketScope === 'nse';
+const CHART_DEFAULT = { root: NSE_ONLY ? 'NIFTY' : 'NQ', tf: 300, type: 'candles', volume: true, bubbles: true, heat: false, svp: true, vvp: false, cvd: false, dsp: false, dprof: false, obprof: false, ofv: 1, studyInputs: {}, studyHidden: {}, grid: false, log: false, countdown: true, indicators: [], spacing: 6, heatv: 2 };
+const EXTRA_CHARTS = NSE_ONLY ? [{ root: 'NIFTY_SPOT', tf: 300 }, { root: 'NIFTY', tf: 60 }, { root: 'NIFTY_SPOT', tf: 60 }] : [{ root: 'GC', tf: 300 }, { root: 'NQ', tf: 60 }, { root: 'GC', tf: 60 }];
 const CHART_TYPES = [
   { sec: 'Order flow' }, { id: 'footprint', label: 'Volume Footprint' }, { id: 'heatmap', label: 'Order Book Heatmap' },
   { sec: 'Candles' }, { id: 'candles', label: 'Candle' }, { id: 'hollow', label: 'Hollow Candle' }, { id: 'ha', label: 'Heikin Ashi' },
@@ -76,10 +77,11 @@ class App extends Emitter {
     }
     if (!this.state.niftyComparisonVersion) { applyNiftyComparisonPreset(this.state); this.save(); }
     migrateUnifiedMarkets(this.state, CHART_DEFAULT);
+    migrateNseMarkets(this.state, CHART_DEFAULT, NSE_ONLY ? 'nse' : 'all');
     const requested = cashStockId(new URLSearchParams(location.search).get('symbol')?.toUpperCase());
     const applyRequested=shouldApplyDeepLink(this.state,requested);
     this.requestedStock = applyRequested && isStockId(requested) ? requested : null;
-    if (applyRequested && ['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT'].includes(requested)) {
+    if (applyRequested && (NSE_ONLY ? ['NIFTY', 'NIFTY_SPOT'] : ['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT']).includes(requested)) {
       const idx = this.state.workspaces.findIndex(w => w.charts.some(c => c.root === requested));
       if (idx >= 0) this.state.ws = idx;
     }
@@ -336,7 +338,7 @@ class App extends Emitter {
   renderTabs() {
     const tabs = $('#topbar .tabs');
     tabs.innerHTML = this.state.workspaces.map((w, i) => {
-      const root = (w.charts[0] && w.charts[0].root) || 'NQ';
+      const root = (w.charts[0] && w.charts[0].root) || CHART_DEFAULT.root;
       return `<div class="tab${i === this.state.ws ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${i === this.state.ws}" data-i="${i}" title="Double-click to rename">
         <span class="tab-ic ${root.toLowerCase()}">${escapeHTML(root === 'NIFTY_SPOT' ? 'NIFTY' : root.replace(/^EQ:/, ''))}</span>
         <span class="tab-name">${escapeHTML(w.name)}</span>

@@ -15,6 +15,7 @@ export const CONFIG = {
   serverDir: SERVER_DIR,
   dataDir: env.GC_DATA_DIR || path.join(SERVER_DIR, 'data'),
   webDir: env.GC_WEB_DIR || path.resolve(SERVER_DIR, '..', 'web'),
+  marketScope: env.GC_MARKET_SCOPE === 'nse' ? 'nse' : 'all',
   probeDir: env.GC_PROBE_DIR || '/home/hermes/MotiveWave Extensions/logs/DataProbe',
   contractsFile: env.GC_CONTRACTS_FILE || '/etc/probe-contracts.json',
   tradesDb: env.GC_TRADES_DB || '/home/hermes/orderflow/data/trades.db',
@@ -31,6 +32,7 @@ export const CONFIG = {
   pollMs: num('GC_POLL_MS', 100),                    // live file polling
   tradePushMs: num('GC_TRADE_PUSH_MS', 50),         // how often buffered live trades are pushed to browsers
   dhanStocks: env.GC_DHAN_STOCKS !== '0',
+  dhanCashOnly: env.GC_DHAN_CASH_ONLY === '1',
   dhanUniverseFile: env.GC_DHAN_UNIVERSE_FILE || path.join(env.GC_DATA_DIR || path.join(SERVER_DIR, 'data'), 'dhan-universe.json'),
   dhanUniverseLimit: Math.max(0, num('GC_DHAN_UNIVERSE_LIMIT', 0)),
   dhanMaxSockets: Math.max(1, Math.min(4, num('GC_DHAN_MAX_SOCKETS', 4))),

@@ -1,0 +1,31 @@
+[Unit]
+Description=Gravity Kronos CPU forecast companion
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gravity
+Group=gravity
+WorkingDirectory=/srv/gravity-kronos
+Environment=PYTHONUNBUFFERED=1
+Environment=KRONOS_THREADS=4
+Environment=OMP_NUM_THREADS=4
+Environment=MKL_NUM_THREADS=4
+Environment=HF_HUB_OFFLINE=1
+Environment=KRONOS_REPO=/srv/gravity-kronos/repo
+Environment=KRONOS_DB=/var/lib/gravity-charts/data/gravity.db
+Environment=KRONOS_MODEL_DIR=/srv/gravity-kronos/models/Kronos-base
+Environment=KRONOS_TOKENIZER_DIR=/srv/gravity-kronos/models/Kronos-Tokenizer-base
+ExecStart=/srv/gravity-kronos/.venv/bin/python /srv/gravity-kronos/service.py --port 8794
+Restart=on-failure
+RestartSec=5
+Nice=10
+CPUQuota=400%
+MemoryMax=4G
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

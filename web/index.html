@@ -6,6 +6,7 @@
   <title>Gravity Chart</title>
   <meta name="description" content="Gravity: NQ and GC on Probe, Nifty index and futures, and NSE cash stocks">
   <link rel="icon" href="assets/gravity-mark.svg" type="image/svg+xml">
+  <!-- GRAVITY_RUNTIME -->
   <script>
     // Fire every first-load request in parallel before any module loads (one tunnel round trip is about 0.45 s).
     // The modules take them over through window.__prefetch (src/data/hub.js, src/chart/heatmap.js).
@@ -13,12 +14,14 @@
       try {
         var ls = function (k) { try { return JSON.parse(localStorage.getItem('gravity.' + k) || 'null'); } catch (e) { return null; } };
         var st = ls('state'), syms = ls('symbols');
+        var nseOnly = document.documentElement.dataset.marketScope === 'nse', fallback = nseOnly ? 'NIFTY' : 'NQ';
         document.documentElement.dataset.theme = st && st.theme === 'light' ? 'light' : 'dark';
         var ws = st && st.workspaces && st.workspaces[st.ws || 0];
-        var c = (ws && ws.charts && ws.charts[ws.active || 0]) || { root: 'NQ', tf: 300 };
+        var c = (ws && ws.charts && ws.charts[ws.active || 0]) || { root: fallback, tf: 300 };
         var requested = new URLSearchParams(location.search).get('symbol');
-        var root = (['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT'].includes(requested) || /^(EQ|FUT):[^\s:]+$/.test(requested || '')) ? requested : c.root || 'NQ';
+        var root = (['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT'].includes(requested) || /^(EQ|FUT):[^\s:]+$/.test(requested || '')) ? requested : c.root || fallback;
         root = root.replace(/^FUT:/, 'EQ:');
+        if (nseOnly && !(['NIFTY', 'NIFTY_SPOT'].includes(root) || /^EQ:[^\s:]+$/.test(root))) root = fallback;
         var tf = root === 'NIFTY' && (!st || !st.niftyComparisonVersion) ? 300 : c.tf || 300, tfms = tf * 1000, now = Date.now();
         var sp = c.spacing || 6, single = !ws || !ws.layout || ws.layout === 'l1';
         var plotW = Math.max(300, (window.innerWidth || 1400) - 52 - 80 - (st && st.panels && st.panels.length ? 420 : 0)) / (single ? 1 : 2);
