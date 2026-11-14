@@ -1,0 +1,22 @@
+[Unit]
+Description=Archive captured Gravity NSE order flow
+After=gravity-chart.service
+
+[Service]
+Type=oneshot
+User=gravity
+Group=gravity
+ExecStart=/usr/bin/python3 /srv/gravity-chart-archive/archive.py --source /var/lib/gravity-charts/data/gravity.db --out /var/lib/gravity-charts/data/archive --metadata-dir /var/lib/gravity-charts/data
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=35%
+MemoryMax=768M
+TimeoutStartSec=2h
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/gravity-charts/data/archive
+
+[Install]
+WantedBy=multi-user.target
