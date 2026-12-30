@@ -92,7 +92,7 @@ export class LayoutChart extends Chart {
   frame() {
     if (!this.light || !this.dirtyMain) return super.frame();
     const now = performance.now(), wait = LIGHT_PAINT_MS - (now - (this._painted || 0));
-    if (wait > 0 && now - (this._touched || 0) > 400) {
+    if (this._painted && wait > 0 && (this._touched == null || now - this._touched > 400)) {
       this.dirtyMain = false; super.frame(); this.dirtyMain = true; // the crosshair stays quick
       this._lightTimer ||= setTimeout(() => { this._lightTimer = 0; this.invalidateOverlay(); }, wait);
       return;

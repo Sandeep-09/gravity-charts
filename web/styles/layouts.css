@@ -133,3 +133,7 @@
 
 /* light mode for slow computers */
 .light-mode *, .light-mode *::before, .light-mode *::after { animation: none !important; transition: none !important; backdrop-filter: none !important; box-shadow: none !important; }
+
+.custom-interval { display:flex; align-items:center; padding:8px; gap:6px; }
+.custom-interval input { min-width:0; flex:1; padding:7px; border:1px solid var(--border); border-radius:6px; color:inherit; background:transparent; font:inherit; }
+.custom-interval button { padding:7px; color:inherit; font-weight:600; }

@@ -1,3 +1,4 @@
+// D06 profile fixtures include the added profile fields, dated NSE close and recorded footprint volume.
 // Moving indicator colours to theme roles changed no number, no signal and no colour the user had picked.
 import test from "node:test";
 import assert from "node:assert/strict";

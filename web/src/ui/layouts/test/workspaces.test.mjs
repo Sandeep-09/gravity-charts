@@ -72,7 +72,7 @@ test('a bad file is refused with a reason; odd values in a good one are repaired
   assert.throws(() => parseLayoutFile(file({ charts: Array(17).fill({ root: 'NQ' }) })), /up to 16/);
   assert.throws(() => parseLayoutFile(file({ charts: [{ root: '<img>' }] })), /valid symbol/);
   assert.throws(() => parseLayoutFile(file({ charts: [{ root: 'NQ' }] }), root => root !== 'NQ'), /does not serve NQ/);
-  const w = parseLayoutFile(file({ layout: 'nope', active: 8, charts: [{ root: 'NQ', tf: 7, type: 'x', spacing: 9999, indicators: 'x', drawings: [{ type: 'image', src: 'https://example.com/a.png' }, { type: 'image', src: 'data:image/png;base64,AA' }] }] }));
+  const w = parseLayoutFile(file({ layout: 'nope', active: 8, charts: [{ root: 'NQ', tf: -7, type: 'x', spacing: 9999, indicators: 'x', drawings: [{ type: 'image', src: 'https://example.com/a.png' }, { type: 'image', src: 'data:image/png;base64,AA' }] }] }));
   assert.equal(w.layout, 'l1'); assert.equal(w.active, 0);
   assert.deepEqual(w.charts[0], { root: 'NQ', tf: 300, type: 'candles', indicators: [], drawings: [{ type: 'image' }, { type: 'image', src: 'data:image/png;base64,AA' }] });
 });
@@ -92,4 +92,13 @@ test('the read-only view holds a separate copy of one layout', () => {
   assert.deepEqual([v.workspaces.length, v.workspaces[0].name, v.ws, v.panels.length], [1, 'Gold', 0, 0]);
   v.workspaces[0].charts[0].tf = 1; assert.equal(s.workspaces[1].charts[0].tf, 300);
   assert.equal(viewState(s, 99), null);
+});
+
+test('custom intervals, formulas and extra chart styles survive layout exchange', () => {
+  for (const [root, tf, type] of [['NQ', 7, 'kagi'], ['GC', 'tick:100', 'pnf'], ['=NQ/GC', 5400, 'baseline']]) {
+    const layout = ws(1, 'Custom', root);
+    Object.assign(layout.charts[0], { tf, type });
+    const [chart] = parseLayoutFile(JSON.stringify(exportLayout(layout))).charts;
+    assert.deepEqual([chart.root, chart.tf, chart.type], [root, tf, type]);
+  }
 });

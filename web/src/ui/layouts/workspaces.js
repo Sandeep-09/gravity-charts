@@ -1,10 +1,17 @@
 // Saved layouts (state.workspaces): open tabs, copies, files, and chart templates. No DOM in here.
-import { TFS } from '../../util.js';
+import { isInterval } from '../../data/intervals/parse.js';
+import { formulaRoot } from '../../data/intervals/formula.js';
+import { EXTRA_TYPES } from '../../chart/types/index.js';
+function validRoot(root) {
+  if (/^[A-Z0-9_&:.\-]{1,32}$/i.test(root)) return true;
+  if (!/^=[a-z0-9_&:.+*/()'" -]+$/i.test(root)) return false;
+  try { return formulaRoot(root) === root; } catch { return false; }
+}
 import { parseLayout, layoutId } from './grid.js';
 
 export const MAX_CHARTS = 16;
 export const MAX_TEMPLATES = 50;
-const TYPES = ['candles', 'hollow', 'ha', 'bars', 'line', 'area', 'footprint', 'heatmap'];
+const TYPES = ['candles', 'hollow', 'ha', 'bars', 'line', 'area', 'footprint', 'heatmap', ...EXTRA_TYPES.map(t => t.id).filter(Boolean)];
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const nextId = list => Math.max(0, ...list.map(x => Number(x.id) || 0)) + 1;
 const cleanName = (name, fallback) => String(name ?? '').trim().slice(0, 40) || fallback;
@@ -83,9 +90,9 @@ const finiteIn = (v, lo, hi) => Number.isFinite(v) && v >= lo && v <= hi;
 const localPictures = list => Array.isArray(list) ? list.filter(isObject).map(d => { const copy = { ...d }; for (const k of ['src', 'image']) if (copy[k] && !/^data:image\//i.test(copy[k])) delete copy[k]; return copy; }) : [];
 
 function importChart(raw) {
-  if (!isObject(raw) || typeof raw.root !== 'string' || !/^[A-Z0-9_&:.\-]{1,32}$/i.test(raw.root)) refuse('A chart in this file has no valid symbol.');
+  if (!isObject(raw) || typeof raw.root !== 'string' || !validRoot(raw.root)) refuse('A chart in this file has no valid symbol.');
   const c = structuredClone(raw);
-  if (!TFS.includes(c.tf)) c.tf = 300;
+  if (!isInterval(c.tf)) c.tf = 300;
   if (!TYPES.includes(c.type)) c.type = 'candles';
   if (!finiteIn(c.spacing, 1, 420)) delete c.spacing;
   c.indicators = Array.isArray(c.indicators) ? c.indicators.filter(x => isObject(x) && typeof x.id === 'string').slice(0, 40) : [];

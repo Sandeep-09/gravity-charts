@@ -1,3 +1,8 @@
+import { setupUpgrade } from './ui/upgrade.js';
+import { EXTRA_TYPES, EXTRA_TYPE_ICONS } from './chart/types/index.js';
+import { parseInterval, isInterval } from './data/intervals/parse.js';
+import { formulaRoot, isFormula } from './data/intervals/formula.js';
+import { ALL_TFS, TRADE_TFS, tradeInterval } from './util.js';
 import { indicatorArtwork } from './ui/indicator-art.js';
 import { applyColorPreset } from './chart/color-presets.js';
 import { T, applyTheme } from './chart/theme.js';
@@ -32,7 +37,7 @@ import { repairState, openTabs, addLayout, viewState } from './ui/layouts/worksp
 import { saveScreenshot, openScreenshotMenu } from './ui/layouts/screenshot.js';
 import { openChartSettings } from './ui/chart-settings/dialog.js';
 import { openPopover, closePopover, sec, sep, item, toggleItem, openDialog, toast, initTooltips } from './ui/popover.js';
-import { Emitter, store, TFS, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtHMS, fmtPriceComma, fmtVol, fmtPrice, escapeHTML, tzOffset, isDhanSymbol } from './util.js';
+import { Emitter, store, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtHMS, fmtPriceComma, fmtVol, fmtPrice, escapeHTML, tzOffset, isDhanSymbol } from './util.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 
@@ -45,9 +50,11 @@ const CHART_TYPES = [
   { sec: 'Bars' }, { id: 'bars', label: 'Bars' },
   { sec: 'Lines' }, { id: 'line', label: 'Line' },
   { sec: 'Areas' }, { id: 'area', label: 'Area' },
+  ...EXTRA_TYPES,
 ];
 const CU = '#cc7c5e', CD = '#cecece';
 const TYPE_ICONS = {
+  ...EXTRA_TYPE_ICONS,
   candles: `<svg width="22" height="14" viewBox="0 0 22 14"><rect x="2" y="5" width="2" height="5" fill="${CD}"/><rect x="2.75" y="3" width=".5" height="9" fill="${CD}"/><rect x="7" y="6" width="2" height="3" fill="${CU}"/><rect x="7.75" y="4" width=".5" height="7" fill="${CU}"/><rect x="12" y="4" width="2" height="5" fill="${CD}"/><rect x="12.75" y="2" width=".5" height="9" fill="${CD}"/><rect x="17" y="2" width="2" height="4" fill="${CU}"/><rect x="17.75" y="1" width=".5" height="7" fill="${CU}"/></svg>`,
   hollow: `<svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke-width="1"><rect x="2.5" y="5.5" width="2" height="4" stroke="${CD}" fill="${CD}"/><rect x="7.5" y="4.5" width="2" height="4" stroke="${CU}"/><rect x="12.5" y="3.5" width="2" height="5" stroke="${CD}" fill="${CD}"/><rect x="17.5" y="2.5" width="2" height="4" stroke="${CU}"/></svg>`,
   ha: `<svg width="22" height="14" viewBox="0 0 22 14"><rect x="2" y="6" width="3" height="4" fill="${CD}"/><rect x="7" y="5" width="3" height="3" fill="${CD}"/><rect x="12" y="3" width="3" height="4" fill="${CU}"/><rect x="17" y="1" width="3" height="4" fill="${CU}"/></svg>`,
@@ -119,6 +126,7 @@ class App extends Emitter {
     initTooltips();
     document.documentElement.classList.toggle('light-mode', !!this.state.lightMode);
     this.buildTopbar(); this.buildTicker(); this.buildDrawbar(); this.buildStatus();
+    setupUpgrade(this);
     this.dock = new PanelDock(this, $('#dock'));
     if (this.readOnly) this.markReadOnly();
     // Symbols come from the localStorage cache or the inline prefetch. The indicator library (17 modules) only blocks
@@ -441,13 +449,13 @@ class App extends Emitter {
     el.querySelector('.tk-symbol .sym').textContent = (s.root === 'NIFTY_SPOT' ? 'NIFTY' : meta.kind === 'EQ' ? (meta.underlying || s.root.slice(3)) : s.root) + (isStockId(s.root) || meta.kind === 'INDEX' ? '' : '1!');
     el.querySelector('.tk-vol .lbl').textContent = isDhanSymbol(s.root) ? (s.root === 'NIFTY' ? 'SESSION QTY ÷10' : 'SESSION VOLUME') : '24H VOLUME';
     const favs = this.state.favTfs || PILL_TFS;
-    const pills = [...favs]; if (!pills.includes(s.tf)) pills.push(s.tf);
+    const pills = favs.filter(isInterval); if (!pills.includes(s.tf)) pills.push(s.tf);
     pills.sort((a, b) => a - b);
     const pg = el.querySelector('.pills');
     const prevGl = pg.querySelector('.pill-glider');
     const from = prevGl ? { l: prevGl.style.left, w: prevGl.style.width } : null;
     pg.innerHTML = '<span class="pill-glider"></span>' + pills.map(tf => `<button class="pill${tf === s.tf ? ' active' : ''}" data-tf="${tf}" aria-pressed="${tf === s.tf}" data-tip="${tfLong(tf)}">${tfLabel(tf)}</button>`).join('') + `<button class="pill chev" aria-label="All intervals">${icon('chevron-down', 12, 2)}</button>`;
-    pg.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => ch.setTf(+b.dataset.tf));
+    pg.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => this.changeInterval(ch, tradeInterval(b.dataset.tf) ? b.dataset.tf : Number(b.dataset.tf)));
     pg.querySelector('.chev').onclick = e => this.openTfMenu(e.currentTarget, ch);
     const act = pg.querySelector('.pill.active'), gl = pg.querySelector('.pill-glider');
     if (from && from.l) { gl.style.transition = 'none'; gl.style.left = from.l; gl.style.width = from.w; void gl.offsetWidth; gl.style.transition = ''; }
@@ -622,11 +630,28 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- menus (§12)
+  changeInterval(ch, tf) {
+    if (!isInterval(tf)) return;
+    if (isFormula(ch.s.root) && tradeInterval(tf)) return toast('Formula charts need a time interval.');
+    ch.setTf(tf);
+  }
   openTfMenu(anchor, ch) {
     const collapsed = this.state.tfCollapsed || {};
     openPopover(anchor, (el, close) => {
-      el.style.width = '190px';
-      const groups = [['Seconds', TFS.filter(t => t < 60)], ['Minutes', TFS.filter(t => t >= 60 && t < 3600)], ['Hours', TFS.filter(t => t >= 3600 && t < 86400)], ['Days', TFS.filter(t => t >= 86400)]];
+      el.style.width = '224px';
+      const form = document.createElement('form');
+      form.className = 'custom-interval';
+      form.innerHTML = '<input aria-label="Custom interval" placeholder="45m, 2W, 100T, 10R" maxlength="24" required><button>Apply</button>';
+      const input = form.querySelector('input');
+      input.oninput = () => input.setCustomValidity('');
+      form.onsubmit = e => {
+        e.preventDefault();
+        const { tf, error } = parseInterval(input.value);
+        if (error) { input.setCustomValidity(error); input.reportValidity(); return; }
+        this.changeInterval(ch, tf); close();
+      };
+      el.append(form);
+      const groups = [['Seconds', ALL_TFS.filter(t => t < 60)], ['Minutes', ALL_TFS.filter(t => t >= 60 && t < 3600)], ['Hours', ALL_TFS.filter(t => t >= 3600 && t < 86400)], ['Days and longer', ALL_TFS.filter(t => t >= 86400)], ['Ticks and range', TRADE_TFS]];
       groups.forEach(([name, list], gi) => {
         if (gi) sep(el);
         const h = sec(el, name);
@@ -646,7 +671,7 @@ class App extends Emitter {
               this.renderTicker();
               return;
             }
-            ch.setTf(tf); close();
+            this.changeInterval(ch, tf); close();
           } });
         }
       });
@@ -755,7 +780,7 @@ class App extends Emitter {
       d.style.width = 'min(640px, calc(100vw - 32px))';
       const cur = this.active.s.root;
       d.innerHTML = `<div class="seg" role="tablist"><button class="active" role="tab">All</button><button role="tab">Indices & futures</button><button role="tab">Cash stocks</button></div>
-        <label class="search-card">${icon('search', 20, 1.8)}<span style="font-size:11px;color:var(--text-warm-sub);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:2px 9px;font-weight:600;white-space:nowrap">${escapeHTML(cur.replace('EQ:', '').replace('NIFTY_SPOT','Nifty Index'))}</span><input type="text" placeholder="Search symbol or company" value="${escapeHTML(initial)}" aria-label="Search symbols"></label>
+        <label class="search-card">${icon('search', 20, 1.8)}<span style="font-size:11px;color:var(--text-warm-sub);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:2px 9px;font-weight:600;white-space:nowrap">${escapeHTML(cur.replace('EQ:', '').replace('NIFTY_SPOT','Nifty Index'))}</span><input type="text" placeholder="Search symbols or type =NQ/GC" value="${escapeHTML(initial)}" aria-label="Search symbols"></label>
         <div class="list-card" role="listbox"><div class="rows"></div><div class="foot-hints"><span><span class="kbdh">↑↓</span> Navigate</span><span><span class="kbdh">↵</span> Open</span><span><span class="kbdh">ESC</span> Close</span></div></div>`;
       const inp = d.querySelector('input'), body = d.querySelector('.rows');
       let kb = 0, rows = [], market = 'All';
@@ -764,6 +789,19 @@ class App extends Emitter {
         const q = inp.value.trim().toUpperCase();
         const metas = [...hub.symbols.values()];
         if (!metas.length) metas.push({ root: 'NQ', symbol: 'NQ', name: 'E-mini Nasdaq-100', exchange: 'CME', decimals: 2 }, { root: 'GC', symbol: 'GC', name: 'Gold', exchange: 'COMEX', decimals: 1 });
+        if (q.startsWith('=') || (/[+*/-]/.test(q) && !metas.some(m => m.root === q || m.symbol === q))) {
+          try {
+            const root = formulaRoot(q, metas.map(m => m.root));
+            if (tradeInterval(this.active.s.tf)) throw new Error('Select a time interval before opening a formula.');
+            rows = [{ root }]; kb = 0;
+            body.innerHTML = '<div class="sym-row kb" role="option" aria-selected="true"></div>';
+            body.firstChild.textContent = 'Formula · ' + root.slice(1);
+            body.firstChild.onclick = () => pick(root);
+            return;
+          } catch (error) {
+            if (q.startsWith('=')) { rows = []; body.textContent = error.message; return; }
+          }
+        }
         rows = metas.filter(m => m.kind !== 'FUT' && !m.root.startsWith('FUT:') && (market === 'All' || (market === 'Cash stocks' ? m.kind === 'EQ' : m.kind !== 'EQ')) && (!q || m.root.includes(q) || (m.symbol || '').includes(q) || (m.name || '').toUpperCase().includes(q))).slice(0, 30);
         kb = Math.min(kb, Math.max(0, rows.length - 1));
         body.innerHTML = rows.map((m, i) => {
@@ -882,7 +920,7 @@ class App extends Emitter {
   studyOptions(ch, id) {
     const st = STUDY[id], used = ch.studyOn(id) || !!ch.s.studyInputs?.[id];
     const defaults = () => ({ ...studyDefaults(id, ch.s.root), ...(id === 'bubbles' ? { min: ch.s.root === 'GC' ? 30 : 50 } : {}) });
-    return { key: 'study:' + id, def: { ...st, title: studyTitle(st, ch.s.root) }, defaults, settings: used ? { ...ch.studySettings(id), tfs: ch.s.studyTfs?.[id] } : null };
+    return { key: 'study:' + id, heatLayer: id === 'heatmap' ? ch.heat : null, def: { ...st, title: studyTitle(st, ch.s.root) }, defaults, settings: used ? { ...ch.studySettings(id), tfs: ch.s.studyTfs?.[id] } : null };
   }
   applyStudy(ch, id, { inputs, own, tfs }, on = null) { ch.setStudy(id, on, packInputs(STUDY[id], inputs, own), tfs); }
   openStudySettings(ch, id) {
@@ -933,6 +971,7 @@ class App extends Emitter {
   screenshot() { return saveScreenshot(this); }
   bindKeys() {
     document.addEventListener('keydown', e => {
+      if (e.defaultPrevented) return;
       if (e.target.closest('input, select, textarea')) return;
       if (document.querySelector('.backdrop')) return;
       const ch = this.active; if (!ch) return;
