@@ -14,6 +14,7 @@
 // CLOUD T5 preserves the exact 2-year verified T5 (Trap + Cluster + Strict 15m CVD + 1H HTF + L3) preset.
 
 import { atr, ema } from "./lib/math.js";
+import { fmtPx } from "./lib/cloud-price.js";
 import { alpha } from "./lib/color.js";
 import { fade } from "./tone.js";
 import { emptyResult, inp, line } from "./lib/common.js";
@@ -80,11 +81,6 @@ function decimalsForTick(tick) {
   const s = String(tick);
   const dot = s.indexOf(".");
   return dot >= 0 ? Math.min(6, s.length - dot - 1) : 0;
-}
-
-function fmtPx(v, dec) {
-  if (!Number.isFinite(v)) return "—";
-  return v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
 
 function fmtSigned(v, dec) {
@@ -776,8 +772,7 @@ export function scanCloudV2(bars, inputs = {}, { tick = 0.25, symbol = "", chart
   const enableCloudRetest = inputs.enableCloudRetest !== false;
   const runV1Setups = inputs.enableTrap === true || inputs.enableCluster === true || inputs.enablePullback === true || inputs.enableFade === true;
 
-  const series = cloud1020Series(bars, inputs, symbol);
-  const atrArr = atr(bars, inputs.atrPeriod ?? 14);
+  let series, atrArr;
   let baseState = { sync: "Warmup", regime: "Warmup", magnetAtr: NaN };
   let rawSignals = [];
 
@@ -790,9 +785,15 @@ export function scanCloudV2(bars, inputs = {}, { tick = 0.25, symbol = "", chart
       enableFade: inputs.enableFade === true,
       rrTarget: inputs.rrCap ?? 5.0,
     }, tick, symbol);
+    // V1 uses the same source, periods and anchor. Its setup flags affect signals only.
+    ({ series, atrArr } = v1);
     baseState = v1.state;
     rawSignals = v1.signals.slice();
-  } else if (n >= 30) {
+  } else {
+    series = cloud1020Series(bars, inputs, symbol);
+    atrArr = atr(bars, inputs.atrPeriod ?? 14);
+  }
+  if (!runV1Setups && n >= 30) {
     const last = bars[n - 1], s30 = series.s30[n - 1], s60 = series.s60[n - 1], e10 = series.e10[n - 1], e20 = series.e20[n - 1];
     const cTop = Math.max(s30, s60), cBot = Math.min(s30, s60), eTop = Math.max(e10, e20), eBot = Math.min(e10, e20);
     const sync = (last.c > eTop && last.c > cTop && s30 > s60) ? "Bullish Sync"

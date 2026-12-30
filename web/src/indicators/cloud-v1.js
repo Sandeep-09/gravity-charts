@@ -10,6 +10,7 @@
 //   - Rich multi-line hover reasoning on every mark (Entry, SL, CTC @ +1R, 1:3 Target, setup logic & filters)
 
 import { atr } from "./lib/math.js";
+import { fmtPx } from "./lib/cloud-price.js";
 import { alpha } from "./lib/color.js";
 import { fade } from "./tone.js";
 import { emptyResult, inp, line } from "./lib/common.js";
@@ -27,11 +28,6 @@ function decimalsForTick(tick) {
   const s = String(tick);
   const dot = s.indexOf(".");
   return dot >= 0 ? Math.min(6, s.length - dot - 1) : 0;
-}
-
-function fmtPx(v, dec) {
-  if (!Number.isFinite(v)) return "—";
-  return v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
 
 function fmtSigned(v, dec) {
@@ -68,13 +64,11 @@ export function scanCloudV1(bars, inputs = {}, tick = 0.25, symbol = "") {
   const enableFade = inputs.enableFade !== false;
 
   const spread = new Float64Array(n).fill(NaN);
-  const cloudMid = new Float64Array(n).fill(NaN);
   for (let i = 0; i < n; i++) {
     if (Number.isFinite(e10[i]) && Number.isFinite(e20[i]) && Number.isFinite(s30[i]) && Number.isFinite(s60[i])) {
       const hi = Math.max(e10[i], e20[i], s30[i], s60[i]);
       const lo = Math.min(e10[i], e20[i], s30[i], s60[i]);
       spread[i] = hi - lo;
-      cloudMid[i] = 0.5 * (s30[i] + s60[i]);
     }
   }
 
