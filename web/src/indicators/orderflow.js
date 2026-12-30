@@ -8,7 +8,7 @@ import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { flowMissing, needing, volumeMissing } from "./availability.js";
 import { colorList } from "./tone.js";
-import { periodId } from "./lib/session.js";
+import { nyOffset, periodId } from "./lib/session.js";
 import { anchoredPeriods, barStep } from "./lib/coverage.js";
 
 const ANCHORS = { Session: "session", Week: "week", Month: "month", "UTC day": "utcday", Continuous: "none" };
@@ -93,8 +93,12 @@ export const volumeDelta = {
  * `anchored` is false when that is so for the newest period.
  */
 export function loadedVwapSeries(bars, src, anchor, symbol = '', chartTf) {
+  return vwapOver(bars, src, anchoredPeriods(bars, anchor, symbol, barStep(bars, chartTf)));
+}
+
+/** VWAP measured afresh in each of `periods`; bars outside them, or in one with an unknown start, are NaN. */
+function vwapOver(bars, src, periods) {
   const n = bars.length, vwap = nan(n), sd = nan(n), breaks = [];
-  const periods = anchoredPeriods(bars, anchor, symbol, barStep(bars, chartTf));
   for (const p of periods) {
     if (p.first) breaks.push(p.first);
     if (!p.startKnown) continue;
@@ -133,24 +137,77 @@ export function vwapSeries(bars, src, anchor, symbol = '') {
   return { vwap, sd, breaks };
 }
 
+const CUSTOM = "Custom hours", TO_DATE = "Week to date";
+const VWAP_ANCHORS = { Session: "session", Week: "week", Month: "month", Quarter: "quarter", Year: "year", [TO_DATE]: "week" };
+const DAY_MINUTES = 1440;
+
+/**
+ * The same hours of every day as periods for vwapOver(), in minutes after midnight on the exchange's clock.
+ * An end at or before the start runs past midnight; equal times mean a full day. A candle that runs over the start
+ * also holds earlier trades, so that day's window stays unknown (`split`). One that runs over the end is left out and
+ * the window is marked `cut`: its last value is not the final one.
+ */
+export function hourWindows(bars, startMinute, endMinute, symbol, step) {
+  const length = (endMinute - startMinute + DAY_MINUTES) % DAY_MINUTES || DAY_MINUTES, stepMinutes = step / 60000;
+  const windows = [];
+  let split = false, blocked = null, seen = null;
+  for (let i = 0; i < bars.length; i++) {
+    const t = bars[i].t, local = (t + (isNseSymbol(symbol) ? 19800000 : nyOffset(t))) / 60000 - startMinute;
+    const day = Math.floor(local / DAY_MINUTES), into = local - day * DAY_MINUTES;
+    const cur = windows.at(-1);
+    if (into + stepMinutes <= length) {
+      if (cur?.id === day) cur.last = i;
+      else windows.push({ id: day, first: i, last: i, startKnown: blocked !== day && (into === 0 || (i > 0 && seen !== day)), mixedAt: -1, cut: false });
+    } else if (into < length && cur?.id === day) cur.cut = true;
+    seen = day;
+    if (into > 0 && into + stepMinutes > DAY_MINUTES) { blocked = day + 1; split = true; }
+  }
+  return { windows, split };
+}
+
+/** The last VWAP of the period before each of `periods`, held across it. NaN where that value is not final. */
+export function previousVwap(bars, vwap, periods) {
+  const out = nan(bars.length);
+  for (let k = 1; k < periods.length; k++) {
+    const { startKnown, mixedAt, cut, last } = periods[k - 1];
+    if (startKnown && mixedAt < 0 && !cut) out.fill(vwap[last], periods[k].first, periods[k].last + 1);
+  }
+  return out;
+}
+
+const clock = (name, label, dflt, max) => inp.num(name, label, dflt, { min: 0, max, step: 1, group: CUSTOM });
+
 export const vwap = {
   id: "vwap", title: "VWAP", group: "Order Flow", position: "overlay", needs: ["bars"], titleInputs: ["anchor"],
+  description: "Average price weighted by volume, measured from the start of the chosen period. Week to date draws the current week only. Custom hours restart each day at the start time, on the exchange's clock: New York for CME, India for NSE. A period whose start is not loaded stays blank.",
   inputs: [
-    colorList(["theme:line1", "VWAP"], ["theme:line3", "Band 1"], ["theme:line2", "Band 2"], ["theme:line6", "Band 3"]),
-    inp.select("anchor", "Anchor", "Session", ["Session", "Week", "Month"]),
+    colorList(["theme:line1", "VWAP"], ["theme:line3", "Band 1"], ["theme:line2", "Band 2"], ["theme:line6", "Band 3"], ["theme:line8", "Previous VWAP"]),
+    inp.select("anchor", "Anchor", "Session", [...Object.keys(VWAP_ANCHORS), CUSTOM]),
     { ...inp.source(), default: "hlc3" },
     inp.width(),
+    inp.bool("showPrevious", "Previous period's closing VWAP", false),
+    clock("startHour", "Start hour (exchange time)", 9, 23), clock("startMinute", "Start minute", 30, 59),
+    clock("endHour", "End hour (exchange time)", 16, 23), clock("endMinute", "End minute", 0, 59),
     inp.bool("band1", "Band 1", true, "Bands"), inp.num("mult1", "Band 1 Multiplier", 1, { min: 0, step: 0.1, group: "Bands" }),
     inp.bool("band2", "Band 2", false, "Bands"), inp.num("mult2", "Band 2 Multiplier", 2, { min: 0, step: 0.1, group: "Bands" }),
     inp.bool("band3", "Band 3", false, "Bands"), inp.num("mult3", "Band 3 Multiplier", 3, { min: 0, step: 0.1, group: "Bands" }),
     inp.num("bandOpacity", "Band Opacity", 6, { min: 0, max: 100, step: 1, group: "Bands" }),
   ],
-  compute: needing(volumeMissing, ({ bars, inputs, symbol, chartTf }) => {
-    const n = bars.length;
-    const { vwap: m, sd, breaks, anchored } = loadedVwapSeries(bars, source(bars, inputs.source), ANCHORS[inputs.anchor] || "session", symbol, chartTf);
-    const r = emptyResult();
-    if (!anchored) r.status = `${inputs.anchor} open not loaded · scroll back to load it`;
+  compute({ bars, inputs, symbol, chartTf }) {
+    const n = bars.length, step = barStep(bars, chartTf), custom = inputs.anchor === CUSTOM;
+    const hours = custom ? hourWindows(bars, inputs.startHour * 60 + inputs.startMinute, inputs.endHour * 60 + inputs.endMinute, symbol, step) : null;
+    const periods = custom ? hours.windows : anchoredPeriods(bars, VWAP_ANCHORS[inputs.anchor], symbol, step);
+    const { vwap: m, sd, breaks, anchored } = vwapOver(bars, source(bars, inputs.source), periods);
+    const previous = inputs.showPrevious ? previousVwap(bars, m, periods) : null;
+    if (inputs.anchor === TO_DATE && periods.length) for (const a of [m, sd, ...(previous ? [previous] : [])]) a.fill(NaN, 0, periods.at(-1).first);
+    const r = emptyResult(), notes = [];
+    if (volumeMissing(bars)) r.reason = volumeMissing(bars);
+    else if (hours?.split || (custom && n && !periods.length)) r.reason = { kind: "interval", text: "These hours do not fit this interval", detail: "Pick times that fall on the edge of a candle, or a shorter interval." };
+    if (!anchored) notes.push(custom ? "Start of the hours not loaded, or inside a candle" : `${inputs.anchor === TO_DATE ? "Week" : inputs.anchor} open not loaded · scroll back to load it`);
+    if (previous && periods.length && !Number.isFinite(previous[periods.at(-1).last])) notes.push("Previous VWAP not fully loaded");
+    if (notes.length) r.status = notes.join(" · ");
     r.plots.push(line("vwap", "VWAP", m, pick(inputs.colors, 0), inputs.width, { breaks }));
+    if (previous) r.plots.push(line("previous", "Previous VWAP", previous, inputs.colors[4] ?? "theme:line8", inputs.width, { breaks, dash: true }));
     for (let k = 1; k <= 3; k++) {
       if (!inputs[`band${k}`]) continue;
       const mult = inputs[`mult${k}`];
@@ -163,7 +220,7 @@ export const vwap = {
       if (inputs.bandOpacity > 0) r.fills.push({ from: `upper${k}`, to: `lower${k}`, color: alpha(c, inputs.bandOpacity) });
     }
     return r;
-  }),
+  },
 };
 
 // ---------------------------------------------------------------- Bar Statistics
