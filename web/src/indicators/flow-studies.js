@@ -1,5 +1,6 @@
 import { inp, emptyResult, line } from './lib/common.js';
-import { periodId } from './lib/session.js';
+import { anchoredPeriods, barStep } from './lib/coverage.js';
+import { nan } from './lib/math.js';
 import { rowImbalance, IMB_RATIO, IMB_MIN } from '../chart/footprint-imbalance.js';
 import { groupPriceRows } from '../chart/footprint-grid.js';
 import { studyDefaults } from '../chart/studies.js';
@@ -13,9 +14,12 @@ export const deltaPercent = {
 };
 export const sessionDelta = {
   id:'sessiondelta',title:'Session Buy / Sell Volume',group:'Order Flow',position:'pane',needs:['bars'],inputs:[],
-  description:'Cumulative captured buy and sell volume, reset at each exchange session. NSE flow is estimated. Missing broker-only bars do not add volume.',
-  compute({bars,symbol}){const r=emptyResult(),buy=new Float64Array(bars.length).fill(NaN),sell=buy.slice(),breaks=[];let key=null,bv=0,sv=0;
-    bars.forEach((b,i)=>{const k=periodId(b.t,'session',symbol);if(k!==key){key=k;bv=sv=0;breaks.push(i);}if(!captured(b))return;buy[i]=bv+=b.bv;sell[i]=sv+=b.sv;});
+  description:'Cumulative captured buy and sell volume, reset at each exchange session and blank until the session open is loaded. NSE flow is estimated. Missing broker-only bars do not add volume.',
+  compute({bars,symbol,chartTf}){const r=emptyResult(),buy=nan(bars.length),sell=nan(bars.length);
+    const sessions=anchoredPeriods(bars,'session',symbol,barStep(bars,chartTf)),breaks=sessions.map(p=>p.first);
+    for(const p of sessions){if(!p.startKnown)continue;let bv=0,sv=0;
+      for(let i=p.first;i<=p.last;i++){const b=bars[i];if(i===p.mixedAt||!captured(b))continue;buy[i]=bv+=b.bv;sell[i]=sv+=b.sv;}}
+    if(sessions.length&&!sessions.at(-1).startKnown)r.status='Session open not loaded · scroll back to load it';
     r.plots.push(line('buy','Captured buy',buy,'#d97757',1.5,{breaks}),line('sell','Captured sell',sell,'#cecece',1.5,{breaks}));return r;}
 };
 export const footprintPoc = {

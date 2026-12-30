@@ -690,12 +690,14 @@ Range/Developing/Delta/Book profiles remain authoritative; duplicate implementat
 registered under new names.
 
 CVD by Size uses captured classified tape, with gaps before the first matching print. It cannot
-reconstruct missing tape from candles. Session-anchored values (VWAP, Key Levels,
-Initial Balance, Previous Session, Pivots from chart bars, session returns) are exact or absent: a
+reconstruct missing tape from candles. Session-anchored values (VWAP, CVD and other
+running totals, Cloud 10/20 VWAP, Key Levels, Initial Balance, Previous Session, Pivots from chart bars, session returns) are exact or absent: a
 period counts only when its opening is loaded, and `status` says what is missing. Key Levels and
 Initial Balance read 1-minute history when a bar does not line up with the opening window; Key
 Levels and Previous Session read hourly history when the chart does not reach the prior period. An
-absent opening minute cannot establish the regular opening price. Order-book studies use
+absent opening minute cannot establish the regular opening price. CVD by Size also needs the trade tape
+to hold everything its opening bars recorded. CLOUD V 1.0, V 2.0 and T5 still measure VWAP from the
+first loaded bar: their filters read a missing VWAP as "no filter", so blanking it would add signals. Order-book studies use
 existing book/heat channels, invalidate live books on disconnect or stale receipt, and keep
 historical unavailable bars empty. Heatmap history aggregates per-price maxima within each
 returned interval; it is not an exact reconstruction of every historical live book snapshot.

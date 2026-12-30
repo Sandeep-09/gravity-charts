@@ -45,10 +45,11 @@ test("CVD by Size accumulates each bucket and resets at the session open", () =>
     [open + 20, 100, 10, -1],
   ];
   const { values, breaks } = cvdBuckets(bars, trades, [1, 5, 25], "session", "NQZ6");
-  assert.deepEqual([...values[0]], [1, 0, 0]);
-  assert.deepEqual([...values[1]], [-5, 2, 2]);
-  assert.deepEqual([...values[2]], [0, -10, -10]);
-  assert.deepEqual([...values[3]], [30, 0, 0]);
+  // The first bar belongs to a session whose open is not loaded.
+  assert.deepEqual([...values[0]], [NaN, 0, 0]);
+  assert.deepEqual([...values[1]], [NaN, 2, 2]);
+  assert.deepEqual([...values[2]], [NaN, -10, -10]);
+  assert.deepEqual([...values[3]], [NaN, 0, 0]);
   assert.deepEqual(breaks, [1]);
   const r = run("cvdsize", { bars, trades, inputs: { b1: 1, b2: 5, b3: 25 } });
   assert.deepEqual(r.plots.map(p => p.id), ["cvd0", "cvd1", "cvd2", "cvd3"]);

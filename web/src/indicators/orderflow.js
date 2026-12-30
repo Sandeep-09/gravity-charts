@@ -11,23 +11,25 @@ import { anchoredPeriods, barStep } from "./lib/coverage.js";
 const ANCHORS = { Session: "session", Week: "week", Month: "month", "UTC day": "utcday", Continuous: "none" };
 const deltaOf = (b) => (Number.isFinite(b.bv) ? b.bv : 0) - (Number.isFinite(b.sv) ? b.sv : 0);
 
-/** Running CVD per bar, reset at each anchor period. Returns open/close of each bar's CVD step. */
-export function cvdSeries(bars, anchor, symbol = '') {
-  const n = bars.length;
-  const open = new Float64Array(n);
-  const close = new Float64Array(n);
-  let acc = 0;
-  let pid = null;
-  for (let i = 0; i < n; i++) {
-    const id = periodId(bars[i].t, anchor, symbol);
-    if (anchor !== "none" && id !== pid) acc = 0;
-    pid = id;
-    if (bars[i].flowCoverage === 'unavailable') { open[i] = NaN; close[i] = NaN; continue; }
-    open[i] = acc;
-    acc += deltaOf(bars[i]);
-    close[i] = acc;
+/**
+ * Running CVD per bar, reset at each anchor period. Returns open/close of each bar's CVD step. A period
+ * whose opening is not loaded is NaN; `anchored` is false when that is so for the newest one. Bars
+ * without recorded flow are NaN and add nothing. "none" counts from the first loaded bar.
+ */
+export function cvdSeries(bars, anchor, symbol = '', chartTf) {
+  const open = nan(bars.length), close = nan(bars.length);
+  const periods = anchoredPeriods(bars, anchor, symbol, barStep(bars, chartTf));
+  for (const p of periods) {
+    if (!p.startKnown) continue;
+    let acc = 0;
+    for (let i = p.first; i <= p.last; i++) {
+      if (i === p.mixedAt || bars[i].flowCoverage === 'unavailable') continue;
+      open[i] = acc;
+      acc += deltaOf(bars[i]);
+      close[i] = acc;
+    }
   }
-  return { open, close };
+  return { open, close, breaks: periods.slice(1).map(p => p.first), anchored: !periods.length || periods.at(-1).startKnown };
 }
 
 export const cvd = {
@@ -38,15 +40,14 @@ export const cvd = {
     inp.select("style", "Style", "Candles", ["Candles", "Line"]),
     inp.width(),
   ],
-  compute({ bars, inputs, symbol }) {
+  compute({ bars, inputs, symbol, chartTf }) {
     const n = bars.length;
     const anchor = ANCHORS[inputs.anchor] || "session";
-    const { open, close } = cvdSeries(bars, anchor, symbol);
+    const { open, close, breaks, anchored } = cvdSeries(bars, anchor, symbol, chartTf);
     const up = pick(inputs.colors, 0);
     const down = pick(inputs.colors, 1);
     const r = emptyResult();
-    const breaks = [];
-    for (let i = 1; i < n; i++) if (anchor !== "none" && periodId(bars[i].t, anchor, symbol) !== periodId(bars[i - 1].t, anchor, symbol)) breaks.push(i);
+    if (!anchored) r.status = `${inputs.anchor} open not loaded · scroll back to load it`;
     if (inputs.style === "Line") {
       r.plots.push(line("cvd", "CVD", close, pick(inputs.colors, 2), inputs.width, { breaks }));
     } else {
@@ -209,8 +210,8 @@ export const barStats = {
     const mk = () => nan(n);
     const vol = source(bars, "volume");
     const volMean = sma(vol, inputs.rvol_len);
-    const { close: cvdClose } = cvdSeries(bars, ANCHORS[inputs.cvd_anchor] || "session", symbol);
-    const { vwap: vw } = loadedVwapSeries(bars, source(bars, "hlc3"), "session", symbol, chartTf);
+    const { close: cvdClose, anchored: cvdAnchored } = cvdSeries(bars, ANCHORS[inputs.cvd_anchor] || "session", symbol, chartTf);
+    const { vwap: vw, anchored: vwapAnchored } = loadedVwapSeries(bars, source(bars, "hlc3"), "session", symbol, chartTf);
     for (const [name] of ROWS) series[name] = mk();
     for (let i = 0; i < n; i++) {
       const b = bars[i];
@@ -249,6 +250,10 @@ export const barStats = {
         if (row.id === 'trades') row.title = 'Quote updates';
       }
     }
+    const waiting = [];
+    if (inputs.show_cvd && !cvdAnchored) waiting.push(`${inputs.cvd_anchor} open not loaded: CVD`);
+    if (inputs.show_vwap_dist && !vwapAnchored) waiting.push(waiting.length && inputs.cvd_anchor === "Session" ? "VWAP distance" : "Session open not loaded: VWAP distance");
+    if (waiting.length) r.status = waiting.join(", ");
     r.display = { grading: inputs.statsGrading, labelSide: inputs.statsLabelSide, theme: inputs.statsTheme };
     return r;
   },

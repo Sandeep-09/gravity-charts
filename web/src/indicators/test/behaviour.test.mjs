@@ -11,9 +11,9 @@ test("CVD resets at the 18:00 ET session open; candles step from the previous cl
   const open = Date.UTC(2026, 9, 20, 22, 0); // Tue 20 Oct 18:00 EDT
   const bars = [bar(open - 2 * M, 100, 10, 8, 2), bar(open - M, 100, 10, 1, 9), bar(open, 100, 10, 7, 3), bar(open + M, 100, 10, 6, 4)];
   const p = run("cvd", { bars }).plots[0];
-  assert.deepEqual([...p.close], [6, -2, 4, 6]);
-  assert.deepEqual([...p.open], [0, 6, 0, 4]);
-  assert.deepEqual([...p.low], [0, -2, 0, 4]);
+  assert.deepEqual([...p.close], [NaN, NaN, 4, 6], "the first session's open is not loaded");
+  assert.deepEqual([...p.open], [NaN, NaN, 0, 4]);
+  assert.deepEqual([...p.low], [NaN, NaN, 0, 4]);
   const cont = run("cvd", { bars, inputs: { anchor: "Continuous", style: "Line" } }).plots[0];
   assert.equal(cont.type, "line");
   assert.deepEqual([...cont.values], [6, -2, 2, 4]);
@@ -80,7 +80,8 @@ test("Volume Bubbles: a z-score spike bar gets bubbles at its heaviest buckets",
 });
 
 test("Bar Statistics rows", () => {
-  const bars = [bar(0, 100, 10, 8, 2), bar(M, 100, 20, 5, 15, { fp: [[400, 10, 2], [401, 1, 7]] })];
+  const open = Date.UTC(2026, 9, 20, 22, 0); // 18:00 New York
+  const bars = [bar(open, 100, 10, 8, 2), bar(open + M, 100, 20, 5, 15, { fp: [[400, 10, 2], [401, 1, 7]] })];
   const r = run("barstats", { bars, inputs: { show_poc: true, show_buy_pct: true } });
   const row = (id) => [...r.rows.find((x) => x.id === id).values];
   assert.deepEqual(r.rows.map((x) => x.id), ["volume", "delta", "delta_pct", "cvd", "buy_pct", "poc"]);

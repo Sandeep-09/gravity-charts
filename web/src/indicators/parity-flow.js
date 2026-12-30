@@ -4,7 +4,7 @@
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { nan, sma, source } from "./lib/math.js";
-import { periodId } from "./lib/session.js";
+import { anchoredPeriods } from "./lib/coverage.js";
 
 const PALETTE = ["#d97757", "#e0af68", "#9ece6a", "#73daca", "#7aa2f7", "#bb9af7"];
 
@@ -36,15 +36,34 @@ function barSpan(bars, chartTf) {
   return Number.isFinite(span) ? span : 60000;
 }
 
-/** Running CVD for each bucket, reset at each period boundary. */
+/**
+ * True when the tape holds everything the bars of `period` recorded before and in the bar it starts in.
+ * The tape can be shorter than the bars, and its first print alone cannot tell the open from a page edge.
+ */
+function tapeReachesOpen(bars, period, start, sizes) {
+  if (start < bars[period.first].t) return true;
+  for (let i = period.first; i <= period.last; i++) {
+    const b = bars[i];
+    const flow = b.flowCoverage === "unavailable" ? 0 : (b.bv || 0) + (b.sv || 0);
+    if (sizes[i] < flow - 1e-6 * Math.max(1, flow)) return false;
+    if (i === period.last || start < bars[i + 1].t) return true;
+  }
+  return true;
+}
+
+/**
+ * Running CVD for each bucket, reset at each period boundary. A period is NaN unless its opening is in
+ * both the bars and the tape; `missing` says which the newest one lacks ("bars", "tape" or null).
+ */
 export function cvdBuckets(bars, trades, edges, anchor, symbol, chartTf) {
   const n = bars.length, k = edges.length + 1;
   const delta = Array.from({ length: k }, () => new Float64Array(n));
+  const sizes = new Float64Array(n);
   const hasTape = Array.isArray(trades) && trades.length > 0;
   let firstMatched = n;
+  const span = barSpan(bars, chartTf);
   if (hasTape && n) {
     // One ascending pass over the tape: the bar pointer only moves forward, so no lookup per print.
-    const span = barSpan(bars, chartTf);
     let j = 0;
     for (const tr of trades) {
       const ts = tr[0], size = tr[2];
@@ -52,27 +71,29 @@ export function cvdBuckets(bars, trades, edges, anchor, symbol, chartTf) {
       while (j + 1 < n && bars[j + 1].t <= ts) j++;
       if (j >= n || ts < bars[j].t || ts >= bars[j].t + span) continue;
       firstMatched = Math.min(firstMatched, j);
+      sizes[j] += size;
       delta[sizeBucket(size, edges)][j] += tr[3] > 0 ? size : -size;
     }
   }
   const values = Array.from({ length: k }, () => nan(n));
   const breaks = [];
-  if (firstMatched === n) return { values, breaks, hasTrades: false };
-  const acc = new Array(k).fill(0);
-  let pid = null;
-  for (let i = firstMatched; i < n; i++) {
-    const id = anchor === "none" ? 0 : periodId(bars[i].t, anchor, symbol);
-    if (id !== pid) {
-      if (pid !== null && anchor !== "none") breaks.push(i);
-      acc.fill(0);
-      pid = id;
-    }
-    for (let b = 0; b < k; b++) {
-      acc[b] += delta[b][i];
-      values[b][i] = acc[b];
+  if (firstMatched === n) return { values, breaks, hasTrades: false, missing: null };
+  let missing = null;
+  for (const p of anchoredPeriods(bars, anchor, symbol, span)) {
+    if (p.last < firstMatched) continue;
+    if (p.first > firstMatched) breaks.push(p.first);
+    missing = anchor === "none" ? null : !p.startKnown ? "bars" : tapeReachesOpen(bars, p, trades[0][0], sizes) ? null : "tape";
+    if (missing) continue;
+    const acc = new Array(k).fill(0);
+    for (let i = Math.max(p.first, firstMatched); i <= p.last; i++) {
+      if (i === p.mixedAt) continue;
+      for (let b = 0; b < k; b++) {
+        acc[b] += delta[b][i];
+        values[b][i] = acc[b];
+      }
     }
   }
-  return { values, breaks, hasTrades: true };
+  return { values, breaks, hasTrades: true, missing };
 }
 
 export const cvdBySize = {
@@ -91,7 +112,7 @@ export const cvdBySize = {
     const r = emptyResult();
     const edges = sizeEdges(inputs.b1, inputs.b2, inputs.b3);
     const anchor = inputs.anchor === "Continuous" ? "none" : "session";
-    const { values, breaks, hasTrades } = cvdBuckets(bars, trades, edges, anchor, symbol, chartTf);
+    const { values, breaks, hasTrades, missing } = cvdBuckets(bars, trades, edges, anchor, symbol, chartTf);
     const names = [
       ...edges.map((e, i) => (i === 0 ? `≤${e}` : `${edges[i - 1] + 1}–${e}`)),
       `>${edges[edges.length - 1]}`,
@@ -100,7 +121,8 @@ export const cvdBySize = {
       r.plots.push(line(`cvd${i}`, label, values[i], pick(inputs.colors, i), inputs.width, { breaks }));
     });
     r.levels.push({ value: 0, color: "rgba(152,154,164,0.5)", dash: true });
-    r.status = hasTrades ? `Trade-size buckets · ${anchor === 'none' ? 'continuous' : 'session reset'} · captured tape only; history may be partial` : "No tape loaded for these bars";
+    if (missing) r.status = missing === "bars" ? "Session open not loaded · scroll back to load it" : "Trade tape starts after the session open · Continuous shows the loaded part";
+    else r.status = hasTrades ? `Trade-size buckets · ${anchor === 'none' ? 'continuous' : 'session reset'} · captured tape only; history may be partial` : "No tape loaded for these bars";
     return r;
   },
 };

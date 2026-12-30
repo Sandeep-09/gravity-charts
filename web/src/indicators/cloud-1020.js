@@ -3,10 +3,14 @@
 import { ema, source } from "./lib/math.js";
 import { alpha } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
-import { vwapSeries } from "./orderflow.js";
+import { loadedVwapSeries, vwapSeries } from "./orderflow.js";
 
-/** Compute EMA 10/20, double-smoothed 30/60 cloud EMAs and anchored VWAP for Cloud 10/20. */
-export function cloud1020Series(bars, inputs = {}, symbol = "") {
+/**
+ * Compute EMA 10/20, double-smoothed 30/60 cloud EMAs and anchored VWAP for Cloud 10/20.
+ * With `loadedVwap` the VWAP is NaN until its anchor is loaded. CLOUD V 1.0 and V 2.0 leave it off: they
+ * read a NaN VWAP as "no filter", so blank values would add signals.
+ */
+export function cloud1020Series(bars, inputs = {}, symbol = "", { loadedVwap = false, chartTf } = {}) {
   const src = source(bars, inputs.source ?? "close");
   const smooth = inputs.smoothPeriod ?? 2;
   const e10 = ema(src, inputs.ema10Period ?? 10);
@@ -14,7 +18,7 @@ export function cloud1020Series(bars, inputs = {}, symbol = "") {
   const s30 = ema(ema(src, inputs.cloudFastPeriod ?? 30), smooth);
   const s60 = ema(ema(src, inputs.cloudSlowPeriod ?? 60), smooth);
   const anchor = (inputs.vwapAnchor || "Session").toLowerCase();
-  const vwap = vwapSeries(bars, source(bars, "hlc3"), anchor, symbol);
+  const vwap = loadedVwap ? loadedVwapSeries(bars, source(bars, "hlc3"), anchor, symbol, chartTf) : vwapSeries(bars, source(bars, "hlc3"), anchor, symbol);
   return { e10, e20, s30, s60, vwap };
 }
 
@@ -49,10 +53,10 @@ export const cloud1020 = {
     { ...inp.smooth(false), group: "Display" },
     { ...inp.source(), group: "Display" },
   ],
-  compute({ bars, inputs, symbol }) {
+  compute({ bars, inputs, symbol, chartTf }) {
     if (!bars.length) return emptyResult();
     const r = emptyResult();
-    const { e10, e20, s30, s60, vwap } = cloud1020Series(bars, inputs, symbol);
+    const { e10, e20, s30, s60, vwap } = cloud1020Series(bars, inputs, symbol, { loadedVwap: true, chartTf });
     const sm = { smooth: inputs.smooth };
 
     if (inputs.showEmas) {
@@ -76,6 +80,7 @@ export const cloud1020 = {
 
     if (inputs.showVwap) {
       r.plots.push(line("vwap", "VWAP", vwap.vwap, alpha(inputs.vwapColor, inputs.vwapOpacity), inputs.width, { ...sm, breaks: vwap.breaks }));
+      if (!vwap.anchored) r.status = `VWAP: ${inputs.vwapAnchor.toLowerCase()} open not loaded · scroll back to load it`;
     }
 
     if (!r.plots.length) r.status = "All Cloud 10/20 layers hidden";
