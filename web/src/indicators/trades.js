@@ -164,6 +164,33 @@ export const bigTrades = {
 
 const fmtVol = (v) => (v >= 1e9 ? `${Math.round(v / 1e8) / 10}B` : v >= 1e6 ? `${Math.round(v / 1e5) / 10}M` : v >= 1e3 ? `${Math.round(v / 100) / 10}K` : `${Math.round(v)}`);
 
+const FLOOR_WINDOW = 200; // bars before the measured one
+const FLOOR_MIN_BARS = 20;
+const FLOOR_TIERS = [[0.9, 1.5], [0.97, 2.5], [0.99, 4]]; // [quantile, multiple of the median]
+
+/**
+ * Automatic volume floors per bar, [tier 1, tier 2, tier 3], in contracts. Each floor is the larger of a
+ * quantile and a multiple of the median volume of up to 200 earlier bars, so it fits any symbol and interval.
+ * Only earlier bars count: a closed bar's floors do not move when new bars arrive. NaN until 20 bars exist.
+ */
+export function autoVolumeFloors(vol) {
+  const n = vol.length;
+  const floors = FLOOR_TIERS.map(() => new Float64Array(n).fill(NaN));
+  const sorted = [];
+  const at = (v) => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] < v) lo = m + 1; else hi = m; } return lo; };
+  for (let i = 0; i < n; i++) {
+    const len = sorted.length;
+    if (len >= FLOOR_MIN_BARS) {
+      const median = sorted[len >> 1];
+      FLOOR_TIERS.forEach(([q, multiple], k) => { floors[k][i] = Math.max(1, sorted[Math.floor(q * (len - 1))], multiple * median); });
+    }
+    if (Number.isFinite(vol[i])) sorted.splice(at(vol[i]), 0, vol[i]);
+    const old = i - FLOOR_WINDOW;
+    if (old >= 0 && Number.isFinite(vol[old])) sorted.splice(at(vol[old]), 1);
+  }
+  return floors;
+}
+
 /** Per-bar volume buckets of `ticksPer` ticks: Map(barIndex -> Map(bucket -> [buy, sell])). */
 function bucketVolumes(bars, trades, tick, ticksPer) {
   const out = new Map();
@@ -183,9 +210,16 @@ function bucketVolumes(bars, trades, tick, ticksPer) {
       if (tr[3] >= 0) add(i, pt, tr[2], 0); else add(i, pt, 0, tr[2]);
     }
   }
-  // Bars the trade window does not cover fall back to their footprint, when loaded.
+  // Bars the trade window does not cover, or covers only in part, use their footprint when loaded.
   for (let i = 0; i < bars.length; i++) {
-    if (out.has(i) || !Array.isArray(bars[i].fp)) continue;
+    if (!Array.isArray(bars[i].fp) || bars[i].flowCoverage === "unavailable") continue;
+    if (out.has(i)) {
+      let taped = 0, recorded = 0;
+      for (const [buy, sell] of out.get(i).values()) taped += buy + sell;
+      for (const [, sell, buy] of bars[i].fp) recorded += buy + sell;
+      if (!(recorded > taped)) continue;
+      out.delete(i);
+    }
     for (const [pt, sell, buy] of bars[i].fp) add(i, pt, buy, sell);
   }
   return out;
@@ -193,15 +227,16 @@ function bucketVolumes(bars, trades, tick, ticksPer) {
 
 export const volumeBubbles = {
   id: "volumebubbles", title: "Volume Bubbles", group: "Order Flow", position: "overlay", needs: ["bars", "trades"],
+  description: "Marks the heaviest prices of unusually busy bars. Absolute floors set to -1 are chosen from the volume of up to 200 earlier bars of this symbol and interval; any other value is used as entered.",
   inputs: [
     inp.bool("use_absolute", "Use Absolute thresholds (off = Z-Score)", false, "0. Mode"),
     inp.num("lookback", "Lookback (bars)", 50, { min: 5, max: 500, step: 5, group: "1. Z-Score" }),
     inp.num("z1", "Tier 1 (Low)", 2.0, { min: 0, max: 6, step: 0.1, group: "1. Z-Score" }),
     inp.num("z2", "Tier 2 (Mid)", 3.0, { min: 0, max: 6, step: 0.1, group: "1. Z-Score" }),
     inp.num("z3", "Tier 3 (High)", 4.0, { min: 0, max: 6, step: 0.1, group: "1. Z-Score" }),
-    inp.num("a1", "Candle Tier 1 floor (1K contracts)", 5, { min: 0, max: 100000, step: 0.5, group: "2. Absolute Thresholds" }),
-    inp.num("a2", "Candle Tier 2 floor (1K contracts)", 20, { min: 0, max: 100000, step: 0.5, group: "2. Absolute Thresholds" }),
-    inp.num("a3", "Candle Tier 3 floor (1K contracts)", 50, { min: 0, max: 100000, step: 0.5, group: "2. Absolute Thresholds" }),
+    inp.num("a1", "Candle Tier 1 floor (1K contracts, -1 = auto)", -1, { min: -1, max: 100000, step: 0.1, group: "2. Absolute Thresholds" }),
+    inp.num("a2", "Candle Tier 2 floor (1K contracts, -1 = auto)", -1, { min: -1, max: 100000, step: 0.1, group: "2. Absolute Thresholds" }),
+    inp.num("a3", "Candle Tier 3 floor (1K contracts, -1 = auto)", -1, { min: -1, max: 100000, step: 0.1, group: "2. Absolute Thresholds" }),
     inp.num("bucket_share", "Min Bucket Share of POC", 0.6, { min: 0, max: 1, step: 0.05, group: "3. Bucket Filter" }),
     inp.num("min_bucket", "Min Bubble Value (1K contracts, 0 = off)", 0, { min: 0, max: 100000, step: 0.5, group: "3. Bucket Filter" }),
     inp.num("max_pills", "Max Bubbles per Candle", 2, { min: 1, max: 20, step: 1, group: "3. Bucket Filter" }),
@@ -228,6 +263,10 @@ export const volumeBubbles = {
     const vol = source(bars, "volume");
     const mean = sma(vol, inputs.lookback);
     const sd = stdev(vol, inputs.lookback);
+    // A negative floor (the default) is automatic; any other value is used exactly as given.
+    const given = [inputs.a1, inputs.a2, inputs.a3];
+    const auto = inputs.use_absolute && given.some((a) => a < 0) ? autoVolumeFloors(vol) : null;
+    const floor = (k, i) => (given[k] < 0 ? (auto ? auto[k][i] : NaN) : given[k] * unit);
     const buckets = bucketVolumes(bars, trades, tick, inputs.ticks_per_bar);
     const k = inputs.ticks_per_bar;
     const fillPct = Math.round(inputs.fill_op * 100);
@@ -239,7 +278,7 @@ export const volumeBubbles = {
       let tier = 0;
       if (!inputs.use_absolute) {
         if (Number.isFinite(z)) tier = z >= inputs.z3 ? 3 : z >= inputs.z2 ? 2 : z >= inputs.z1 ? 1 : 0;
-      } else tier = total >= inputs.a3 * unit ? 3 : total >= inputs.a2 * unit ? 2 : total >= inputs.a1 * unit ? 1 : 0;
+      } else tier = total >= floor(2, i) ? 3 : total >= floor(1, i) ? 2 : total >= floor(0, i) ? 1 : 0;
       return { z, total, tier };
     };
     for (let i = 0; i < n; i++) {
@@ -282,10 +321,11 @@ export const volumeBubbles = {
         rows: [
           ["Volume Bubbles", ""],
           ["Mode", inputs.use_absolute ? "absolute" : "z-score"],
-          ["Bar Metric", inputs.use_absolute ? fmtVol(total) : `${Math.round(z * 10) / 10} sd`],
+          ["Bar Metric", inputs.use_absolute ? fmtVol(total) : Number.isFinite(z) ? `${Math.round(z * 10) / 10} sd` : "—"],
           ["Bar Status", tier === 0 ? "normal" : `tier ${tier}`],
-          ["Bar Side", delta >= 0 ? "buy" : "sell"],
+          ["Bar Side", !(total > 0) ? "no flow" : delta >= 0 ? "buy" : "sell"],
           ["Bar Total", fmtVol(total)],
+          ...(inputs.use_absolute ? [["Tier Floors", [0, 1, 2].map((k) => { const f = floor(k, last); return Number.isFinite(f) ? fmtVol(f) : "—"; }).join(" / ")]] : []),
         ],
       };
     }
