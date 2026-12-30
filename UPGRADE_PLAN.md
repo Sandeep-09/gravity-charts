@@ -8,7 +8,7 @@ The Stocks group alert services on Kira stay stopped.
 |---|---|---|---|---|---|
 | A1 | Save live-only Kira code in git | done | baseline/kira-live | web/, server/ | Snapshot, 3-way merge with main |
 | A2 | Save NSE Quant engine in git | done | nse-quant feat/kira-upgrade | apps/web, packages | Snapshot |
-| A3 | Nifty tabs and F&O list empty on Kira | blocked | - | service config | Needs owner decision: depends on N2 |
+| A3 | Nifty tabs and F&O list empty on Kira | partly done | up/fno-list | see N1 | Stock names are live. No Nifty data or stock prices: user decided 2026-12-30 not to connect Kira to HostBRR |
 | A4 | Agents panel hangs | done (code) | up/agents-oi, merged | agent-proxy.js, agents.js, agent-connection.js | 4 s fast-fail and Retry. Cause: stale SSH session holding port 8874 on Kira (inferred from logs). Lasting server fix (sshd ClientAliveInterval) needs owner approval |
 | A5 | Kronos unreachable | done (code) | up/kronos, merged | see N3 | Removed |
 | A6 | 2027 NSE holidays | done (code) | up/holidays, merged | see N4 | Official NSE circulars |
@@ -40,3 +40,6 @@ The Stocks group alert services on Kira stay stopped.
 - Backup: `/home/hermes/backups/gravity-chart-20261230-predeploy` (code, small data files, unit files; not the 6 GB database, whose layout did not change).
 - Added `40-fno-list.conf` drop-in and the enabled `gravity-fno-universe.timer`.
 - Roll back: close the Alerts panel, restore `app.tgz`, remove `40-fno-list.conf`, daemon-reload, restart.
+
+## Decision, 2026-12-30
+- User: send nothing to HostBRR. No relay from Kira and no HostBRR deploy, so its 15:30-15:45 Nifty capture gap stays until they say otherwise.
