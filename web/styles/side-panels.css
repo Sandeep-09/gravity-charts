@@ -46,3 +46,26 @@
 .rp-qty input { width: 62px; }
 #rp-balance { width: 100px; }
 .replay-pick canvas { cursor: crosshair !important; }
+
+/* bar footprint */
+.fpp-top, .fpp-tools, .fpp-foot { flex: none; display: flex; flex-wrap: wrap; gap: 7px 10px; align-items: center; padding: 9px 12px; }
+.fpp-which { margin-left: auto; color: var(--text-muted); font-size: 11px; }
+.fpp-bar { flex: none; display: flex; flex-wrap: wrap; gap: 3px 12px; padding: 0 12px; }
+.fpp-bar span, .fpp-foot { color: var(--text-muted); font-size: 11px; }
+.fpp-tools label { margin-left: auto; color: var(--text-muted); font-size: 11px; }
+.fpp-tools { border-bottom: 1px solid var(--border); }
+.fpp-foot { border-top: 1px solid var(--border); }
+.fpp-foot b { color: var(--text-hi); }
+.fpp-foot b.up { color: var(--up); }
+.fpp-foot b.down { color: var(--down); }
+.fpp-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.fpp-table thead th { position: sticky; top: 0; z-index: 1; height: 24px; background: var(--bg); color: var(--text-table); font-size: 10px; }
+.fpp-table :is(td, tbody th) { height: 19px; padding: 0 8px; font-weight: 400; text-align: center; color: var(--text-warm-soft); }
+.fpp-table .va :is(td, th) { color: var(--text); }
+.fpp-table tbody th { border-inline: 1px solid var(--border); }
+.fpp-table .poc th { background: var(--active); font-weight: 700; color: var(--text-hi); }
+.fpp-table td.sell { text-align: right; background: linear-gradient(to left, color-mix(in srgb, var(--down) 30%, transparent) var(--w), transparent var(--w)); }
+.fpp-table td.buy { text-align: left; background: linear-gradient(to right, color-mix(in srgb, var(--up) 30%, transparent) var(--w), transparent var(--w)); }
+.fpp-table td.imb { font-weight: 700; color: var(--text-hi); box-shadow: inset 0 0 0 1px currentColor; }
+.fpp-table td.up { color: var(--up); }
+.fpp-table td.down { color: var(--down); }
