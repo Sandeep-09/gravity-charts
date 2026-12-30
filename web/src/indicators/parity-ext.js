@@ -5,7 +5,7 @@
 import { pick } from "./lib/color.js";
 import { emptyResult, inp, line, noteBox } from "./lib/common.js";
 import { nan, sma } from "./lib/math.js";
-import { cotSeries, fredSeries, openInterestSeries, volIndexSeries } from "./parity-live.js";
+import { cotSeries, fredSeries, volIndexSeries } from "./parity-live.js";
 
 const PALETTE = ["#d97757", "#7aa2f7", "#9ece6a", "#e0af68"];
 
@@ -95,24 +95,30 @@ export const cotNetPosition = {
   },
 };
 
+/** Weekly total open interest from the CFTC report (`Open_Interest_All`, the fourth value of a point). */
 export const openInterest = {
   id: "openinterest", title: "Open Interest", group: "Order Flow", position: "pane", needs: ["bars", "external"],
-  description: "Open interest for the contract. No open-interest source is configured in the current feed adapter. This study explains the missing source instead of guessing a value.",
+  description: "Total futures open interest from the CFTC Commitments of Traders report, all expiries combined. It is counted once a week, normally on Tuesday, and published days later, so it is not live or daily. Each value starts at its report date, not its release time. Available for NQ and GC.",
   inputs: [
     inp.colors(["#e0af68"], "Colors"),
     inp.width(),
   ],
   compute({ bars, inputs, ext, symbol }) {
     const r = emptyResult();
-    const source = ext?.openinterest ? { status: ext.openinterest.status || "ready", value: ext.openinterest } : openInterestSeries(symbol);
+    const source = ext?.cot ? { status: ext.cot.status || "ready", value: ext.cot } : cotSeries(symbol);
     const data = source?.value;
-    if (source?.status !== "ready" || !data || data.status !== "ready" || !Array.isArray(data.points) || !data.points.length) {
-      r.status = "Open interest unavailable for this feed";
+    const points = source?.status === "ready" && data?.status === "ready" && Array.isArray(data.points)
+      ? data.points.filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[3])).map(p => [p[0], p[3]])
+      : [];
+    if (!points.length) {
+      r.status = source?.status === "loading" || data?.status === "loading" ? "Loading weekly CFTC open interest"
+        : data?.status === "unsupported" ? "Open interest unavailable for this symbol" : "Weekly CFTC open interest unavailable";
       return noteBox(r, "Open Interest", r.status);
     }
-    const values = mapObservations(bars, data.points);
-    r.plots.push(line("oi", "Open interest", values, pick(inputs.colors, 0), inputs.width));
-    r.status = "Open interest · daily";
+    const values = mapObservations(bars, points);
+    r.plots.push(line("oi", "Open interest (weekly CFTC)", values, pick(inputs.colors, 0), inputs.width, { type: "step", priceLabel: false }));
+    const asOf = Math.max(...points.map(p => p[0]));
+    r.status = `Weekly CFTC open interest · as of ${new Date(asOf).toISOString().slice(0, 10)}`;
     return r;
   },
 };

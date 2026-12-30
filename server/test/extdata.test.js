@@ -36,7 +36,7 @@ test('COT rows: both nets and open interest, report-date order', () => {
     report_date_as_yyyy_mm_dd: '2026-10-27T00:00:00.000',
     noncomm_positions_long_all: '84567', noncomm_positions_short_all: '35728',
     comm_positions_long_all: '136338', comm_positions_short_all: '198430',
-    open_interest_all: '268508',
+    open_interest_all: '268508', change_in_open_interest_all: '-912', pct_of_open_interest_all: '100',
   }];
   assert.deepEqual(parseCotRows(rows), [[Date.UTC(2026, 9, 27), 48839, -62092, 268508]]);
 });
@@ -122,4 +122,5 @@ test('open interest reports the documented unavailable status', () => {
   assert.match(r.reason, /^Open interest unavailable for this feed$/);
   assert.equal(r.symbol, 'NQ');
   assert.match(r.checked.feed, /No supported open-interest/);
+  assert.equal(r.weekly, '/api/ext/cot');
 });
