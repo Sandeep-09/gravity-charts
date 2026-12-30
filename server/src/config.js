@@ -31,6 +31,10 @@ export const CONFIG = {
   bookPostMs: num('GC_BOOK_POST_MS', 100),           // book frames at most 10 per second
   pollMs: num('GC_POLL_MS', 100),                    // live file polling
   tradePushMs: num('GC_TRADE_PUSH_MS', 50),         // how often buffered live trades are pushed to browsers
+  mboEnabled: env.GC_MBO !== '0',                    // order-by-order engine (its own thread and database file)
+  mboRetentionDays: Math.max(1, num('GC_MBO_RETENTION_DAYS', 7)),
+  mboHeapMb: Math.max(64, num('GC_MBO_HEAP_MB', 384)), // the engine thread is stopped and restarted above this
+  mboSettings: env.GC_MBO_SETTINGS || '',            // JSON threshold overrides, see src/mbo/settings.js
   dhanStocks: env.GC_DHAN_STOCKS !== '0',
   dhanCashOnly: env.GC_DHAN_CASH_ONLY === '1',
   dhanUniverseFile: env.GC_DHAN_UNIVERSE_FILE || path.join(env.GC_DATA_DIR || path.join(SERVER_DIR, 'data'), 'dhan-universe.json'),
