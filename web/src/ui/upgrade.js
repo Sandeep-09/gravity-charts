@@ -1,3 +1,4 @@
+import { openAppThemeEditor } from './themes/index.js';
 import { createMboSource } from '../data/mbo-tools.js';
 import { hub } from '../data/hub.js';
 import { isStockId } from '../data/watchlist.js';
@@ -25,6 +26,7 @@ const LAYOUTS = Array.from({length: GRID_MAX ** 2}, (_, i) => {
 });
 
 export function setupUpgrade(app) {
+    registerPanel({ id: 'themeEditor', title: 'Theme studio', group: 'Tools', icon: 'settings', run: () => openAppThemeEditor(app) });
     app.mboSource = createMboSource();
     for (const [id, def] of Object.entries(MBO_DEFS)) {
       registerPanel({ id, title: def.title, icon: def.ic, group: 'Order flow', create: dock => new MBO_CLASSES[id](dock) });
