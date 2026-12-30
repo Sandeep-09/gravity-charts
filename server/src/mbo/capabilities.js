@@ -3,7 +3,7 @@ import { MBO_DEFAULTS } from './settings.js';
 
 const same = (mode, reason) => ({ mode, reason });
 
-const TOOLS = ['icebergs', 'sweeps', 'flow', 'orders', 'large', 'queue', 'strong', 'depth', 'liquidity'];
+const TOOLS = ['icebergs', 'sweeps', 'flow', 'orders', 'large', 'queue', 'strong', 'depth', 'liquidity', 'alerts'];
 const OFF = 'Switched off in this server\'s settings.';
 
 /** m: a symbol row or registry metadata ({provider, kind, depthAvailable}). settings: the symbol's thresholds. */
@@ -22,6 +22,7 @@ export function mboCapabilities(m, enabled = true, settings = MBO_DEFAULTS) {
     strong: same('unavailable', 'This feed gives no order count or order age per price that could prove a strong level.'),
     depth: same('unavailable', 'This feed has no order IDs, so depth cannot be filtered by order size.'),
     liquidity: same('estimate', 'Estimate: only the few price levels this feed shows, and no order size filter.'),
+    alerts: same('estimate', 'Estimate: inputs for alerts come from size changes and prints, not from order IDs.'),
   };
   return {
     icebergs: same('exact', 'Confirmed marks follow one order ID; likely marks are refills under new IDs.'),
@@ -33,6 +34,7 @@ export function mboCapabilities(m, enabled = true, settings = MBO_DEFAULTS) {
     strong: settings.strongOn ? same('exact', 'Order count, age and size per price are read from order IDs; the limits are starting values.') : same('unavailable', OFF),
     depth: same('exact', 'Counts single orders by their displayed size; hidden size is not included.'),
     liquidity: same('exact', 'Displayed depth weighted by distance from the mid price, with an order size filter.'),
+    alerts: same('exact', 'Resting, traded, added and pulled size per price at one moment; the browser applies the rules.'),
   };
 }
 

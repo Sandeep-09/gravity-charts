@@ -13,6 +13,7 @@ import { EstimateEngine } from './estimate.js';
 import { MboStore } from './store.js';
 import { queueView } from './queue.js';
 import { depthView, liquidityView } from './depth.js';
+import { alertsView } from './alerts.js';
 
 // On Linux this lowers only the calling thread, so live ingest wins when the CPU is short.
 if (process.platform === 'linux') { try { os.setPriority(0, Math.min(19, os.getPriority(0) + 5)); } catch { /* not allowed */ } }
@@ -140,7 +141,7 @@ const OPS = {
 };
 
 // ---------------- views: computed only while asked for ----------------
-const VIEWS = { queue: queueView, depth: depthView, liquidity: liquidityView };
+const VIEWS = { queue: queueView, depth: depthView, liquidity: liquidityView, alerts: alertsView };
 let live = new Map();           // sym + key -> {sym, key, type, args, sent, at}
 function setViews(list) {
   const next = new Map();
@@ -160,7 +161,7 @@ function pushViews() {
     post({ type: 'view', sym: v.sym, key: v.key, view: v.type, args: v.args, data });
   }
 }
-const SLOW = new Set(['liquidity']);
+const SLOW = new Set(['liquidity', 'alerts']);
 const RECORDED = new Set(['depth', 'liquidity']);
 
 function flush() {
@@ -193,7 +194,7 @@ every(100, 'push', () => {
   out = new Map();
 });
 every(50, 'views', pushViews);
-every(5000, 'filters', () => { const now = Date.now(); for (const x of [...readers.values()].map((f) => f.stream.engine).concat([...estimators.values()].map((v) => v.engine))) x.depth.expire(now); });
+every(5000, 'filters', () => { const now = Date.now(); for (const x of [...readers.values()].map((f) => f.stream.engine).concat([...estimators.values()].map((v) => v.engine))) { x.depth.expire(now); x.tradeWin.expire(now); } });
 every(250, 'clock', () => { const now = Date.now(); for (const x of estimators.values()) x.engine.clock(now); });
 every(mboSettings('', overrides).flowPushMs || 1000, 'flow', () => { for (const sym of interest) if (engineOf(sym)?.known) post({ type: 'flow', sym, flow: flowNow(sym) }); });
 let pruneAt = 0;

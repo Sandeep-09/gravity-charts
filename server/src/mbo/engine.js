@@ -14,6 +14,7 @@ import { LargeOrders } from './large.js';
 import { QueueLog } from './queue.js';
 import { StrongLevels } from './strong.js';
 import { DepthHistory } from './depth.js';
+import { TradeWindows } from './alerts.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const dayOf = (t) => Math.floor(t / 86400e3);
@@ -35,6 +36,7 @@ export class MboEngine {
     this.large = settings.largeOn ? new LargeOrders(settings, (e) => this.onEvent(e)) : null;
     this.strong = settings.strongOn ? new StrongLevels(settings, (e) => this.onEvent(e)) : null;
     this.depth = new DepthHistory(settings, settings.liqTicks);
+    this.tradeWin = new TradeWindows(settings);
     this.queueLog = new QueueLog(settings.queueLogMax);
     this._clear();
   }
@@ -65,6 +67,7 @@ export class MboEngine {
     this.flow.flush();
     this._clear();
     this.flow.clear();
+    this.tradeWin.clear(this.now);
     this.counts.resets++;
     this.lastReset = { t: this.now, reason };
     this.onEvent({ k: 'reset', id: `R:${this.now}:${reason}`, t: this.now, t2: this.now, reason });
@@ -99,6 +102,7 @@ export class MboEngine {
     }
     for (const [id, e] of this.early) { if (ms - e.t <= this.s.matchMs) break; this.early.delete(id); }
     this.flow.advance(ms);
+    this.tradeWin.advance(ms);
     this.large?.flush(ms);
     this.strong?.clock(this, ms);
     this.depth.clock(this, ms);
@@ -257,6 +261,7 @@ export class MboEngine {
   /** side: +1 buy aggressor, -1 sell aggressor. ts: exchange time. */
   trade({ ts, pt, size, side, agg, oid }) {
     const bid = side < 0, rid = idOf(oid);
+    this.tradeWin.push(this.now, bid, pt, size);
     let o = rid ? this.orders.get(rid) : null, hidden = 0;
     if (o && (o.pt !== pt || o.bid !== bid)) o = o.prior && o.prior.pt === pt && o.prior.bid === bid ? o.prior : null;
     if (o) hidden = this._fill(o, size, ts);

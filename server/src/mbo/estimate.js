@@ -3,6 +3,7 @@
 import { FlowWindows, Fifo, columnRows } from './flow.js';
 import { LargeLevels } from './large.js';
 import { DepthHistory } from './depth.js';
+import { TradeWindows } from './alerts.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const keyOf = (bid, pt) => pt * 2 + (bid ? 1 : 0);
@@ -18,6 +19,7 @@ export class EstimateEngine {
       if (rows.b.length || rows.a.length) onColumn({ t, ...rows });
     }));
     this.large = settings.largeOn ? new LargeLevels(settings, (e) => this.onEvent(e)) : null;
+    this.tradeWin = new TradeWindows(settings);
     this.depth = new DepthHistory(settings, settings.estLiqTicks);
     this._clear();
   }
@@ -35,7 +37,7 @@ export class EstimateEngine {
     this._endBurst();
     this.large?.clear(this.now);
     this.depth.gap(this.now);
-    this.flow.flush(); this._clear(); this.flow.clear();
+    this.flow.flush(); this._clear(); this.flow.clear(); this.tradeWin.clear(this.now);
     this.counts.resets++; this.lastReset = { t: this.now, reason };
     this.onEvent({ k: 'reset', id: `R:${this.now}:${reason}`, t: this.now, t2: this.now, reason, estimate: true });
   }
@@ -51,6 +53,7 @@ export class EstimateEngine {
     }
     if (this.burst && ms - this.burst.seen > this.s.burstGapMs) this._endBurst();
     this.flow.advance(ms);
+    this.tradeWin.advance(ms);
     this.large?.clock(ms);
     if (ms - this.bookAt <= this.s.estGapMs) this.depth.clock(this, ms); // an old book is not today's depth
   }
@@ -121,6 +124,7 @@ export class EstimateEngine {
     this.counts.trades++;
     const s = this.s, bid = side < 0, key = keyOf(bid, pt), book = bid ? this.bids : this.asks;
     let left = size;
+    this.tradeWin.push(this.now, bid, pt, size);
     const p = this.pends.get(key);
     if (p) { const x = Math.min(p.qty, left); p.qty -= x; left -= x; }
     if (left > 0) {

@@ -28,6 +28,7 @@ import { mboSettings } from './mbo/settings.js';
 import { parseMboOptions, viewOf, MAX_VIEWS } from './mbo/views.js';
 import './mbo/queue.js';
 import './mbo/depth.js';
+import './mbo/alerts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STARTED = Date.now();
@@ -513,6 +514,7 @@ async function api(req, res, url) {
     }
     case '/api/mbo/queue':
     case '/api/mbo/depth':
+    case '/api/mbo/alerts':
     case '/api/mbo/depth/history':
     case '/api/mbo/liquidity':
     case '/api/mbo/liquidity/history': {
