@@ -171,13 +171,6 @@ export class IndicatorSet {
       if (ref && (r[0] < ref * 0.85 || r[1] > ref * 1.15)) continue; // keep far-away overlays from flattening the candles
       out = out ? [Math.min(out[0], r[0]), Math.max(out[1], r[1])] : r;
     }
-    const k = this.ch.kronos;
-    if (this.ch.studyVis('kronos') && k && k.status === 'ready' && k.band) {
-      const r = [k.band.low, k.band.high];
-      if (!ref || (r[0] >= ref * 0.85 && r[1] <= ref * 1.15)) {
-        out = out ? [Math.min(out[0], r[0]), Math.max(out[1], r[1])] : r;
-      }
-    }
     return out;
   }
   paneRange(ind, a, b) { return this.range(ind, a, b, true); }

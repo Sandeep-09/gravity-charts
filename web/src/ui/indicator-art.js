@@ -4,13 +4,12 @@ import { escapeHTML } from '../util.js';
 const FAMILIES = new Set([
   'moving-average', 'bands', 'oscillator', 'macd', 'volume', 'profile', 'tpo',
   'footprint', 'heatmap', 'delta', 'bubbles', 'zones', 'structure', 'depth',
-  'forecast', 'exposure', 'trend',
+  'exposure', 'trend',
 ]);
 
 export function indicatorArtworkFamily(def = {}) {
   const id = String(def.id || '').toLowerCase();
   const text = `${id} ${def.title || ''} ${def.group || ''}`.toLowerCase();
-  if (/kronos|forecast/.test(text)) return 'forecast';
   if (/heatmap/.test(text)) return 'heatmap';
   if (/footprint|imbalancecount/.test(text)) return 'footprint';
   if (/bubbles|bigtrades|big trades/.test(text)) return 'bubbles';

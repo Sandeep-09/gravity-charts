@@ -14,8 +14,6 @@ import { Legend } from './legend.js';
 import { SessionProfiles } from '../data/session-profile.js';
 import { SessionProfileLayer } from './session-profile-layer.js';
 import { drawLVNZones } from './lvn-overlay.js';
-import { drawKronos } from './kronos-layer.js';
-import { fetchKronos, kronosEligible, kronosKey } from './kronos-client.js';
 import { LvnLayer } from './lvn-layer.js';
 
 const sessionProfiles = new SessionProfiles();
@@ -61,7 +59,6 @@ export class Chart extends Emitter {
     this.heat = new HeatLayer(this);
     this.inds = new IndicatorSet(this);
     this.drawings = new Drawings(this);
-    this.kronos = { status: 'idle' };
     this.legend = new Legend(this);
     this.liveBtn = document.createElement('button');
     this.liveBtn.className = 'to-live hidden'; this.liveBtn.title = 'Scroll to the live bar';
@@ -100,7 +97,7 @@ export class Chart extends Emitter {
     hub.barsHint = Math.ceil(Math.max(200, w - AXIS_W) / this.spacing) + 60;
     this.series = hub.getSeries(root, this.s.tf);
     this.offs = [
-      this.series.on('reset', () => { this.onReset(); this.KronosLoad(); }),
+      this.series.on('reset', () => this.onReset()),
       this.series.on('prepend', n => { this.inds.recompute(); this.invalidate(); this.legend.update(); void n; }),
       this.series.on('update', appended => this.onLive(appended)),
       this.sym.on('bigreset', () => this.invalidate()),
@@ -117,7 +114,6 @@ export class Chart extends Emitter {
     this.drawings.load();
     this.loading.classList.toggle('hidden', this.series.ready);
     if (this.series.ready) this.onReset();
-    this.KronosLoad();
     this.legend.render();
     this.invalidate();
   }
@@ -141,30 +137,10 @@ export class Chart extends Emitter {
     if (this.sym && this.sym.bigLoading > 0 && this.studyVis('bubbles')) L.push('big trades');
     if (this.sym && this.sym.tapeLoading && this.inds.list.some(x => x.def.needs && x.def.needs.includes('trades'))) L.push('prints');
     if (this.heat && (this.heat.inflight || this.heat.timer && this.heat.pending) && (this.studyVis('heatmap') || this.s.type === 'heatmap')) L.push('heatmap');
-    if (this.kronos.status === 'loading') L.push('kronos');
     if (!L.length && timing.firstCandles && !timing.full && this.app.active === this) { timing.full = Math.round(performance.now()); if (this.app._swLoadedFn) setTimeout(this.app._swLoadedFn, 500); }
     if (hist) L.push('history');
     this.layerBar.classList.toggle('hidden', !L.length);
     this.layerBar.querySelector('.lbl').textContent = L.length ? 'Loading ' + L.join(' · ') + '…' : '';
-  }
-  async KronosLoad() {
-    const tf = this.s.tf;
-    if (!kronosEligible(tf, this.studyVis('kronos'))) {
-      if (this.kronos.status !== 'idle') { this.kronos = { status: 'idle' }; this.invalidate(); this.updateLoading(); }
-      return;
-    }
-    const horizon = this.studyIn('kronos').horizon;
-    const key = kronosKey(this.s.root, tf, this.bars, horizon);
-    if (this.kronos.key === key && (this.kronos.status === 'ready' || this.kronos.status === 'loading')) return;
-    this.kronos = { status: 'loading', key };
-    this.invalidate(); this.legend?.render(); this.updateLoading();
-    const next = await fetchKronos({
-      root: this.s.root, tf, bars: this.bars, enabled: true,
-      horizon,
-    });
-    if (next.key !== kronosKey(this.s.root, this.s.tf, this.bars, horizon)) return; // a new bar landed mid-flight
-    this.kronos = next;
-    this.invalidate(); this.legend?.render(); this.updateLoading();
   }
 
   onReset() {
@@ -193,7 +169,6 @@ export class Chart extends Emitter {
     this.invalidate();
     this.legend.updateThrottled();
     this.emit('live');
-    if (appended) this.KronosLoad();
   }
 
   setSymbol(root) {
@@ -239,7 +214,6 @@ export class Chart extends Emitter {
         if (!on && s.type === 'footprint') return this.setType(s.prevType && s.prevType !== 'footprint' ? s.prevType : 'candles');
       } else s[st.flag] = !!on;
     }
-    if (id === 'kronos') this.KronosLoad();
     this.layout(); this.invalidate(); this.legend.render(); this.emit('settings');
   }
   toggleStudyHidden(id) {
@@ -248,7 +222,7 @@ export class Chart extends Emitter {
     this.layout(); this.invalidate(); this.legend.render(); this.emit('settings');
   }
   activeStudies() { return Object.keys(STUDY).filter(id => this.studyOn(id) && (!this.inds.hidesPrice() || STUDY[id].position === 'pane')); }
-  setOpt(k, v) { this.s[k] = v; this.layout(); this.invalidate(); this.legend.render(); this.emit('settings'); if (k === 'kronos') this.KronosLoad(); }
+  setOpt(k, v) { this.s[k] = v; this.layout(); this.invalidate(); this.legend.render(); this.emit('settings'); }
 
   // ------------------------------------------------------------------ geometry
   resize() {
@@ -468,7 +442,6 @@ export class Chart extends Emitter {
     if (!hidePrice && this.studyVis('dsp')) drawDevelopingProfile(this, ctx, mp, a, b);
     this.inds.drawOverlays(ctx, mp, a, b);
     if (!hidePrice && (this.studyVis('bubbles') || this.s.type === 'heatmap')) drawBubbles(this, ctx, mp, a, b);
-    if (!hidePrice && this.studyVis('kronos')) drawKronos(this, ctx, mp);
     const fpHint = !hidePrice && this.s.type === 'footprint' && this.studyIn('footprint').zoomBehavior === 'Always footprint' && !fp;
     if (footprintChanged || this._fpHint !== fpHint) { this._fpHint = fpHint; this.legend.updateThrottled(); }
     this.drawLastLine(ctx, mp);

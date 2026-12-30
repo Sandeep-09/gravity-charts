@@ -20,7 +20,6 @@ import { HistoryReader } from './history.js';
 import { sessionStart } from './time.js';
 import { liveToRaw } from './heat.js';
 import { activeContracts, exchangeOf } from './probe.js';
-import { KronosClient } from './kronos.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STARTED = Date.now();
@@ -350,7 +349,6 @@ async function historyResponse(req, res, op, args, q = null, prefix = null) {
 }
 
 const dhanOptions = new DhanOptions();
-const kronos = new KronosClient({ history });
 
 // ---------------- API ----------------
 async function api(req, res, url) {
@@ -380,13 +378,6 @@ async function api(req, res, url) {
       return sendJson(req, res, 200, ingestStatus.watchlist || []);
     case '/api/status':
       return sendJson(req, res, 200, statusPayload());
-    case '/api/kronos': {
-      const sym = symParam(q);
-      const tf = intParam(q, 'tf', 300);
-      const horizon = intParam(q, 'horizon', 30, 1, 120);
-      const lookback = intParam(q, 'lookback', 400, 64, 512);
-      return sendJson(req, res, 200, await kronos.forecast({ sym, tf, horizon, lookback }));
-    }
     case '/api/bars': {
       const sym = symParam(q);
       const tf = intParam(q, 'tf', 300);

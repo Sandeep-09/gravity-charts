@@ -52,7 +52,7 @@ export class MarketGateway {
   async api(url, localSymbols, signal) {
     if (!this.enabled) return null;
     const endpoint = url.pathname;
-    const routes = new Set(['/api/init','/api/bars','/api/trades','/api/bigtrades','/api/profile','/api/lvn','/api/heatmap','/api/book','/api/options','/api/kronos']);
+    const routes = new Set(['/api/init','/api/bars','/api/trades','/api/bigtrades','/api/profile','/api/lvn','/api/heatmap','/api/book','/api/options']);
     if (endpoint !== '/api/watchlist' && !(routes.has(endpoint) && dhanSymbol(url.searchParams.get('symbol')))) return null;
     const q = new URLSearchParams(url.searchParams);
     if (q.has('symbol')) q.set('symbol', cashId(q.get('symbol')));
