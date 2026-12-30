@@ -99,7 +99,7 @@ test('server: recorded lines become stored and live events; clients that do not 
 
   const a = await boot();
   const frames = (channels, opts = {}) => { const ws = new WebSocket(`ws://127.0.0.1:${a.port}/ws`), got = []; ws.on('message', (d) => got.push(JSON.parse(d))); ws.on('open', () => ws.send(JSON.stringify({ op: 'subscribe', symbol: 'NQ', ...(channels ? { channels } : {}), ...opts }))); t.after(() => ws.terminate()); return got; };
-  const plain = frames(null), asked = frames(['mbo']), tools = frames(['mbo'], { mbo: { kinds: ['large'], queue: { levels: 2, place: { side: 1, pt: 398 } } } }), wrong = frames(['mbo'], { mbo: { kinds: ['bad'] } });
+  const plain = frames(null), asked = frames(['mbo']), tools = frames(['mbo'], { mbo: { kinds: ['large'], queue: { levels: 2, place: { side: 1, pt: 398 } }, depth: { min: 50 }, liquidity: true } }), wrong = frames(['mbo'], { mbo: { kinds: ['bad'] } });
   const stored = await until(async () => { const r = await a.get('/api/mbo/events?symbol=NQ&kinds=iceberg&from=0'); return r.events?.length && r; }, 'iceberg stored');
   assert.deepEqual([stored.symbol, stored.mode, stored.events[0].status, stored.events[0].hidden, stored.events[0].oid], ['NQZ6', 'exact', 'confirmed', 5, 'A']);
   const first = await until(() => asked.find((f) => f.ch === 'mbo' && f.full), 'first frame');
@@ -126,6 +126,12 @@ test('server: recorded lines become stored and live events; clients that do not 
   assert.match((await a.get('/api/mbo/queue?symbol=NQ&place=3,398')).error, /side/);
   assert.ok(!asked.some((f) => f.view));
   assert.deepEqual([(await a.get('/api/mbo/strong?symbol=NQ')).mode, (await a.get('/api/mbo/strong?symbol=NQ')).levels], ['exact', []]);
+  await until(() => tools.some((f) => f.view === 'depth' && f.data.b.some((r) => r[0] === 398 && r[1] === 75)), 'live filtered depth');
+  await until(() => tools.some((f) => f.view === 'liquidity' && f.data.bid > 0), 'live liquidity');
+  const past = await until(async () => { const r = await a.get('/api/mbo/depth/history?symbol=NQ&min=50'); return r.cols.length > 1 && r; }, 'depth columns');
+  assert.deepEqual([past.mode, past.recording, past.cols.at(-1).b, past.cols.at(-1).a], ['exact', true, [[398, 75]], []]);
+  assert.ok((await a.get('/api/mbo/liquidity/history?symbol=NQ')).points.length > 0);
+  assert.match((await a.get('/api/mbo/depth?symbol=NQ&min=5&max=1')).error, /below/);
   assert.match(wrong.find((f) => f.ch === 'error').error, /kinds/);
 
   await until(() => plain.some((f) => f.ch === 'trades'), 'plain trades');

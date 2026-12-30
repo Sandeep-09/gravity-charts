@@ -64,6 +64,16 @@ export const MBO_DEFAULTS = Object.freeze({
   strongMinLevels: 5,
   strongEvalMs: 1000,
 
+  // Size-filtered depth and liquidity; history lives in memory, only for filters in use
+  depthColMs: 1000,
+  depthTicks: 100,           // prices each side of the touch in history
+  depthHistoryCols: 3600,
+  depthMaxFilters: 4,        // of each of the two tools, per symbol
+  depthKeepMs: 300000,       // history is dropped this long after its last use
+  liqTicks: 20,              // weight falls to nothing this far from the mid price
+  estLiqTicks: 100,          // the same for NSE, where shown levels lie further apart
+  liqPoints: 7200,
+
   // Confidence
   lossyPenalty: 0.15,        // taken off while the recorder reports dropped updates
 });

@@ -12,6 +12,7 @@ import { MboReader } from './reader.js';
 import { EstimateEngine } from './estimate.js';
 import { MboStore } from './store.js';
 import { queueView } from './queue.js';
+import { depthView, liquidityView } from './depth.js';
 
 // On Linux this lowers only the calling thread, so live ingest wins when the CPU is short.
 if (process.platform === 'linux') { try { os.setPriority(0, Math.min(19, os.getPriority(0) + 5)); } catch { /* not allowed */ } }
@@ -124,6 +125,11 @@ const OPS = {
   state: ({ sym }) => { const s = symbolStatus(sym); return { ready: s.ready, lastReset: s.lastReset, flow: flowNow(sym) }; },
   settings: ({ sym }) => settingsOf(sym),
   view: ({ sym, type, args }) => { const e = engineOf(sym); return e ? VIEWS[type](e, args) : { t: null, ready: false }; },
+  viewHistory: ({ sym, type, args, ...range }) => {
+    const e = engineOf(sym), f = e?.depth.use(type, args), key = type === 'depth' ? 'cols' : 'points';
+    if (!f) return { recording: false, reason: e ? 'All places for size filters are in use; close another one first.' : 'No data for this symbol yet.', since: null, [key]: [] };
+    return { recording: true, since: f.since, [key]: type === 'depth' ? e.depth.depth(f, range) : e.depth.points(f, range) };
+  },
   strong: ({ sym }) => { const e = engineOf(sym); return { t: e?.now || null, ready: !!e?.known, levels: e?.strong?.list(e.now) || [] }; },
   large: ({ sym }) => { const e = engineOf(sym); return { t: e?.now || null, ready: !!e?.known, orders: e?.large?.list() || [] }; },
   status: () => ({
@@ -134,7 +140,7 @@ const OPS = {
 };
 
 // ---------------- views: computed only while asked for ----------------
-const VIEWS = { queue: queueView };
+const VIEWS = { queue: queueView, depth: depthView, liquidity: liquidityView };
 let live = new Map();           // sym + key -> {sym, key, type, args, sent, at}
 function setViews(list) {
   const next = new Map();
@@ -147,13 +153,15 @@ function pushViews() {
     const e = engineOf(v.sym);
     if (!e || now - v.at < (SLOW.has(v.type) ? 1000 : settingsOf(v.sym).viewPushMs) - 20) continue;
     v.at = now;
+    if (RECORDED.has(v.type)) e.depth.use(v.type, v.args, now);
     const data = VIEWS[v.type](e, v.args), body = JSON.stringify({ ...data, t: 0 });
     if (body === v.sent) continue;                       // nothing but the clock changed
     v.sent = body;
     post({ type: 'view', sym: v.sym, key: v.key, view: v.type, args: v.args, data });
   }
 }
-const SLOW = new Set();
+const SLOW = new Set(['liquidity']);
+const RECORDED = new Set(['depth', 'liquidity']);
 
 function flush() {
   const kv = {};
@@ -185,6 +193,7 @@ every(100, 'push', () => {
   out = new Map();
 });
 every(50, 'views', pushViews);
+every(5000, 'filters', () => { const now = Date.now(); for (const x of [...readers.values()].map((f) => f.stream.engine).concat([...estimators.values()].map((v) => v.engine))) x.depth.expire(now); });
 every(250, 'clock', () => { const now = Date.now(); for (const x of estimators.values()) x.engine.clock(now); });
 every(mboSettings('', overrides).flowPushMs || 1000, 'flow', () => { for (const sym of interest) if (engineOf(sym)?.known) post({ type: 'flow', sym, flow: flowNow(sym) }); });
 let pruneAt = 0;

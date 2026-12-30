@@ -27,6 +27,7 @@ import { KINDS as MBO_KINDS, ASKED_KINDS, DEFAULT_KINDS } from './mbo/kinds.js';
 import { mboSettings } from './mbo/settings.js';
 import { parseMboOptions, viewOf, MAX_VIEWS } from './mbo/views.js';
 import './mbo/queue.js';
+import './mbo/depth.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STARTED = Date.now();
@@ -510,13 +511,22 @@ async function api(req, res, url) {
       const r = await mbo.query('flowHistory', { sym, from, to, resMs, lo: q.get('lo') ? intParam(q, 'lo', null) : -Infinity, hi: q.get('hi') ? intParam(q, 'hi', null) : Infinity });
       return sendJson(req, res, 200, { ...head, from, to, res: resMs, ...r });
     }
-    case '/api/mbo/queue': {
-      const sym = symParam(q), type = url.pathname.slice('/api/mbo/'.length), { mode, reason } = mboCaps(sym)[type], head = { symbol: sym, tick: tickOf(sym), mode, reason };
+    case '/api/mbo/queue':
+    case '/api/mbo/depth':
+    case '/api/mbo/depth/history':
+    case '/api/mbo/liquidity':
+    case '/api/mbo/liquidity/history': {
+      const sym = symParam(q), [type, past] = url.pathname.slice('/api/mbo/'.length).split('/'), { mode, reason } = mboCaps(sym)[type], head = { symbol: sym, tick: tickOf(sym), mode, reason };
       if (mode === 'unavailable') return sendJson(req, res, 200, head);
       const raw = Object.fromEntries(q);
       if (type === 'queue' && raw.place) { const [side, pt, t] = raw.place.split(','); raw.place = { side, pt, t }; }
       let view;
       try { view = viewOf(type, raw, isDhan(sym)); } catch (e) { throw new HttpError(400, e.message); }
+      if (past) {
+        const to = intParam(q, 'to', now), from = intParam(q, 'from', to - 3600e3), resMs = Math.ceil(intParam(q, 'res', 1000, 1000, 86400e3) / 1000) * 1000;
+        return sendJson(req, res, 200, { ...head, from, to, ...(type === 'depth' ? { res: resMs } : {}), min: view.args.min, max: view.args.max,
+          ...await mbo.query('viewHistory', { sym, type, args: view.args, from, to, resMs, lo: q.get('lo') ? intParam(q, 'lo', null) : -Infinity, hi: q.get('hi') ? intParam(q, 'hi', null) : Infinity }) });
+      }
       return sendJson(req, res, 200, { ...head, ...await mbo.query('view', { sym, type, args: view.args }) });
     }
     case '/api/mbo/strong':

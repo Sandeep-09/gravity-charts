@@ -2,6 +2,7 @@
 // `estimate: true`: a size change can hide several orders, and prints are volume steps between quotes.
 import { FlowWindows, Fifo, columnRows } from './flow.js';
 import { LargeLevels } from './large.js';
+import { DepthHistory } from './depth.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const keyOf = (bid, pt) => pt * 2 + (bid ? 1 : 0);
@@ -17,6 +18,7 @@ export class EstimateEngine {
       if (rows.b.length || rows.a.length) onColumn({ t, ...rows });
     }));
     this.large = settings.largeOn ? new LargeLevels(settings, (e) => this.onEvent(e)) : null;
+    this.depth = new DepthHistory(settings, settings.estLiqTicks);
     this._clear();
   }
 
@@ -32,6 +34,7 @@ export class EstimateEngine {
     if (ms > this.now) this.now = ms;
     this._endBurst();
     this.large?.clear(this.now);
+    this.depth.gap(this.now);
     this.flow.flush(); this._clear(); this.flow.clear();
     this.counts.resets++; this.lastReset = { t: this.now, reason };
     this.onEvent({ k: 'reset', id: `R:${this.now}:${reason}`, t: this.now, t2: this.now, reason, estimate: true });
@@ -49,6 +52,7 @@ export class EstimateEngine {
     if (this.burst && ms - this.burst.seen > this.s.burstGapMs) this._endBurst();
     this.flow.advance(ms);
     this.large?.clock(ms);
+    if (ms - this.bookAt <= this.s.estGapMs) this.depth.clock(this, ms); // an old book is not today's depth
   }
 
   // ---------------- book ----------------
@@ -152,12 +156,19 @@ export class EstimateEngine {
       prices: b.pts.length, size: r2(b.size), fills: b.fills, agg: null, estimate: true });
   }
 
+  side(bid) { return (bid ? this.bids : this.asks) || new Map(); }
+
   nearTouch() {
-    const n = this.s.flowTicks;
+    const n = this.s.flowTicks, { b, a } = this.touch();
+    if (b === null && a === null) return [-Infinity, Infinity];
+    return [(b ?? a) - n, (a ?? b) + n];
+  }
+
+  /** Best bid and ask prices in ticks (null when that side is empty). */
+  touch() {
     let b = null, a = null;
     for (const pt of this.bids?.keys() || []) if (b === null || pt > b) b = pt;
     for (const pt of this.asks?.keys() || []) if (a === null || pt < a) a = pt;
-    if (b === null && a === null) return [-Infinity, Infinity];
-    return [(b ?? a) - n, (a ?? b) + n];
+    return { b, a };
   }
 }
