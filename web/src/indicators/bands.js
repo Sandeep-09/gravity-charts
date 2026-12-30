@@ -8,6 +8,32 @@ import { colorList } from "./tone.js";
 const opacityInput = () => inp.num("bandOpacity", "Band Opacity", 6, { min: 0, max: 100, step: 1 });
 const bandColors = () => colorList(["theme:line1", "Upper band and fill"], ["theme:line2", "Middle line"], ["theme:line1", "Lower band"]);
 
+// Alert conditions: `alerts` on a definition is a list of { id, label, when(result, bars, i) }. `when` says whether
+// the condition became true on bar i; ask it about closed bars only. It is false where the channel has no value.
+const at = (result, id, i) => result.plots.find((p) => p.id === id)?.values[i] ?? NaN;
+const crossedUp = (result, bars, i, id) => i > 0 && bars[i].c > at(result, id, i) && bars[i - 1].c <= at(result, id, i - 1);
+const crossedDown = (result, bars, i, id) => i > 0 && bars[i].c < at(result, id, i) && bars[i - 1].c >= at(result, id, i - 1);
+
+const KELTNER_ALERTS = [
+  { id: "above-upper", label: "Close crosses above the upper band", when: (r, bars, i) => crossedUp(r, bars, i, "upper") },
+  { id: "below-lower", label: "Close crosses below the lower band", when: (r, bars, i) => crossedDown(r, bars, i, "lower") },
+  { id: "back-inside", label: "Close returns inside the channel", when: (r, bars, i) => {
+    const inside = bars[i].c <= at(r, "upper", i) && bars[i].c >= at(r, "lower", i);
+    return inside && i > 0 && (bars[i - 1].c > at(r, "upper", i - 1) || bars[i - 1].c < at(r, "lower", i - 1));
+  } },
+  { id: "basis-up", label: "Close crosses above the middle line", when: (r, bars, i) => crossedUp(r, bars, i, "basis") },
+  { id: "basis-down", label: "Close crosses below the middle line", when: (r, bars, i) => crossedDown(r, bars, i, "basis") },
+];
+
+// A Donchian channel includes its own bar, so price can only leave the channel as it stood one bar earlier.
+const broke = { up: (r, bars, i) => i > 0 && bars[i].h > at(r, "upper", i - 1), down: (r, bars, i) => i > 0 && bars[i].l < at(r, "lower", i - 1) };
+const DONCHIAN_ALERTS = [
+  { id: "new-high", label: "Price breaks the channel high", when: (r, bars, i) => broke.up(r, bars, i) && !broke.up(r, bars, i - 1) },
+  { id: "new-low", label: "Price breaks the channel low", when: (r, bars, i) => broke.down(r, bars, i) && !broke.down(r, bars, i - 1) },
+  { id: "basis-up", label: "Close crosses above the middle line", when: (r, bars, i) => crossedUp(r, bars, i, "basis") },
+  { id: "basis-down", label: "Close crosses below the middle line", when: (r, bars, i) => crossedDown(r, bars, i, "basis") },
+];
+
 function channel(inputs, upper, basis, lower, titles) {
   const r = emptyResult();
   const c = inputs.colors;
@@ -43,6 +69,7 @@ export const bollinger = {
 
 export const keltner = {
   id: "keltner", title: "Keltner Channels", group: "Bands & Channels", position: "overlay", needs: ["bars"], titleInputs: ["period", "multiplier", "source"],
+  alerts: KELTNER_ALERTS,
   inputs: [
     bandColors(), inp.num("period", "Period", 20, { min: 1, step: 1 }), inp.num("multiplier", "Multiplier", 2, { step: 0.1 }),
     inp.bool("useEma", "Exponential Basis", true),
@@ -72,6 +99,7 @@ export const keltner = {
 
 export const donchian = {
   id: "donchian", title: "Donchian Channels", group: "Bands & Channels", position: "overlay", needs: ["bars"], titleInputs: ["period"],
+  alerts: DONCHIAN_ALERTS,
   inputs: [
     bandColors(), inp.num("period", "Period", 20, { min: 1, step: 1 }), inp.num("offset", "Offset", 0, { min: 0, max: 500, step: 1 }),
     inp.width(1, "Line Width"), inp.smooth(), opacityInput(),

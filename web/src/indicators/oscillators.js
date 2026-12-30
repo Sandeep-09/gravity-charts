@@ -28,6 +28,47 @@ export function rsiSeries(src, p) {
   return out;
 }
 
+/**
+ * Regular RSI divergences between neighbouring RSI turning points: a lower low in price with a higher low in RSI
+ * (dir 1), or a higher high in price with a lower high in RSI (dir -1). A turning point is only known `side` bars
+ * later, so each one is reported at that bar, `at`. The newest bar may still be forming and never confirms one.
+ */
+export function rsiDivergences(bars, values, side, maxGap) {
+  const out = [], prior = { 1: -1, [-1]: -1 };
+  const turns = (j, dir) => {
+    for (let k = 1; k <= side; k++) if (!((values[j - k] - values[j]) * dir > 0 && (values[j + k] - values[j]) * dir >= 0)) return false;
+    return true;
+  };
+  for (let j = side; j + side < bars.length - 1; j++) for (const dir of [1, -1]) {
+    if (!turns(j, dir)) continue;
+    const from = prior[dir];
+    prior[dir] = j;
+    if (from < 0 || j - from > maxGap) continue;
+    const moved = dir > 0 ? bars[from].l - bars[j].l : bars[j].h - bars[from].h;
+    if (moved > 0 && (values[j] - values[from]) * dir > 0) out.push({ dir, from, to: j, at: j + side });
+  }
+  return out;
+}
+
+/** Dashed lines between the two turning points, and a mark on the bar that confirmed them. */
+function divergenceBlock(r, inputs, bars, values, up, down) {
+  const marks = rsiDivergences(bars, values, inputs.divergenceSide, inputs.divergenceGap);
+  for (const [dir, id, title, color] of [[1, "bullDivergence", "Bullish divergence", up], [-1, "bearDivergence", "Bearish divergence", down]]) {
+    const leg = nan(bars.length);
+    for (const d of marks) {
+      if (d.dir !== dir) continue;
+      const a = values[d.from], z = values[d.to];
+      for (let i = d.from; i <= d.to; i++) leg[i] = a + ((z - a) * (i - d.from)) / (d.to - d.from);
+      const side = dir > 0 ? "l" : "h";
+      r.shapes.push({
+        kind: dir > 0 ? "triangle-up" : "triangle-down", i: d.at, t: bars[d.at].t, price: values[d.at], position: dir > 0 ? "below" : "above", size: 7, color,
+        tooltip: `${title}: price ${bars[d.from][side]} to ${bars[d.to][side]}, RSI ${a.toFixed(1)} to ${z.toFixed(1)}, confirmed ${inputs.divergenceSide} candles later`,
+      });
+    }
+    r.plots.push(line(id, title, leg, color, inputs.width, { dash: true, priceLabel: false }));
+  }
+}
+
 /** Shared tail of the level-based oscillators: main line, levels, zone, optional smoothing. */
 function oscillator({ id, title, values, bars, inputs, base, bull, bear, middle, maColor, prefix, width }) {
   const r = emptyResult();
@@ -45,11 +86,16 @@ export const rsi = {
   inputs: [
     colorList(["theme:line4", "RSI and zone"], ["theme:line2", "Average"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"]), inp.width(), inp.num("period", "Period", 14, { min: 1, step: 1 }),
     inp.smooth(true), inp.source(), ...levelInputs(70, 30), ...smoothingInputs(),
+    inp.bool("showDivergence", "Show divergences", false, "Divergence"),
+    inp.num("divergenceSide", "Candles on each side of a turn", 5, { min: 1, max: 50, step: 1, group: "Divergence" }),
+    inp.num("divergenceGap", "Most candles between turns", 60, { min: 2, max: 500, step: 1, group: "Divergence" }),
   ],
   compute({ bars, inputs }) {
     const c = inputs.colors;
     const v = rsiSeries(source(bars, inputs.source), inputs.period);
-    return oscillator({ id: "rsi", title: "RSI", values: v, bars, inputs, base: pick(c, 0), bull: pick(c, 2), bear: pick(c, 3), middle: 50, maColor: pick(c, 1), prefix: "RSI", width: inputs.width });
+    const r = oscillator({ id: "rsi", title: "RSI", values: v, bars, inputs, base: pick(c, 0), bull: pick(c, 2), bear: pick(c, 3), middle: 50, maColor: pick(c, 1), prefix: "RSI", width: inputs.width });
+    if (inputs.showDivergence) divergenceBlock(r, inputs, bars, v, pick(c, 2), pick(c, 3));
+    return r;
   },
 };
 
