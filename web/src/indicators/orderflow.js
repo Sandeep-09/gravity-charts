@@ -6,6 +6,7 @@ import { nan, sma, source } from "./lib/math.js";
 import { alpha, LEVEL_COLOR, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { periodId } from "./lib/session.js";
+import { anchoredPeriods, barStep } from "./lib/coverage.js";
 
 const ANCHORS = { Session: "session", Week: "week", Month: "month", "UTC day": "utcday", Continuous: "none" };
 const deltaOf = (b) => (Number.isFinite(b.bv) ? b.bv : 0) - (Number.isFinite(b.sv) ? b.sv : 0);
@@ -83,6 +84,24 @@ export const volumeDelta = {
   },
 };
 
+/**
+ * VWAP only where its anchor is loaded: bars of a period whose opening is missing are NaN.
+ * `anchored` is false when that is so for the newest period.
+ */
+export function loadedVwapSeries(bars, src, anchor, symbol = '', chartTf) {
+  const n = bars.length, vwap = nan(n), sd = nan(n), breaks = [];
+  const periods = anchoredPeriods(bars, anchor, symbol, barStep(bars, chartTf));
+  for (const p of periods) {
+    if (p.first) breaks.push(p.first);
+    if (!p.startKnown) continue;
+    const part = vwapSeries(bars.slice(p.first, p.last + 1), src.subarray(p.first, p.last + 1), "none");
+    vwap.set(part.vwap, p.first);
+    sd.set(part.sd, p.first);
+    if (p.mixedAt >= 0) vwap[p.mixedAt] = sd[p.mixedAt] = NaN;
+  }
+  return { vwap, sd, breaks, anchored: !periods.length || periods.at(-1).startKnown };
+}
+
 /** Anchored VWAP with the volume-weighted standard deviation of the source around it. */
 export function vwapSeries(bars, src, anchor, symbol = '') {
   const n = bars.length;
@@ -122,10 +141,11 @@ export const vwap = {
     inp.bool("band3", "Band 3", false, "Bands"), inp.num("mult3", "Band 3 Multiplier", 3, { min: 0, step: 0.1, group: "Bands" }),
     inp.num("bandOpacity", "Band Opacity", 6, { min: 0, max: 100, step: 1, group: "Bands" }),
   ],
-  compute({ bars, inputs, symbol }) {
+  compute({ bars, inputs, symbol, chartTf }) {
     const n = bars.length;
-    const { vwap: m, sd, breaks } = vwapSeries(bars, source(bars, inputs.source), ANCHORS[inputs.anchor] || "session", symbol);
+    const { vwap: m, sd, breaks, anchored } = loadedVwapSeries(bars, source(bars, inputs.source), ANCHORS[inputs.anchor] || "session", symbol, chartTf);
     const r = emptyResult();
+    if (!anchored) r.status = `${inputs.anchor} open not loaded · scroll back to load it`;
     r.plots.push(line("vwap", "VWAP", m, pick(inputs.colors, 0), inputs.width, { breaks }));
     for (let k = 1; k <= 3; k++) {
       if (!inputs[`band${k}`]) continue;
@@ -183,14 +203,14 @@ export const barStats = {
     inp.select("statsLabelSide", "Labels side", "Left", ["Left", "Right"], "4. Display"),
     inp.select("statsTheme", "Theme", "Candle colors", ["Candle colors", "Reference", "Teal / Rose", "Viridis", "Inferno", "Blue / Red", "Monochrome"], "4. Display"),
   ],
-  compute({ bars, inputs, tick, symbol }) {
+  compute({ bars, inputs, tick, symbol, chartTf }) {
     const n = bars.length;
     const series = {};
     const mk = () => nan(n);
     const vol = source(bars, "volume");
     const volMean = sma(vol, inputs.rvol_len);
     const { close: cvdClose } = cvdSeries(bars, ANCHORS[inputs.cvd_anchor] || "session", symbol);
-    const { vwap: vw } = vwapSeries(bars, source(bars, "hlc3"), "session", symbol);
+    const { vwap: vw } = loadedVwapSeries(bars, source(bars, "hlc3"), "session", symbol, chartTf);
     for (const [name] of ROWS) series[name] = mk();
     for (let i = 0; i < n; i++) {
       const b = bars[i];
