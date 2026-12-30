@@ -9,7 +9,6 @@ import { icon } from './icons.js';
 import { hub, API } from './data/hub.js';
 import { chartFeedStatus, chartMarketSession, refreshChartFeedLegends } from './data/feed-status.js';
 import { applyNiftyComparisonPreset } from './data/nifty-preset.js';
-import { Chart } from './chart/chart.js';
 import { DrawToolbar } from './chart/drawings/toolbar.js';
 import { TOOL_GROUPS, toolDef } from './chart/drawings.js';
 import { Agents } from './ui/agents.js';
@@ -17,9 +16,21 @@ import { loadRegistry, registry, registrySource, defaultInputsFor, MAX_INDICATOR
 import { mountSettings, openSettings } from './ui/indicator-settings.js';
 import { packInputs } from './chart/indicator-inputs.js';
 import { STUDIES, STUDY, studyDefaults, studyTitle, studyDescription } from './chart/studies.js';
-import { Dock } from './ui/panels.js';
 import { hhmm } from './data/nse-hours.js';
 import { AlertCenter } from './ui/alerts.js';
+import { LayoutChart, applyScreenOptions } from './ui/layouts/chart-view.js';
+import { parseLayout, layoutIcon, gridTemplate } from './ui/layouts/grid.js';
+import { PanelDock } from './ui/layouts/panel-dock.js';
+import { openPanelsMenu, renderPins } from './ui/layouts/panels-menu.js';
+import { LayoutSync } from './ui/layouts/sync.js';
+import { REGULAR_HOURS as RTH } from './ui/layouts/hours.js';
+import { goTo } from './ui/layouts/navigate.js';
+import { mountStatusTools, renderStatusTools, openGoTo } from './ui/layouts/status-tools.js';
+import { openChartMenu } from './ui/layouts/context-menu.js';
+import { openLayoutMenu, openLayoutManager, closeLayoutTab } from './ui/layouts/manager.js';
+import { repairState, openTabs, addLayout, viewState } from './ui/layouts/workspaces.js';
+import { saveScreenshot, openScreenshotMenu } from './ui/layouts/screenshot.js';
+import { openChartSettings } from './ui/chart-settings/dialog.js';
 import { openPopover, closePopover, sec, sep, item, toggleItem, openDialog, toast, initTooltips } from './ui/popover.js';
 import { Emitter, store, TFS, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtHMS, fmtPriceComma, fmtVol, fmtPrice, escapeHTML, tzOffset, isDhanSymbol } from './util.js';
 
@@ -46,21 +57,14 @@ const TYPE_ICONS = {
   footprint: `<svg width="22" height="14" viewBox="0 0 22 14"><rect x="2" y="1" width="1.5" height="12" fill="${CU}"/><rect x="6" y="2" width="6" height="2" fill="${CD}" opacity=".7"/><rect x="12" y="2" width="4" height="2" fill="${CU}"/><rect x="8" y="5" width="4" height="2" fill="${CD}" opacity=".7"/><rect x="12" y="5" width="8" height="2" fill="${CU}"/><rect x="5" y="8" width="7" height="2" fill="${CD}" opacity=".7"/><rect x="12" y="8" width="3" height="2" fill="${CU}"/></svg>`,
   heatmap: '<svg width="22" height="14" viewBox="0 0 22 14"><rect x="1" y="2" width="20" height="2" fill="#35648a"/><rect x="1" y="6" width="12" height="2" fill="#37a666"/><rect x="5" y="10" width="16" height="2" fill="#481669"/><rect x="14" y="6" width="7" height="2" fill="#c9de20"/></svg>',
 };
-const LAYOUTS = [{ id: 'l1', n: 1, label: 'Single chart' }, { id: 'l2', n: 2, label: 'Two charts, side by side' }, { id: 'l2v', n: 2, label: 'Two charts, stacked' }, { id: 'l4', n: 4, label: 'Four charts' }];
-const LAYOUT_IC = {
-  l1: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/></svg>',
-  l2: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M10 1v12"/></svg>',
-  l2v: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M1 7h18"/></svg>',
-  l4: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M10 1v12M1 7h18"/></svg>',
-};
 const TZS = [['America/New_York', 'Exchange (New York)'], ['UTC', 'UTC'], ['local', 'Local'], ['America/Chicago', 'Chicago'], ['Europe/London', 'London'], ['Asia/Kolkata', 'Kolkata']];
-const RTH = { NQ: [9 * 60 + 30, 16 * 60], GC: [8 * 60 + 20, 13 * 60 + 30] };
 
 class App extends Emitter {
   constructor() {
     super();
-    const saved = store.get('state', null);
-    this.state = saved && saved.workspaces && saved.workspaces.length ? saved : {
+    let saved = store.get('state', null);
+    saved = Array.isArray(saved?.workspaces) ? repairState(saved) : null;
+    this.state = saved?.workspaces.length ? saved : {
       workspaces: [{ id: 1, name: NSE_ONLY ? 'Nifty Futures' : 'Nasdaq', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT)] }, { id: 2, name: 'Gold', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root:'GC'})] }],
       ws: 0, tz: 'local', panels: [], magnet: false, lockDrawings: false, hideDrawings: false, stayInDrawMode: false, syncCrosshair: true, favTfs: PILL_TFS, bigAlerts: false, bigMin: {}, groupTool: {},
     };
@@ -82,7 +86,9 @@ class App extends Emitter {
     if (!this.state.niftyComparisonVersion) { applyNiftyComparisonPreset(this.state); this.save(); }
     migrateUnifiedMarkets(this.state, CHART_DEFAULT);
     migrateNseMarkets(this.state, CHART_DEFAULT, NSE_ONLY ? 'nse' : 'all');
-    const requested = cashStockId(new URLSearchParams(location.search).get('symbol')?.toUpperCase());
+    const query = new URLSearchParams(location.search), view = viewState(this.state, Number(query.get('view') || NaN));
+    if (view) { this.readOnly = true; this.saver.close(); this.state = view; } // ?view=<id>: from here on nothing is saved
+    const requested = view ? null : cashStockId(query.get('symbol')?.toUpperCase());
     const applyRequested=shouldApplyDeepLink(this.state,requested);
     this.requestedStock = applyRequested && isStockId(requested) ? requested : null;
     if (applyRequested && (NSE_ONLY ? ['NIFTY', 'NIFTY_SPOT'] : ['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT']).includes(requested)) {
@@ -98,6 +104,8 @@ class App extends Emitter {
     this.syncX = null; this.syncSource = null;
     this.undo = []; this.redo = [];
     this.marketOpen = true;
+    this.sync = new LayoutSync(this);
+    this.supportsSymbol = root => !NSE_ONLY || ['NIFTY', 'NIFTY_SPOT'].includes(root) || isStockId(root);
     this.agents = new Agents(this);
     this.alerts = new AlertCenter(this);
     this.alerts.book.on('change', () => this.alertsChanged());
@@ -109,8 +117,10 @@ class App extends Emitter {
 
   async start() {
     initTooltips();
+    document.documentElement.classList.toggle('light-mode', !!this.state.lightMode);
     this.buildTopbar(); this.buildTicker(); this.buildDrawbar(); this.buildStatus();
-    this.dock = new Dock(this, $('#dock'));
+    this.dock = new PanelDock(this, $('#dock'));
+    if (this.readOnly) this.markReadOnly();
     // Symbols come from the localStorage cache or the inline prefetch. The indicator library (17 modules) only blocks
     // the first draw when a chart on this workspace uses it; otherwise it loads once the first candles are up.
     const needsLib = !!this.requestedStock || this.ws.charts.some(c => c && c.indicators && c.indicators.length);
@@ -165,8 +175,10 @@ class App extends Emitter {
     for (const c of this.charts) c.destroy();
     this.charts = [];
     const host = $('#charts');
-    host.className = 'charts ' + this.ws.layout;
-    const n = LAYOUTS.find(l => l.id === this.ws.layout).n;
+    delete this.ws.closed;
+    const n = parseLayout(this.ws.layout).n;
+    host.className = 'charts' + (n === 1 ? ' l1' : n > 8 ? ' dense' : '');
+    host.style.gridTemplate = gridTemplate(this.ws.layout);
     while (this.ws.charts.length < n) this.ws.charts.push(createChartSettings(CHART_DEFAULT,EXTRA_CHARTS[(this.ws.charts.length - 1) % EXTRA_CHARTS.length]));
     for (let i = 0; i < n; i++) {
       const saved = this.ws.charts[i] || {};
@@ -178,9 +190,9 @@ class App extends Emitter {
         s.heatv = 2;
       }
       s.studyInputs = s.studyInputs || {}; s.studyHidden = s.studyHidden || {};
-      const ch = new Chart(host, s, this);
+      const ch = new LayoutChart(host, s, this);
       ch.index = i;
-      this.charts.push(ch);
+      this.charts.push(ch); this.sync.attach(ch);
       this.decorateChart(ch);
       ch.on('settings', () => { this.save(); if (ch === this.active) { this.syncActiveUrl();this.renderTicker(); } this.decorateChart(ch); });
       ch.on('live', () => { if (ch === this.active) this.tickerDirty(); });
@@ -190,6 +202,7 @@ class App extends Emitter {
     this.renderTabs();
   }
   decorateChart(ch) {
+    applyScreenOptions(ch);
     let ctl = ch.el.querySelector('.axis-ctrls');
     if (!ctl) {
       ctl = document.createElement('div'); ctl.className = 'axis-ctrls';
@@ -202,7 +215,7 @@ class App extends Emitter {
       });
       ch.el.append(ctl);
       // capture: the chart's own handler cancels an unfinished drawing, and that right-click should not open a menu
-      ch.el.addEventListener('contextmenu', e => { if (e.target === ch.over && this.tool === 'cursor' && !this.zoomMode && !ch.drawings.creating) { this.setActive(ch); this.alerts.chartMenu(ch, e); } }, true);
+      ch.el.addEventListener('contextmenu', e => { if (e.target === ch.over && this.tool === 'cursor' && !this.zoomMode && !ch.drawings.creating) { this.setActive(ch); openChartMenu(this, ch, e); } }, true);
       // floating nav toolbar (spec §14)
       const nav = document.createElement('div'); nav.className = 'nav-bar';
       nav.innerHTML = `<div class="grp"><button class="chart-btn" data-n="out" aria-label="Zoom out" data-tip="Zoom out">${icon('minus', 14, 1.5)}</button><button class="chart-btn" data-n="in" aria-label="Zoom in" data-tip="Zoom in">${icon('plus', 14, 1.5)}</button></div>
@@ -224,7 +237,7 @@ class App extends Emitter {
       ex.onclick = () => this.toggleMaximize(ch);
       ch.el.append(ex); ch.expandBtn = ex;
     }
-    ch.expandBtn.classList.toggle('hidden', this.ws.layout === 'l1');
+    ch.expandBtn.classList.toggle('hidden', this.charts.length < 2 && parseLayout(this.ws.layout).n < 2);
     ch.expandBtn.innerHTML = icon($('#charts').classList.contains('maxed') ? 'minimize-2' : 'maximize-2', 12, 1.5);
     ctl.querySelector('[data-k=auto]').classList.toggle('on', !!(ch.panes[0] && ch.panes[0].auto));
     ctl.querySelector('[data-k=log]').classList.toggle('on', !!ch.s.log);
@@ -273,12 +286,7 @@ class App extends Emitter {
     for (const c of this.charts) if (c !== src) c.invalidateOverlay();
   }
   setLayout(id) { this.ws.layout = id; $('#charts').classList.remove('maxed'); this.save(); this.mountCharts(); }
-  focusTime(t) {
-    const ch = this.active; if (!ch) return;
-    const i = ch.idxAtTime(t);
-    ch.ro = i - (ch.bars.length - 1) + ch.plotW / ch.spacing / 2;
-    ch.clampView(); ch.invalidate();
-  }
+  focusTime(t) { if (this.active) goTo(this.active, { kind: 'date', t }); }
   syncActiveUrl() {
     if(this.requestedStock || !this.active)return;
     if(new URLSearchParams(location.search).get('symbol')!==this.active.s.root)history.replaceState(history.state,'',chartSettingsUrl(location.href,this.active.s.root));
@@ -332,27 +340,28 @@ class App extends Emitter {
       <button class="tb-layouts" data-tip="Layouts" aria-label="Layouts"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="4"/><path d="M8 21h8"/></svg>${icon('chevron-down', 14, 2)}</button>
       <div class="tabs" role="tablist" aria-label="Workspaces"></div>
       <div class="tb-right">
-        <button class="tb-icon" data-act="shot" data-tip="Save a screenshot of the charts" aria-label="Screenshot">${icon('camera', 14, 1.5)}</button>
-        <button class="tb-icon" data-act="settings" data-tip="Settings" aria-label="Settings">${icon('settings', 14, 1.5)}</button>
+        <button class="tb-icon" data-act="shot" data-tip="Screenshot" aria-label="Screenshot">${icon('camera', 14, 1.5)}</button>
+        <button class="tb-icon" data-act="settings" data-tip="Chart settings" aria-label="Chart settings">${icon('settings', 14, 1.5)}</button>
         <button class="tb-icon" data-act="status" data-tip="Server status" aria-label="Server status">${icon('activity', 14, 1.5)}</button>
         <span class="tb-vsep"></span>
         <button class="avatar" data-act="menu" aria-label="Menu">G</button>
       </div>`;
-    el.querySelector('.tb-layouts').onclick = e => this.openLayoutMenu(e.currentTarget);
+    el.querySelector('.tb-layouts').onclick = () => openLayoutManager(this);
     el.querySelector('.brand').onclick = e => e.preventDefault();
-    el.querySelector('[data-act=shot]').onclick = () => this.screenshot();
+    el.querySelector('[data-act=shot]').onclick = () => openScreenshotMenu(this, el.querySelector('[data-act=shot]'));
     el.querySelector('[data-act=status]').onclick = () => this.openStatusDialog();
-    el.querySelector('[data-act=settings]').onclick = e => this.openAppMenu(e.currentTarget);
+    el.querySelector('[data-act=settings]').onclick = () => this.openChartSettings();
     el.querySelector('[data-act=menu]').onclick = e => this.openAppMenu(e.currentTarget);
   }
   renderTabs() {
     const tabs = $('#topbar .tabs');
-    tabs.innerHTML = this.state.workspaces.map((w, i) => {
+    const open = openTabs(this.state);
+    tabs.innerHTML = open.map(({ w, i }) => {
       const root = (w.charts[0] && w.charts[0].root) || CHART_DEFAULT.root;
       return `<div class="tab${i === this.state.ws ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${i === this.state.ws}" data-i="${i}" title="Double-click to rename">
         <span class="tab-ic ${root.toLowerCase()}">${escapeHTML(root === 'NIFTY_SPOT' ? 'NIFTY' : root.replace(/^EQ:/, ''))}</span>
         <span class="tab-name">${escapeHTML(w.name)}</span>
-        ${this.state.workspaces.length > 1 ? `<button class="tab-x" data-x="${i}" aria-label="Close workspace">${icon('x', 12, 1.8)}</button>` : ''}
+        ${w.pinned ? `<span class="tab-pin" title="Pinned">${icon('pin', 11, 1.8)}</span>` : open.length > 1 ? `<button class="tab-x" data-x="${i}" aria-label="Close tab">${icon('x', 12, 1.8)}</button>` : ''}
       </div>`;
     }).join('') + `<span class="tab-sep"></span><button class="tab-add" data-tip="New workspace" aria-label="New workspace">${icon('plus', 16, 1.8)}</button>`;
     tabs.querySelectorAll('.tab').forEach(t => {
@@ -363,20 +372,16 @@ class App extends Emitter {
     });
     tabs.querySelectorAll('.tab-x').forEach(b => b.onclick = e => {
       e.stopPropagation();
-      const i = +b.dataset.x;
-      this.state.workspaces.splice(i, 1);
-      if (this.state.ws >= this.state.workspaces.length) this.state.ws = this.state.workspaces.length - 1;
-      else if (this.state.ws > i) this.state.ws--;
-      this.save(); this.mountCharts();
+      closeLayoutTab(this, +b.dataset.x);
     });
-    tabs.querySelector('.tab-add').onclick = () => {
-      const id = Math.max(0, ...this.state.workspaces.map(w => w.id)) + 1;
-      const root = this.active ? this.active.s.root : 'NQ';
-      this.state.workspaces.push({ id, name: 'Workspace ' + id, layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root})] });
-      this.state.ws = this.state.workspaces.length - 1; this.save(); this.mountCharts();
-    };
+    tabs.querySelector('.tab-add').onclick = () => this.newLayout();
+  }
+  newLayout() {
+    addLayout(this.state, { name: 'Workspace', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root:this.active ? this.active.s.root : CHART_DEFAULT.root})] });
+    this.ws.name = 'Workspace ' + this.ws.id; this.save(); this.mountCharts();
   }
   renameTab(t, i) {
+    if (this.readOnly) return;
     const nameEl = t.querySelector('.tab-name');
     const inp = document.createElement('input'); inp.value = this.state.workspaces[i].name; inp.setAttribute('aria-label', 'Workspace name');
     nameEl.replaceWith(inp); inp.focus(); inp.select();
@@ -408,12 +413,12 @@ class App extends Emitter {
         <button class="tk-ibtn" data-k="tape" data-tip="Tape" aria-label="Tape">${icon('scroll-text', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="alerts" data-tip="Alerts" data-kbd="⌥A" aria-label="Alerts">${icon('bell', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="cvd" data-tip="CVD pane" aria-label="CVD pane">${icon('activity', 12, 1.6)}</button>
-        <button class="tk-btn" data-k="watchlist" aria-label="F&O Watchlist">Watchlist</button><button class="tk-btn" data-k="panels">${icon('panels-top-left', 12, 1.5)}<span class="lbl">Panels</span><i class="tk-dot hidden"></i></button>
+        <span class="tk-pins"></span><button class="tk-btn" data-k="watchlist" aria-label="F&O Watchlist">Watchlist</button><button class="tk-btn" data-k="panels">${icon('panels-top-left', 12, 1.5)}<span class="lbl">Panels</span><i class="tk-dot hidden"></i></button>
       </div>`;
     el.querySelector('.tk-search').onclick = () => this.openSymbolDialog();
     el.querySelector('.tk-symbol').onclick = () => this.openSymbolDialog();
     el.querySelector('[data-k=type]').onclick = e => this.openTypeMenu(e.currentTarget);
-    el.querySelector('[data-k=layout]').onclick = e => this.openLayoutMenu(e.currentTarget);
+    el.querySelector('[data-k=layout]').onclick = e => openLayoutMenu(this, e.currentTarget);
     el.querySelector('[data-k=ind]').onclick = () => this.openIndicatorsDialog();
     el.querySelector('[data-k=opt]').onclick = e => this.openOptionsMenu(e.currentTarget);
     el.querySelector('[data-k=watchlist]').onclick = () => this.togglePanel('watchlist');
@@ -448,7 +453,7 @@ class App extends Emitter {
     if (from && from.l) { gl.style.transition = 'none'; gl.style.left = from.l; gl.style.width = from.w; void gl.offsetWidth; gl.style.transition = ''; }
     if (act) { gl.style.left = act.offsetLeft + 'px'; gl.style.width = act.offsetWidth + 'px'; } else gl.style.width = '0';
     el.querySelector('[data-k=type] .ti').innerHTML = TYPE_ICONS[s.type] || TYPE_ICONS.candles;
-    el.querySelector('[data-k=layout] .li').innerHTML = LAYOUT_IC[this.ws.layout];
+    el.querySelector('[data-k=layout] .li').innerHTML = layoutIcon(this.ws.layout);
     el.querySelector('[data-k=ind] .cnt').innerHTML = `<b>${ch.inds.counted()}</b>/${MAX_INDICATORS}`;
     el.querySelector('[data-k=heat]').classList.toggle('on', ch.studyVis('heatmap') || s.type === 'heatmap');
     el.querySelector('[data-k=bubbles]').classList.toggle('on', ch.studyVis('bubbles'));
@@ -456,8 +461,9 @@ class App extends Emitter {
     el.querySelector('[data-k=book]').classList.toggle('on', this.state.panels.includes('book'));
     el.querySelector('[data-k=tape]').classList.toggle('on', this.state.panels.includes('tape'));
     el.querySelector('[data-k=alerts]').classList.toggle('on', this.alerts.inUse);
-    el.querySelector('[data-k=panels]').classList.toggle('on', this.state.panels.length > 0);
-    const folded = this.state.panels.length > 0;
+    el.querySelector('[data-k=panels]').classList.toggle('on', this.dock.known(this.state.panels).length > 0);
+    const folded = this.dock.known(this.state.panels).length > 0;
+    renderPins(this); renderStatusTools(this);
     $('#app').classList.toggle('folded', folded);
     el.querySelector('.tk-dot').classList.toggle('hidden', !folded);
     this.renderTickerPrice();
@@ -539,6 +545,7 @@ class App extends Emitter {
         <span class="sb-item" data-k="lat" data-tip="Round trip to the Gravity server"><span class="dot idle"></span><span class="t num">—</span></span>
       </div>`;
     const sb = $('#statusbar');
+    mountStatusTools(this, sb.querySelector('.sb-left'));
     sb.querySelector('[data-open-agents]').onclick = () => this.agents.open();
     this.agents.updateBadge();
     sb.querySelector('[data-k=sound]').onclick = () => this.alerts.sound.unlock();
@@ -658,15 +665,6 @@ class App extends Emitter {
       el.append(n);
     });
   }
-  openLayoutMenu(anchor) {
-    openPopover(anchor, (el, close) => {
-      el.style.width = '240px';
-      sec(el, 'Layout');
-      for (const l of LAYOUTS) item(el, { label: l.label, ic: `<span class="mi-glyph">${LAYOUT_IC[l.id]}</span>`, sel: this.ws.layout === l.id, check: this.ws.layout === l.id, onClick: () => { close(); this.setLayout(l.id); } });
-      sep(el);
-      toggleItem(el, { label: 'Sync crosshair', on: this.state.syncCrosshair !== false, onChange: v => { this.state.syncCrosshair = v; this.save(); } });
-    });
-  }
   openOptionsMenu(anchor) {
     const ch = this.active;
     const g = n => `<span class="mi-glyph">${icon(n, 15, 1.6)}</span>`;
@@ -686,30 +684,8 @@ class App extends Emitter {
       toggleItem(el, { label: 'Log scale', ic: g('spline'), on: !!ch.s.log, onChange: v => { ch.setOpt('log', v); this.decorateChart(ch); } });
     }, { align: 'right' });
   }
-  openPanelsMenu(anchor) {
-    const ch = this.active;
-    openPopover(anchor, (el, close) => {
-      el.classList.add('panels');
-      const grid = document.createElement('div'); grid.className = 'menu-grid'; el.append(grid);
-      const col1 = document.createElement('div'), col2 = document.createElement('div'); grid.append(col1, col2);
-      const g = n => `<span class="mi-glyph">${icon(n, 16, 1.6)}</span>`;
-      const book = this.dock.get('book');
-      sec(col1, 'Order flow');
-      item(col1, { label: 'Orderbook', ic: g('book-open'), sel: !!book && book.mode === 'book', onClick: () => { this.openPanel('book', 'book'); close(); } });
-      item(col1, { label: 'DOM ladder', ic: g('rows-3'), sel: !!book && book.mode === 'dom', onClick: () => { this.openPanel('book', 'dom'); close(); } });
-      item(col1, { label: 'F&O Watchlist', ic: g('list'), sel: this.state.panels.includes('watchlist'), onClick: () => { this.togglePanel('watchlist'); close(); } });
-      item(col1, { label: 'Tape', ic: g('scroll-text'), sel: this.state.panels.includes('tape'), onClick: () => { this.togglePanel('tape'); close(); } });
-      item(col1, { label: 'Big trades', ic: g('zap'), sel: this.state.panels.includes('big'), onClick: () => { this.togglePanel('big'); close(); } });
-      sec(col2, 'Tools');
-      item(col2, { label: 'Heatmap', ic: g('flame'), sel: ch.studyVis('heatmap'), kbd: ['⌥', '⇧', 'H'], onClick: () => { ch.setStudy('heatmap', !ch.studyVis('heatmap')); this.renderTicker(); close(); } });
-      item(col2, { label: 'Volume Footprint', ic: g('layers'), sel: ch.studyVis('footprint'), kbd: ['⌥', '⇧', 'F'], onClick: () => { ch.setStudy('footprint', !ch.studyVis('footprint')); this.renderTicker(); close(); } });
-      sec(col2, 'Yours');
-      item(col2, { label: 'Alerts', ic: g('bell'), sel: this.state.panels.includes('alerts'), kbd: ['⌥', 'A'], onClick: () => { this.togglePanel('alerts'); close(); } });
-      item(col2, { label: 'Trading holidays', ic: g('clock'), sel: this.state.panels.includes('holidays'), onClick: () => { this.togglePanel('holidays'); close(); } });
-      sep(el);
-      item(el, { label: 'Hide panels', ic: g('panels-top-left'), disabled: !this.state.panels.length, onClick: () => { this.state.panels = []; this.save(); this.dock.sync([], ch.s.root); this.renderTicker(); this.resizeAll(); close(); } });
-    }, { align: 'right' });
-  }
+  openPanelsMenu(anchor) { openPanelsMenu(this, anchor); }
+  hidePanels() { for (const id of this.dock.known(this.state.panels)) this.togglePanel(id, false); }
   openPanel(id, mode) {
     if (!this.state.panels.includes(id)) this.togglePanel(id, true);
     const p = this.dock.get(id); if (p && mode && p.setMode) p.setMode(mode);
@@ -729,9 +705,18 @@ class App extends Emitter {
       sec(el, 'Time zone');
       for (const [id, name] of TZS) {
         const tz = id === 'local' ? LOCAL_TZ : id;
-        item(el, { html: `${name} <span style="color:var(--text-faint)">${id === 'UTC' ? 'UTC' : tzLabel(tz)}</span>`, sel: this.state.tz === id, check: this.state.tz === id, onClick: () => { this.state.tz = id; this.save(); this.tick1s(); for (const c of this.charts) c.invalidate(); close(); } });
+        item(el, { html: `${name} <span style="color:var(--text-faint)">${id === 'UTC' ? 'UTC' : tzLabel(tz)}</span>`, sel: this.state.tz === id, check: this.state.tz === id, onClick: () => { this.setTz(id); close(); } });
       }
     }, { align: 'right' });
+  }
+  setTz(id) { this.state.tz = id; this.save(); this.tick1s(); for (const c of this.charts) c.invalidate(); }
+  setLightMode(on) { this.state.lightMode = on; this.save(); document.documentElement.classList.toggle('light-mode', on); this.resizeAll(); }
+  openChartSettings(tab) { if (this.active) openChartSettings(this, TZS, tab); }
+  refreshCharts() { for (const c of this.charts) this.decorateChart(c); this.renderTicker(); }
+  markReadOnly() {
+    this.lockDrawings = true; $('#app').classList.add('read-only');
+    const note = document.createElement('div'); note.className = 'view-note'; note.innerHTML = '<span>Read-only view. Changes are not saved.</span><a href="/">Open Gravity</a>';
+    $('#topbar .tabs').after(note);
   }
   setTheme(theme) {
     this.state.theme = applyTheme(theme);
@@ -924,7 +909,7 @@ class App extends Emitter {
   openAbout() {
     openDialog((d, close) => {
       d.classList.add('card'); d.style.width = 'min(560px, calc(100vw - 32px))';
-      const rows = [['Symbol search', '/ or type a letter'], ['Indicators', '⌘ K'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Price alert', 'Right-click a price, or ⌥A'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
+      const rows = [['Symbol search', '/ or type a letter'], ['Indicators', '⌘ K'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Price alert', 'Right-click a price, or ⌥A'], ['Go to date', '⌥G'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
       d.innerHTML = `<div class="dlg-head">Keyboard shortcuts<span class="sp"></span><button aria-label="Close">${icon('x', 16, 1.8)}</button></div>
         <div class="form" style="grid-template-columns:1fr auto;padding:4px 20px 12px">${rows.map(([a, b]) => `<label>${a}</label><span class="kbdh">${b}</span>`).join('')}</div>
         <div style="padding:0 20px 18px;color:var(--text-faint);font-size:11.5px">Gravity Chart · live CME order flow from the Rithmic MBO recorder. Icons: Lucide (ISC). Fonts: Inter, Barlow Semi Condensed (OFL).</div>`;
@@ -945,35 +930,14 @@ class App extends Emitter {
     this.renderSoundState();
   }
   renderSoundState() { $('#statusbar [data-k=sound]')?.classList.toggle('hidden', !(this.alerts.inUse && this.alerts.sound.state === 'blocked')); }
-  screenshot() {
-    const host = $('#charts');
-    const r = host.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const out = document.createElement('canvas'); out.width = r.width * dpr; out.height = r.height * dpr;
-    const x = out.getContext('2d');
-    x.fillStyle = '#121214'; x.fillRect(0, 0, out.width, out.height);
-    for (const c of this.charts) {
-      if (!c.el.offsetParent) continue;
-      const cr = c.el.getBoundingClientRect();
-      x.drawImage(c.main, (cr.left - r.left) * dpr, (cr.top - r.top) * dpr);
-      x.save(); x.scale(dpr, dpr);
-      x.font = '600 13px Inter, sans-serif'; x.fillStyle = '#e8e6e3';
-      const b = c.bars[c.bars.length - 1];
-      x.fillText(`${c.s.root}1! · ${tfLabel(c.s.tf)} · ${b ? fmtPrice(b.c, c.decimals) : ''} · Gravity`, cr.left - r.left + 20, cr.top - r.top + 30);
-      x.restore();
-    }
-    out.toBlob(blob => {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-      a.download = `gravity-${this.active.s.root}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`;
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    });
-    toast('Screenshot saved', 1500);
-  }
+  screenshot() { return saveScreenshot(this); }
   bindKeys() {
     document.addEventListener('keydown', e => {
       if (e.target.closest('input, select, textarea')) return;
       if (document.querySelector('.backdrop')) return;
       const ch = this.active; if (!ch) return;
       const mod = e.metaKey || e.ctrlKey;
+      if (this.readOnly && !e.key.startsWith('Arrow')) return;
       if (e.key === 'Escape') { closePopover(); ch.drawings.cancel(); ch.drawings.select(null); this.setTool('cursor'); return; }
       if (e.key === 'Enter' && ch.drawings.creating) { e.preventDefault(); ch.drawings.finishCreate(); return; }
       if (mod && e.code === 'KeyK') { e.preventDefault(); this.openIndicatorsDialog(); return; }
@@ -984,6 +948,7 @@ class App extends Emitter {
         if (e.shiftKey && e.code === 'KeyF') { ch.setStudy('footprint', !ch.studyVis('footprint')); this.renderTicker(); e.preventDefault(); return; }
         if (e.shiftKey && e.code === 'KeyR') { this.setTool('rect'); e.preventDefault(); return; }
         if (!e.shiftKey && e.code === 'KeyA') { this.alerts.openForm(ch); e.preventDefault(); return; }
+        if (!e.shiftKey && e.code === 'KeyG') { openGoTo(this, $('#statusbar [data-go]')); e.preventDefault(); return; }
         const map = { KeyT: 'trend', KeyH: 'hline', KeyR: 'ray', KeyX: 'text' };
         if (map[e.code]) { this.setTool(map[e.code]); e.preventDefault(); return; }
       }
@@ -996,7 +961,7 @@ class App extends Emitter {
       else if (e.key === '/' || /^[a-zA-Z0-9]$/.test(e.key)) { e.preventDefault(); this.openSymbolDialog(e.key === '/' ? '' : e.key.toUpperCase()); }
     });
     // hold Shift and drag = measure
-    document.addEventListener('keydown', e => { if (e.key === 'Shift' && this.tool === 'cursor' && !document.querySelector('.backdrop') && !e.target.closest('input,select,textarea')) { this._shiftMeasure = true; this.setTool('measure'); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Shift' && !this.readOnly && this.tool === 'cursor' && !document.querySelector('.backdrop') && !e.target.closest('input,select,textarea')) { this._shiftMeasure = true; this.setTool('measure'); } });
     document.addEventListener('keyup', e => { if (e.key === 'Shift' && this._shiftMeasure) { this._shiftMeasure = false; if (this.tool === 'measure') this.setTool('cursor'); } });
     window.addEventListener('resize', () => closePopover());
   }

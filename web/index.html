@@ -16,7 +16,8 @@
         var st = ls('state'), syms = ls('symbols');
         var nseOnly = document.documentElement.dataset.marketScope === 'nse', fallback = nseOnly ? 'NIFTY' : 'NQ';
         document.documentElement.dataset.theme = st && st.theme === 'light' ? 'light' : 'dark';
-        var ws = st && st.workspaces && st.workspaces[st.ws || 0];
+        var ws = st && st.workspaces && st.workspaces[st.ws || 0], view = Number(new URLSearchParams(location.search).get('view') || NaN);
+        if (view && st && st.workspaces) ws = st.workspaces.find(function (w) { return w && w.id === view; }) || ws;
         var c = (ws && ws.charts && ws.charts[ws.active || 0]) || { root: fallback, tf: 300 };
         var requested = new URLSearchParams(location.search).get('symbol');
         var root = (['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT'].includes(requested) || /^(EQ|FUT):[^\s:]+$/.test(requested || '')) ? requested : c.root || fallback;
@@ -79,6 +80,7 @@
   <link rel="stylesheet" href="styles/agents.css">
   <link rel="stylesheet" href="styles/alerts.css">
   <link rel="stylesheet" href="styles/holidays.css">
+  <link rel="stylesheet" href="styles/layouts.css">
   <!-- PRELOAD -->
   <link rel="modulepreload" href="src/chart/adaptive-footprint.js">
   <link rel="modulepreload" href="src/chart/canvas-ui.js">
@@ -104,6 +106,21 @@
   <link rel="modulepreload" href="src/main.js">
   <link rel="modulepreload" href="src/ui/alerts.js">
   <link rel="modulepreload" href="src/ui/indicator-settings.js">
+  <link rel="modulepreload" href="src/ui/chart-settings/dialog.js">
+  <link rel="modulepreload" href="src/ui/chart-settings/schema.js">
+  <link rel="modulepreload" href="src/ui/layouts/chart-view.js">
+  <link rel="modulepreload" href="src/ui/layouts/context-menu.js">
+  <link rel="modulepreload" href="src/ui/layouts/grid.js">
+  <link rel="modulepreload" href="src/ui/layouts/hours.js">
+  <link rel="modulepreload" href="src/ui/layouts/manager.js">
+  <link rel="modulepreload" href="src/ui/layouts/navigate.js">
+  <link rel="modulepreload" href="src/ui/layouts/panel-dock.js">
+  <link rel="modulepreload" href="src/ui/layouts/panel-registry.js">
+  <link rel="modulepreload" href="src/ui/layouts/panels-menu.js">
+  <link rel="modulepreload" href="src/ui/layouts/screenshot.js">
+  <link rel="modulepreload" href="src/ui/layouts/status-tools.js">
+  <link rel="modulepreload" href="src/ui/layouts/sync.js">
+  <link rel="modulepreload" href="src/ui/layouts/workspaces.js">
   <link rel="modulepreload" href="src/ui/panels.js">
   <link rel="modulepreload" href="src/ui/popover.js">
   <link rel="modulepreload" href="src/ui/settings-form.js">
