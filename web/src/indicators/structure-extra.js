@@ -86,7 +86,7 @@ const zone = (bars, i, to, price, price2, color, extra = {}) => ({
 /** The note beside the name, or the reason nothing is drawn. */
 function finish(r, note, nothing) {
   if (r.shapes.length) { if (note) r.status = note; }
-  else r.reason = { kind: "empty", text: "None found", detail: nothing };
+  else { r.status = nothing; r.reason = { kind: "empty", text: "None found", detail: nothing }; }
   return r;
 }
 const swingNote = (right) => `Swings are confirmed ${plural(right)} later`;
@@ -170,7 +170,7 @@ export function sessionSweepEvents(bars, symbol, inputs, { chartTf, end = bars.l
 }
 
 export const sessionSweeps = {
-  id: "sessionsweeps", title: "Session Sweeps", group: "Structure", position: "overlay", needs: ["bars"], intervals: { max: 14400 },
+  id: "sessionsweeps", title: "Session Sweeps", group: "Structure", position: "overlay", needs: ["bars"], titleInputs: [], intervals: { max: 14400 },
   description: "The first time a candle trades past the prior day's, prior week's or overnight high or low and closes back inside. The arrow is on that candle, once closed. A level that price closes beyond is finished for that day or week.",
   inputs: [
     colorInput(["theme:up", "theme:down"], ["Low swept", "High swept"]),
@@ -463,7 +463,7 @@ export function candlePattern(kind, bars, i, range) {
 }
 
 export const candlePatterns = {
-  id: "candlepatterns", title: "Candle Patterns", group: "Structure", position: "overlay", needs: ["bars"], minBars: () => ATR_LENGTH + 1,
+  id: "candlepatterns", title: "Candle Patterns", group: "Structure", position: "overlay", needs: ["bars"], titleInputs: [], minBars: () => ATR_LENGTH + 1,
   description: "Names common one, two and three-candle shapes on the candle that completed them, once it has closed. A shape describes the candles; it does not predict the next one.",
   inputs: [
     colorInput(["theme:up", "theme:down", "theme:muted"], ["Up", "Down", "Neither"]),

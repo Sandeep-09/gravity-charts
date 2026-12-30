@@ -7,9 +7,10 @@ import {
   structureExtraIndicators, structureShift, sweepEvents, swings,
 } from "../structure-extra.js";
 import { assertNoRepaint, candles, run } from "./no-repaint.mjs";
-import { minuteHistory } from "./sessions.mjs";
+import { aggregate, minuteHistory } from "./sessions.mjs";
 import { assertShape } from "./shape-contract.mjs";
 import { synth } from "./synth.mjs";
+import { isNseSymbol } from "../../util.js";
 
 const { bars } = synth(2000);
 const hl = rows => candles(rows.map(([h, l, c]) => [c, h, l, c]));
@@ -243,6 +244,17 @@ test("no repainting: session studies across two session opens", () => {
     const seen = assertNoRepaint(def, list, { symbol: SYMBOL, tf: 1800, inputs: { minPct: 0 } });
     assert.ok(seen >= 4, `${def.id}: only ${seen} marks to judge by`);
   }
+});
+
+test("no repainting: NSE sessions, where there is no overnight range", () => {
+  const symbol = "NIFTY", dates = ["2026-10-19", "2026-10-20", "2026-10-21", "2026-10-22"];
+  const list = aggregate(minuteHistory(dates, symbol, () => 375), 300, symbol);
+  assert.ok(isNseSymbol(symbol));
+  assert.equal(list.length, 300);
+  for (const b of list) if (b.t >= list[150].t) for (const k of ["o", "h", "l", "c"]) b[k] += 20; // one opening gap
+  for (const def of [sessionSweeps, gapFill, nakedLevels]) assertNoRepaint(def, list, { symbol, tf: 300, inputs: { minPct: 0.05 } });
+  assert.equal(run(gapFill, list, { symbol, tf: 300, inputs: { minPct: 0.05 } }).shapes[0].t, list[150].t);
+  assert.equal(new Set(run(nakedLevels, list, { symbol, tf: 300 }).shapes.map(s => s.t)).size, 3);
 });
 
 test("the no-repaint check fails on a study that marks a swing where it happened", () => {

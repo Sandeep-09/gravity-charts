@@ -213,6 +213,8 @@ export const trendAlignment = {
     const [up, down = up, mixed = up] = inputs.colors;
     const colors = Array.from(values, v => (v === 100 ? up : v === -100 ? down : mixed));
     r.plots.push({ id: "alignment", title: "Alignment", type: "histogram", color: mixed, width: 1, values, colors });
+    // Room above the bars for the pane's title.
+    r.plots.push({ ...line("headroom", "", nan(bars.length).fill(150), up), visible: false });
     r.levels.push({ value: 100, color: "theme:muted/40" }, { value: 0, color: "theme:zero", dash: false }, { value: -100, color: "theme:muted/40" });
     return r;
   },
@@ -263,10 +265,9 @@ export const timeframeMatrix = {
     ...["5m", "15m", "1h", "4h"].map((f, k) => inp.select(`frame${k + 1}`, `Row ${k + 1}`, f, ["Off", ...Object.keys(FRAMES)], "Timeframes")),
     inp.num("fastLength", "Fast length", 9, { min: 1, max: 200, step: 1 }),
     inp.num("slowLength", "Slow length", 21, { min: 1, max: 500, step: 1 }),
-    inp.bool("showTable", "Current state box", true, "Display"),
   ],
   compute({ bars, inputs, symbol, chartTf, asOf }) {
-    const r = emptyResult(), step = barStep(bars, chartTf), missing = [], rows = [];
+    const r = emptyResult(), step = barStep(bars, chartTf), missing = [], last = bars.length - 1;
     const names = [...new Set([inputs.frame1, inputs.frame2, inputs.frame3, inputs.frame4])].filter(f => f !== "Off");
     // The shortest timeframe is the top row.
     const usable = names.filter(f => FRAMES[f] * 1000 >= step && (FRAMES[f] * 1000) % step === 0).sort((a, b) => FRAMES[b] - FRAMES[a]);
@@ -288,15 +289,18 @@ export const timeframeMatrix = {
       for (let i = 0; i < base.length; i++) if (!Number.isNaN(values[i])) base[i] = y + 0.08;
       r.plots.push({ ...line(`top${name}`, name, values, up), visible: false }, { ...line(`base${name}`, name, base, up), visible: false });
       r.fills.push({ from: `top${name}`, to: `base${name}`, color: mixed, colors });
-      rows.unshift([name, WORDS[state]]);
+      // The row's name stands in the margin beside the newest candle; it is a label, not a signal.
+      r.shapes.push({ kind: "label", i: last, t: bars[last].t, price: y + 0.5, position: "right", size: 10, text: name, color: "theme:text", tooltip: `${name}: ${WORDS[state]}, from closed candles` });
       y++;
     }
-    if (inputs.showTable && rows.length) r.table = { position: "top_right", rows: [["Closed candles", "Trend"], ...rows] };
+    // Room above the top row for the pane's title.
+    if (y) r.plots.push({ ...line("headroom", "", nan(bars.length).fill(y * 1.35), up), visible: false });
     const notes = [];
     if (names.length > usable.length) notes.push(`${names.filter(f => !usable.includes(f)).join(", ")}: not a multiple of this interval`);
     if (missing.length) notes.push(`${missing.join(", ")}: not enough history loaded`);
-    if (rows.length) { if (notes.length) r.status = notes.join(" · "); }
-    else r.reason = { kind: missing.length ? "history" : "empty", detail: notes.join(". ") || "Every row is switched off." };
+    if (!y && !notes.length) notes.push("Every row is switched off");
+    if (notes.length) r.status = notes.join(" · ");
+    if (!y) r.reason = { kind: missing.length ? "history" : "empty", detail: r.status };
     return r;
   },
 };
@@ -327,6 +331,7 @@ export const volumeZone = {
   compute({ bars, inputs }) {
     const r = emptyResult(), values = vzoSeries(bars, inputs.length);
     if (bars.length > 1 && !bars.some(b => b.v > 0)) {
+      r.status = "Needs volume";
       r.reason = { kind: "unavailable", text: "Needs volume", detail: "This symbol has prices only." };
       return r;
     }
@@ -389,7 +394,7 @@ export function sinewaveSeries(bars) {
 }
 
 export const sinewave = {
-  id: "sinewave", title: "Sinewave", group: "Momentum", position: "pane", needs: ["bars"], minBars: () => WARMUP + 1,
+  id: "sinewave", title: "Sinewave", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: [], minBars: () => WARMUP + 1,
   description: "The phase of the strongest cycle in the last 6 to 50 candles, drawn as a sine, and the same sine 45 degrees ahead. The two cross near cycle turns; in a trend they run side by side.",
   inputs: [colorInput(["theme:line1", "theme:line2"], ["Sine", "Lead"]), inp.width()],
   compute({ bars, inputs }) {
