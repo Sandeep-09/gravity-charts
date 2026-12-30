@@ -26,7 +26,7 @@ export function mountSettings(host, { key, def, defaults, settings, actions }) {
     return { ...applySnapshot(def, d, snapshot, snapshot && settings ? settings.inputs : d), tfs: normalizeTfs(snapshot?.tfs) };
   };
   let state = settings ? { inputs: settings.inputs, own: settings.own || {}, tfs: normalizeTfs(settings.tfs) } : fresh(presets.defaultFor(key));
-  let tab = lastTab;
+  let tab = settings ? lastTab : 'inputs';
 
   host.innerHTML = `<form class="settings" novalidate>
     <div class="seg set-tabs" role="tablist" aria-label="${escapeHTML(title)} settings">${TABS.map(([id, label]) => `<button type="button" role="tab" id="${px}-t-${id}" data-tab="${id}" aria-controls="${px}-p-${id}">${label}</button>`).join('')}</div>

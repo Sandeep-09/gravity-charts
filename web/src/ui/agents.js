@@ -1,3 +1,4 @@
+import { resolveColor } from '../chart/theme-roles.js';
 import { icon } from '../icons.js';
 import { escapeHTML, store } from '../util.js';
 import { openDialog, toast } from './popover.js';
@@ -234,7 +235,7 @@ export class Agents {
       const plots=result.plots||[],values=plots.flatMap(p=>Array.from(p.values).filter(Number.isFinite));
       if (!values.length) {ctx.fillStyle=color('--text-muted')||'#aaa';ctx.font='18px sans-serif';ctx.fillText('Waiting for chart data',28,55);return;}
       const lo=Math.min(...values),hi=Math.max(...values),range=hi-lo||1;
-      for (const plot of plots) {ctx.strokeStyle=plot.color||'#7aa2f7';ctx.lineWidth=2;ctx.beginPath();let gap=true;for(let i=0;i<plot.values.length;i++){const v=plot.values[i];if(!Number.isFinite(v)){gap=true;continue;}const x=20+i/(Math.max(1,bars.length-1))*(w-40),y=h-25-(v-lo)/range*(h-50);if(gap)ctx.moveTo(x,y);else ctx.lineTo(x,y);gap=false;}ctx.stroke();}
+      for (const plot of plots) {ctx.strokeStyle=resolveColor(plot.color)||'#7aa2f7';ctx.lineWidth=2;ctx.beginPath();let gap=true;for(let i=0;i<plot.values.length;i++){const v=plot.values[i];if(!Number.isFinite(v)){gap=true;continue;}const x=20+i/(Math.max(1,bars.length-1))*(w-40),y=h-25-(v-lo)/range*(h-50);if(gap)ctx.moveTo(x,y);else ctx.lineTo(x,y);gap=false;}ctx.stroke();}
     } catch(error) {ctx.fillStyle=color('--text-muted')||'#aaa';ctx.font='16px sans-serif';ctx.fillText(String(error.message).slice(0,80),20,40);}
   }
 }
