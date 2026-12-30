@@ -13,6 +13,7 @@ const EXTRA = {
   reset: ['reason'],
   large: ['left', 'traded', 'pulled', 'state', 'active', 'from', 'moves', 'path', 'since', 'oid'],
   strong: ['left', 'orders', 'oldest', 'usual', 'active', 'end'],
+  stoprun: ['pt2', 'orders', 'old', 'share'],
 };
 
 export function encodeFlow({ b, a }) {

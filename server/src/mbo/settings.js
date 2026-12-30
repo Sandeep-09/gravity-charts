@@ -74,6 +74,18 @@ export const MBO_DEFAULTS = Object.freeze({
   estLiqTicks: 100,          // the same for NSE, where shown levels lie further apart
   liqPoints: 7200,
 
+  // Stop runs: a guess, off until checked on real recordings with bench/mbo-stops.js
+  stopOn: 0,
+  stopAgeMs: 5000,           // an aggressor is "old" when its ID is below every ID given out before this long ago
+  stopRefMs: 60000,          // new orders looked back at
+  stopMinOrdered: 0.9,       // share of new orders whose IDs must rise with time, or nothing is judged
+  stopGapMs: 500,            // largest pause inside one run
+  stopMinOrders: 5,
+  stopMinSize: 10,
+  stopMinPrices: 2,
+  stopMinShare: 0.5,         // of all aggressor orders on that side during the run
+  stopCountUnseen: 0,        // 1 also counts orders never in the book whose ID is not old (most market orders)
+
   // Confidence
   lossyPenalty: 0.15,        // taken off while the recorder reports dropped updates
 });

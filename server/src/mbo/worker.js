@@ -114,7 +114,7 @@ function symbolStatus(sym) {
   return {
     symbol: sym, ready: !!e?.known, lastEventMs: e?.now || null, lastReset: e?.lastReset || null, counts: e?.counts || null,
     flowOverflow: e?.flow.overflow ?? 0,
-    ...(f ? { orders: e.orders.size, levels: e.bids.size + e.asks.size, lossy: e.lossy, folder: f.reader.folder?.folder ?? null, readBehindBytes: f.reader.behind(),
+    ...(f ? { orders: e.orders.size, levels: e.bids.size + e.asks.size, lossy: e.lossy, large: e.large?.map.size ?? 0, filters: e.depth.map.size, ...(e.stops ? { stops: { ...e.stops.counts, idsInOrder: e.stops.ids.ordered } } : {}), folder: f.reader.folder?.folder ?? null, readBehindBytes: f.reader.behind(),
       stream: f.stream.stats, seqGapsIgnored: f.stream.ignoreSeqGaps, lastError: f.stream.lastError ?? null } : { estimate: true }),
   };
 }

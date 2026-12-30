@@ -15,6 +15,7 @@ import { QueueLog } from './queue.js';
 import { StrongLevels } from './strong.js';
 import { DepthHistory } from './depth.js';
 import { TradeWindows } from './alerts.js';
+import { StopRuns } from './stops.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const dayOf = (t) => Math.floor(t / 86400e3);
@@ -37,6 +38,7 @@ export class MboEngine {
     this.strong = settings.strongOn ? new StrongLevels(settings, (e) => this.onEvent(e)) : null;
     this.depth = new DepthHistory(settings, settings.liqTicks);
     this.tradeWin = new TradeWindows(settings);
+    this.stops = settings.stopOn ? new StopRuns(settings, (e) => this.onEvent(e)) : null;
     this.queueLog = new QueueLog(settings.queueLogMax);
     this._clear();
   }
@@ -61,6 +63,7 @@ export class MboEngine {
   reset(reason, ms = this.now) {
     if (ms > this.now) this.now = ms;
     this._finishAll();
+    this.stops?.clear();
     this.large?.clear(this.now);
     this.strong?.clear(this.now);
     this.depth.gap(this.now);
@@ -105,6 +108,7 @@ export class MboEngine {
     this.tradeWin.advance(ms);
     this.large?.flush(ms);
     this.strong?.clock(this, ms);
+    this.stops?.clock(ms);
     this.depth.clock(this, ms);
   }
 
@@ -162,6 +166,7 @@ export class MboEngine {
     this.large?.shown(o, now);
     if (baseline) return o;
     this.counts.added++;
+    if (!prior) this.stops?.ids.note(now, id);
     this.flow.push(now, bid, pt, q);
     this._life('added', o, q);
     this._chainAdd(o);
@@ -314,6 +319,7 @@ export class MboEngine {
     if (g && (g.side !== f.side || Math.abs(f.ts - g.last) > s.aggGapMs || f.ts - g.first > s.aggMaxMs)) g = null; // reused ID
     if (!g) {
       g = { agg: f.agg, side: f.side, first: f.ts, last: f.ts, size: 0, value: 0, fills: 0, pts: [], parts: [], seen: this.now, due: this.now + s.aggGapMs + s.matchMs * 2 };
+      if (this.stops) { g.old = this.stops.ids.isOld(this.now, f.agg); g.unseen = !this.orders.has(f.agg); }
       this.groups.set(f.agg, g); this.groupQ.push(g);
       if (this.groupQ.size > 50000) this._closeGroup(this.groupQ.shift());
     }
@@ -335,6 +341,7 @@ export class MboEngine {
     if (g.pts.length >= s.sweepMinPrices && g.size >= s.sweepMinSize) {
       this.onEvent({ k: 'sweep', id: `S:${g.agg}:${g.side}:${g.first}`, ...base, pt: from, pt2: to, prices: g.pts.length });
     }
+    this.stops?.order(g, this.now);
     if (g.size >= s.orderMinSize || iceberg > 0) {
       this.onEvent({ k: 'order', id: `O:${g.agg}:${g.side}:${g.first}`, ...base, pt: from, pt2: to, vwapPt: Math.round(g.value / g.size * 1e4) / 1e4,
         iceberg: r2(iceberg), ordinary: r2(g.size - iceberg), hidden: r2(hidden) });
