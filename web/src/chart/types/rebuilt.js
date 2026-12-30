@@ -7,10 +7,10 @@ const positive = v => Number.isFinite(+v) && +v > 0 ? +v : null;
 
 /** Settings in use: typed sizes, or round ones from the average range of the last 14 closed bars. */
 export function rebuiltOptions(type, opts, bars, end, tick) {
-  const o = opts || {}, auto = () => niceSize(averageRange(bars, end), tick);
+  const o = opts || {}, auto = part => niceSize(averageRange(bars, end) * part, tick);
   if (type === 'linebreak') return { lines: positive(o.lines) || 3 };
-  if (type === 'kagi') return { reversal: positive(o.reversal) || auto() * 2 };
-  return { box: positive(o.box) || auto(), reversal: positive(o.boxes) || 3, method: o.pnfMethod === 'hl' ? 'hl' : 'close' };
+  if (type === 'kagi') return { reversal: positive(o.reversal) || auto(1) };
+  return { box: positive(o.box) || auto(0.5), reversal: positive(o.boxes) || 3, method: o.pnfMethod === 'hl' ? 'hl' : 'close' };
 }
 
 export function rebuilt(ch, type) {

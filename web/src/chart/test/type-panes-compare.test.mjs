@@ -51,9 +51,9 @@ test('volume candles scale with volume and fall back to full width without it', 
   assert.equal(baselinePrice(undefined, 7), 7); assert.equal(baselinePrice(5, 7), 5);
 });
 test('automatic box and reversal sizes come from the average range', () => {
-  const bars = Array.from({ length: 20 }, () => ({ o: 10, h: 13, l: 10, c: 10 })); // range 3 → 5
-  assert.deepEqual(rebuiltOptions('pnf', null, bars, 20, 0.25), { box: 5, reversal: 3, method: 'close' });
-  assert.deepEqual(rebuiltOptions('kagi', null, bars, 20, 0.25), { reversal: 10 });
+  const bars = Array.from({ length: 20 }, () => ({ o: 10, h: 13, l: 10, c: 10 })); // range 3: a reversal of 5, boxes of half that, 2
+  assert.deepEqual(rebuiltOptions('pnf', null, bars, 20, 0.25), { box: 2, reversal: 3, method: 'close' });
+  assert.deepEqual(rebuiltOptions('kagi', null, bars, 20, 0.25), { reversal: 5 });
   assert.deepEqual(rebuiltOptions('pnf', { box: 2, boxes: 1, pnfMethod: 'hl' }, bars, 20, 0.25), { box: 2, reversal: 1, method: 'hl' });
   assert.equal(tpoRowTicks(300, 0.25), 40); // 300 / 40 = 7.5 → 10 points
 });

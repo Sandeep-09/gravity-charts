@@ -69,6 +69,7 @@ export function bindPaneDrag(ch, el) {
   const end = e => {
     if (!drag) return;
     const spot = moved && e.type === 'pointerup' ? resolve(y(e)) : null, { key } = drag;
+    setTimeout(() => { moved = false; }); // after the click that ends a drag
     drag = null; ch.paneDrop = null; document.body.style.cursor = ''; ch.invalidateOverlay();
     if (spot && spot.target !== key) ch.setPaneLayout(movePane(ch.paneGroups(), key, spot.target, spot.where));
   };

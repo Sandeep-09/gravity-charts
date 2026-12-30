@@ -62,6 +62,11 @@ export class Legend {
     const title = studyTitle(st, this.ch.s.root), status = this.ch.studyStatus(id);
     return this.row({ key: `data-sid="${id}"`, title, name: title, args: this.studyArgs(id), visible: !hidden, blocked: isOff(status), status });
   }
+  compareRow(c) {
+    const root = escapeHTML(c.root);
+    return `<div class="lg-ind" data-cmp="${root}"><span class="lg-ind-name" style="color:${c.color}">${root}</span><span class="lg-ind-vals"></span>
+      <span class="lg-ind-btns"><button data-act="uncompare" aria-label="Stop comparing ${root}" data-tip="Remove">${icon('x', 12, 1.8)}</button></span></div>`;
+  }
   render() {
     const ch = this.ch, s = ch.s;
     const meta = hub.meta(s.root) || ch.sym.meta;
@@ -88,6 +93,7 @@ export class Legend {
         ${stock || isIndex ? '' : `<span class="chip lg-contract" data-tip="Front contract">${escapeHTML(meta.symbol || s.root)}</span>`}
         ${s.root === 'NIFTY' ? `<span class="chip" data-tip="Volumes are raw quantity divided by 10, matching the reference's manual divisor; these are not tradable lots (${meta.lotSize} units per lot). Price rows default to 25 ticks (₹2.50). Footprint, delta and CVD use an estimated tick-rule allocation of received quote-volume increments. Capture gaps and earlier OHLCV contain no recovered flow. Exact GoCharting equality is not verified.">Dhan · qty ÷10 · tick estimate</span>` : ''}
         ${fp ? `<span class="chip lg-fp" data-tip="${escapeHTML(fp.tip)}"><i></i><span class="lg-fp-label">${escapeHTML(fp.text)}</span>${s.studyInputs?.footprint?.zoomBehavior === 'Always footprint' ? `<span class="lg-fp-hint${fp.hint ? '' : ' hidden'}">· Zoom in for numbers</span>` : ''}</span>` : ''}
+        ${s.closedNote ? '<span class="chip lg-closed" style="display:none"></span>' : ''}
         <span class="lg-acts">
           <button data-act="addind" aria-label="Add indicator" data-tip="Add indicator">${icon('list-plus', 14, 2)}</button>
           <button data-act="pin" class="${s.legendPinned ? 'on' : ''}" aria-label="Pin values to the last bar" data-tip="Pin values to the last bar">${icon('pin', 14, 2)}</button>
@@ -99,10 +105,11 @@ export class Legend {
       <div class="lg-rows${collapsed ? ' hidden' : ''}">
         <div class="lg-row lg-ohlc"></div>
         <div class="lg-row lg-vol"></div>
+        ${(ch.compareRows?.(0) || []).map(c => this.compareRow(c)).join('')}
         ${nInd ? `<button class="lg-grp" data-act="grp" aria-expanded="${indsOpen}">${nInd} indicator${nInd > 1 ? 's' : ''} <i></i><span class="lg-missing"></span>${icon(indsOpen ? 'chevron-down' : 'chevron-right', 12, 2)}</button>
           <div class="lg-inds${indsOpen ? '' : ' hidden'}">${studies.map(id => this.studyRow(id)).join('')}${overlays.map(x => this.indRow(x)).join('')}</div>` : ''}
       </div>`;
-    this.panesEl.innerHTML = ch.panes.filter(p => p.kind === 'ind' || p.kind === 'cvd').map(p => `<div class="pane-legend" style="top:${p.top + 4}px">${p.kind === 'cvd' ? this.studyRow('cvd') : this.indRow(p.ind)}</div>`).join('');
+    this.panesEl.innerHTML = ch.panes.filter(p => p.kind === 'ind' || p.kind === 'cvd').map(p => `<div class="pane-legend" style="top:${p.top + 4}px">${(p.items || [p]).map(it => it.kind === 'cvd' ? this.studyRow('cvd') : this.indRow(it.ind)).join('')}</div>`).join('');
     this.ohlcEl = this.el.querySelector('.lg-ohlc');
     this.volEl = this.el.querySelector('.lg-vol');
     this.update();
@@ -133,6 +140,8 @@ export class Legend {
         chip.innerHTML = '<i></i>' + escapeHTML(live.text);
       }
     }
+    const closed = this.el.querySelector('.lg-closed');
+    if (closed) { const text = ch.closedNote(); if (closed.textContent !== text) closed.textContent = text; closed.style.display = text ? '' : 'none'; }
     const bars = ch.bars;
     const statuses = hub.status?.symbols;
     const ds = hub.watchlist.get(ch.s.root) || (Array.isArray(statuses) ? statuses : Object.values(statuses || {})).find(s => s.symbol === ch.sym.meta.symbol);
@@ -153,6 +162,10 @@ export class Legend {
     this.volEl.innerHTML = ch.sym.meta.kind === 'INDEX' || ch.sym.meta.volumeAvailable === false ? '' : `<span>Vol${ch.s.root === 'NIFTY' ? ' ÷10' : ''}</span><b>${fmtVol(b.v)}</b><span>Δ${isDhanSymbol(ch.s.root) ? ' est.' : ''}</span><b class="${delta >= 0 ? 'up' : 'down'}">${b.flowCoverage === 'unavailable' ? '—' : (delta > 0 ? '+' : '') + fmtVol(delta)}</b>${b.flowCoverage === 'unavailable' ? '<span>Historical OHLCV · no recorded flow</span>' : b.flowCoverage === 'partial' ? '<span>Partial flow coverage</span>' : ''}`;
     for (const row of this.el.querySelectorAll('.lg-ind[data-uid]')) this.fillInd(row, i);
     for (const row of this.panesEl.querySelectorAll('.lg-ind[data-uid]')) this.fillInd(row, i);
+    for (const c of ch.compareRows?.(i) || []) {
+      const v = [...this.el.querySelectorAll('.lg-ind[data-cmp]')].find(r => r.dataset.cmp === c.root)?.querySelector('.lg-ind-vals');
+      if (v) v.innerHTML = c.change == null ? '' : `<b style="color:${c.color}">${fmtSigned(c.change, 2)}%</b>`;
+    }
     const missing = this.el.querySelector('.lg-missing');
     if (missing) {
       const n = ch.inds.list.filter(x => x.def.position !== 'pane' && x.visible && ch.inds.status(x)?.blocking).length;
@@ -190,6 +203,7 @@ export class Legend {
     if (act === 'fold') { s.legendCollapsed = !s.legendCollapsed; ch.emit('settings'); return this.render(); }
     if (act === 'grp') { s.legendInds = s.legendInds !== true; ch.emit('settings'); return this.render(); }
     const row = btn.closest('.lg-ind');
+    if (act === 'uncompare') return ch.removeCompare(row.dataset.cmp);
     if (row && row.dataset.sid) {
       const id = row.dataset.sid;
       if (act === 'vis') ch.toggleStudyHidden(id);
