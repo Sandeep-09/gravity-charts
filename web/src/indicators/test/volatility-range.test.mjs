@@ -58,6 +58,7 @@ test("a year uses each market's own session", () => {
   assert.equal(sessionMinutes("NQZ6", cme), 1380);
   assert.equal(sessionMinutes("EQ:VOLTEST", nse), 375);
   assert.equal(sessionMinutes("NIFTY", nse), 390); // futures close at 15:45 from 7 December 2026
+  assert.equal(sessionMinutes("NIFTYZ6", nse), 390); assert.equal(sessionMinutes("NIFTY_SPOT", nse), 375);
   assert.equal(sessionMinutes("NIFTY", Date.UTC(2026, 5, 1, 5)), 375);
   assert.equal(barsPerYear([{ t: cme }], 300, "NQZ6", 252), 252 * 276);
   assert.equal(barsPerYear([{ t: nse }], 300, "EQ:VOLTEST", 250), 250 * 75);
