@@ -77,7 +77,7 @@ Feed: **L3** = CME NQ/GC order-by-order. **L2** = NSE futures and stocks, sizes 
 | P12 | Events panel and chart marks: economic releases, expiries, auctions | any | port | w4 events.js |
 | P13 | News panel with topics and optional chart marks | any | port | w4 news.js |
 | P14 | Journal: notes made on charts, by day, week and month | any | port | w4 journal.js |
-| P15 | Screener for the symbols we carry (F&O stocks, futures) | any | port | w4 scanner.js |
+| P15 | Screener for the symbols we carry (F&O stocks, futures): popular, gainers, losers, search, filters, column sets, change over 1 week, 1 month, 3 months, expiry; list, small-chart and tile views | any | port | w4 scanner.js |
 | P16 | Script editor for custom indicators, run in a sandbox: file list, templates, console, search, settings | any | port | w4 editor.js |
 | P17 | Market sessions strip and pop-up: New York, London, Tokyo, CME, with open or closed state and countdown | any | port | w4 sessions.js |
 | P18 | DOM ladder: chosen and ordered columns, presets, per-row or cumulative delta, recent trades, session volume with POC and value area, grouping, density, scroll lock | L2, L3 | extend | panels.js to new dom module |
@@ -85,17 +85,17 @@ Feed: **L3** = CME NQ/GC order-by-order. **L2** = NSE futures and stocks, sizes 
 | P20 | Heatmap: threshold and ceiling handles, Low/Med/High, one-tone and two-tone themes, bead style, values, magnifier, latest-book profile and cross-section | L2, L3 | extend | heatmap.js, studies.js |
 | P21 | Footprint: column mode with presets, cluster and ladder modes, second metric, big trades only, stacked and naked imbalances, unfinished auctions, stats rows, hover inspector, candle position | any with trades | extend | orderflow.js, studies.js |
 | P22 | TPO: week and month profiles, joined sessions, custom sessions, trading-hour presets, tails, prior-session levels, volume profile beside it | any | extend | market-profile.js |
-| P23 | Watchlist: several lists, sections, flags, notes, column picker, sort, filter, import and export | any | extend | watchlist.js |
+| P23 | Watchlist: several lists, sections, flags, notes, column picker with drag order and resizing, sort, filter, grouping (section, asset type, venue, market type, sector), summary row, quick-access bar, symbol details on click, import and export | any | extend | watchlist.js |
 | P24 | Alerts: indicator and drawing alerts, expiry, webhook, history, plain-words entry, suggested levels | any | extend | alerts.js |
 | P25 | Options suite plus 31 indicators. Chain: calls, puts or both, expiry strip, expected move. Strategy finder by expected price move. Levels: volume, open interest and gamma grid by strike and expiry. Volatility: at-the-money, 25-delta skew, IV rank, smile, term curve. Flow: net premium, top contracts, unusual, sweeps, latest prints. NQ and GC use delayed index and ETF chains as stand-ins, and must say so | delayed options | port | gravity-options branch |
-| P26 | Paper trading: ticket, order types, chart orders, positions, history, portfolio. No live orders | any | port | w5 paper branch |
+| P26 | Paper trading: ticket with market, limit, stop limit, stop market, take limit, take market and scale orders; quick sizes, stop and target, reduce only, time in force, buy at bid, sell at ask; chart orders, positions, history, portfolio. Safety settings: ask before sending, largest order, daily agent limit, slippage cap. No live orders | any | port | w5 paper branch |
 | P27 | Indicator browser: preview, favourites, new and popular tabs, plain-words search, templates | any | extend | main.js, new ui module |
 | P28 | Eight or more colour themes, custom and saved themes, per-chart colours | any | extend | theme.js, app.css |
 | P29 | Status bar: date ranges, go to date, settlement or last-trade close, back-adjust, ETH/RTH, undo and redo buttons, latency | any | extend | main.js |
 | P30 | Context menu: grid modes, copy price, alert here, add to watchlist, remove tools with counts | any | extend | main.js |
 | P31 | Drawings: sync scope (chart, layout, all layouts), weak and strong magnet, quick style bar. Existing behaviour to be compared first | any | extend | drawings/ |
 | P32 | Calendar and world pages: economy, earnings, dividends, IPOs, country data | external | new | needs a free data source |
-| P33 | Market heatmap (tiles) for F&O stocks | L2 quotes | new | new ui module |
+| P33 | Market heatmap (tiles) for F&O stocks: grouped by sector or not, sized by a chosen measure, coloured by change over 1 day, 1 week, 1 month or year to date | L2 quotes | new | new ui module |
 | P35 | Strategy tester: a script places simulated orders on past bars, with starting equity, sizing, commission and slippage; trade marks, results and strategy alerts | any | new | with P16 |
 | P36 | Order book delta tab: size added or removed per price over a chosen time, with history for one price | L2, L3 | new | dom module, server |
 | P37 | Compare symbols on one chart, percent scale | any | new | chart.js |
@@ -103,6 +103,9 @@ Feed: **L3** = CME NQ/GC order-by-order. **L2** = NSE futures and stocks, sizes 
 | P39 | Chart settings in tabs: appearance, scales and spacing, trading hours, on screen, trading, indicators; search and reset | any | extend | main.js |
 | P40 | List of orders placed by agents, inside limits or confirmed by the owner. Paper only | any | new | with P26 |
 | P41 | Market overview page: most active, gainers and losers, futures by sector, for the symbols we carry | L2 quotes | new | with P15, P33 |
+| P42 | Book heatmap controls: one- and two-colour themes, sensitivity bar with size histogram and high, medium, low presets, typed limits, latest-book profile, both, cross-section pane, printed values, magnifier, saved templates. Existing heatmap options to be compared first | L2, L3 | extend | heatmap.js |
+| P43 | Objects panel: symbols, feeds with their age, indicators and drawings in one list, with search and show or hide | any | extend | new ui module |
+| P44 | Earnings panel: week strip, list or month view, this chart or all, actual result, typical move | external | new | with P32; needs a free data source |
 | P34 | Chat-app posts of charts and alerts | external | new | separate service; overlaps the live alert bots |
 
 ### Not possible or not advised (please confirm)
@@ -182,16 +185,17 @@ Each batch: separate worktrees, one owner per shared core file (`chart.js`, `mai
 |---|---|---|
 | 1 | I1 to I7, I8 to I11 | Wrong numbers first; settles the look before anything new is built |
 | 2 | M1, M2, M3, M8, M12, P18 | Your feed's real advantage |
-| 3 | M4 to M7, M9 to M11, M13, P19, P20, P21, P36 | Rest of the order flow tools |
-| 4 | P1, P2, P3, P5 to P8, P27 to P31, P37, P39 | Chart types, intervals, layouts, search |
+| 3 | M4 to M7, M9 to M11, M13, P19, P20, P21, P36, P42 | Rest of the order flow tools |
+| 4 | P1, P2, P3, P5 to P8, P27 to P31, P37, P39, P43 | Chart types, intervals, layouts, search |
 | 5 | P9 to P17, P22 to P24, P26, P35, P40 | Panels and paper trading, mostly ports |
 | 6 | P25, I12 to I19, P4 | Options suite and new indicators |
-| 7 | P32 to P34, P38, P41 | Needs outside data or a separate service |
+| 7 | P32 to P34, P38, P41, P44 | Needs outside data or a separate service |
 
 `gravity-chart-engine.ts` belongs to NSE Quant and is not part of this cycle.
 
 ## Not covered by this audit
 - Paid parts of the reference app (its order-by-order marks, tape mode, larger limits) are locked on the owner's free plan. They were read from its guide and locked settings, not used.
+- The live-stream form refuses CME symbols, so its setup form was read from the guide. The crypto tile map was still loading when viewed. Both are in the suggested exclusions.
 - Its indicators were listed from the catalogue, not added one by one, because adding them would change the owner's saved chart.
 - Custom Sun and Cloud indicators and MomenTrade were tested for crashes and repainting; their logic was not reviewed line by line.
 - Drawing tools were compared by name, not by behaviour. No visual check of each indicator in a browser yet.
