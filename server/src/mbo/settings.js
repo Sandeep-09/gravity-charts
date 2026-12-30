@@ -40,6 +40,10 @@ export const MBO_DEFAULTS = Object.freeze({
   reloadMinRatio: 2,         // traded size against the largest size shown
   reloadMinRefills: 2,
 
+  // Queue
+  queueLogMax: 50000,        // departures remembered per symbol, for volume ahead (40 bytes each)
+  viewPushMs: 250,           // fastest a live view is sent
+
   // Large orders (switches are 1 or 0)
   largeOn: 1,
   largeMinSize: 50,          // displayed size of one order

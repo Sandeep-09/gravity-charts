@@ -99,7 +99,7 @@ test('server: recorded lines become stored and live events; clients that do not 
 
   const a = await boot();
   const frames = (channels, opts = {}) => { const ws = new WebSocket(`ws://127.0.0.1:${a.port}/ws`), got = []; ws.on('message', (d) => got.push(JSON.parse(d))); ws.on('open', () => ws.send(JSON.stringify({ op: 'subscribe', symbol: 'NQ', ...(channels ? { channels } : {}), ...opts }))); t.after(() => ws.terminate()); return got; };
-  const plain = frames(null), asked = frames(['mbo']), tools = frames(['mbo'], { mbo: { kinds: ['large'] } }), wrong = frames(['mbo'], { mbo: { kinds: ['bad'] } });
+  const plain = frames(null), asked = frames(['mbo']), tools = frames(['mbo'], { mbo: { kinds: ['large'], queue: { levels: 2, place: { side: 1, pt: 398 } } } }), wrong = frames(['mbo'], { mbo: { kinds: ['bad'] } });
   const stored = await until(async () => { const r = await a.get('/api/mbo/events?symbol=NQ&kinds=iceberg&from=0'); return r.events?.length && r; }, 'iceberg stored');
   assert.deepEqual([stored.symbol, stored.mode, stored.events[0].status, stored.events[0].hidden, stored.events[0].oid], ['NQZ6', 'exact', 'confirmed', 5, 'A']);
   const first = await until(() => asked.find((f) => f.ch === 'mbo' && f.full), 'first frame');
@@ -118,6 +118,13 @@ test('server: recorded lines become stored and live events; clients that do not 
   assert.ok(!(await a.get('/api/mbo/events?symbol=NQ&from=0')).events.some((e) => e.k === 'large'), 'not in the default list');
   assert.equal((await a.get('/api/mbo/events?symbol=NQ&from=0&kinds=large')).events.length, 1);
   assert.ok(!asked.some((f) => f.events?.some((e) => e.k === 'large')), 'only for clients that named it');
+  write('depth_pdiff', { upsert: { 'bid@99.5': lv(99.5, { BIG: 75, NEXT: 5 }) }, deleted: [] });
+  const queued = await until(() => tools.find((f) => f.view === 'queue' && f.data.b.some((l) => l.pt === 398 && l.orders === 2)), 'live queue');
+  assert.deepEqual([queued.args.levels, queued.data.b.map((l) => l.pt), queued.data.place.ok], [2, [400, 398], true]);
+  const q1 = await a.get('/api/mbo/queue?symbol=NQ&pt=398&place=1,398');
+  assert.deepEqual([q1.mode, q1.b[0].rows.map((r) => r.slice(0, 2)), q1.place.ahead], ['exact', [['BIG', 75], ['NEXT', 5]], 80]);
+  assert.match((await a.get('/api/mbo/queue?symbol=NQ&place=3,398')).error, /side/);
+  assert.ok(!asked.some((f) => f.view));
   assert.match(wrong.find((f) => f.ch === 'error').error, /kinds/);
 
   await until(() => plain.some((f) => f.ch === 'trades'), 'plain trades');

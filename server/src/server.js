@@ -25,7 +25,8 @@ import { MboHub } from './mbo/hub.js';
 import { mboCapabilities, mboMode } from './mbo/capabilities.js';
 import { KINDS as MBO_KINDS, ASKED_KINDS, DEFAULT_KINDS } from './mbo/kinds.js';
 import { mboSettings } from './mbo/settings.js';
-import { parseMboOptions } from './mbo/views.js';
+import { parseMboOptions, viewOf, MAX_VIEWS } from './mbo/views.js';
+import './mbo/queue.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STARTED = Date.now();
@@ -52,6 +53,7 @@ const mbo = new MboHub({
   enabled: CONFIG.mboEnabled, heapMb: CONFIG.mboHeapMb, log,
   onEvents: broadcastMboEvents,
   onFlow: (sym, flow) => broadcastMbo(sym, { flow }),
+  onView: (m) => broadcastMbo(m.sym, { view: m.view, args: m.args, data: m.data }, (s) => s.asked.views.some((v) => v.key === m.key)),
   onRestart: () => { for (const c of clients) for (const [sym, s] of c.subs) if (s.chans.has('mbo')) sendMboState(c, sym); },
 });
 let mboOverrides = {};
@@ -508,6 +510,15 @@ async function api(req, res, url) {
       const r = await mbo.query('flowHistory', { sym, from, to, resMs, lo: q.get('lo') ? intParam(q, 'lo', null) : -Infinity, hi: q.get('hi') ? intParam(q, 'hi', null) : Infinity });
       return sendJson(req, res, 200, { ...head, from, to, res: resMs, ...r });
     }
+    case '/api/mbo/queue': {
+      const sym = symParam(q), type = url.pathname.slice('/api/mbo/'.length), { mode, reason } = mboCaps(sym)[type], head = { symbol: sym, tick: tickOf(sym), mode, reason };
+      if (mode === 'unavailable') return sendJson(req, res, 200, head);
+      const raw = Object.fromEntries(q);
+      if (type === 'queue' && raw.place) { const [side, pt, t] = raw.place.split(','); raw.place = { side, pt, t }; }
+      let view;
+      try { view = viewOf(type, raw, isDhan(sym)); } catch (e) { throw new HttpError(400, e.message); }
+      return sendJson(req, res, 200, { ...head, ...await mbo.query('view', { sym, type, args: view.args }) });
+    }
     case '/api/mbo/large': {
       const sym = symParam(q), tool = url.pathname.slice('/api/mbo/'.length), { mode, reason } = mboCaps(sym)[tool], head = { symbol: sym, tick: tickOf(sym), mode, reason };
       return sendJson(req, res, 200, mode === 'unavailable' ? head : { ...head, ...await mbo.query(tool, { sym }) });
@@ -660,6 +671,7 @@ function onClientMessage(c, m) {
     const chans = new Set(Array.isArray(m.channels) && m.channels.length ? m.channels.filter((x) => ['trades', 'book', 'heat', 'mbo'].includes(x)) : ['trades', 'book', 'heat']);
     const depth = Math.max(1, Math.min(1000, Number(m.depth) || 100));
     const asked = parseMboOptions(chans.has('mbo') ? m.mbo : null, isDhan(sym));
+    if (asked.views.length) { const all = mboViews(); if (asked.views.some((v) => !all.has(`${sym} ${v.key}`)) && all.size + asked.views.length > MAX_VIEWS) throw new Error('too many live order-by-order views; try later'); }
     c.subs.set(sym, { chans, depth, asked });
     updateWorkerDepth();
     sendRaw(c, JSON.stringify({ ch: 'subscribed', symbol: sym, channels: [...chans], depth }));
@@ -684,6 +696,13 @@ function updateMboInterest() {
   const syms = new Set();
   for (const c of clients) for (const [sym, s] of c.subs) if (s.chans.has('mbo')) syms.add(sym);
   if (syms.size || mbo.syms.length) mbo.interest(syms);
+  mbo.views([...mboViews().values()]);
+}
+
+function mboViews() {
+  const all = new Map();
+  for (const c of clients) for (const [sym, s] of c.subs) for (const v of s.asked.views) all.set(`${sym} ${v.key}`, { sym, ...v });
+  return all;
 }
 
 /** First frame of the `mbo` channel: what the symbol can do and where the engine stands. */

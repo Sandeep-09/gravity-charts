@@ -11,6 +11,7 @@
 // and what is left waits `matchMs` for a late print before it counts as pulled.
 import { FlowWindows, Fifo, columnRows } from './flow.js';
 import { LargeOrders } from './large.js';
+import { QueueLog } from './queue.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const dayOf = (t) => Math.floor(t / 86400e3);
@@ -30,10 +31,12 @@ export class MboEngine {
       if (rows.b.length || rows.a.length) onColumn({ t, ...rows });
     }));
     this.large = settings.largeOn ? new LargeOrders(settings, (e) => this.onEvent(e)) : null;
+    this.queueLog = new QueueLog(settings.queueLogMax);
     this._clear();
   }
 
   _clearBook() {
+    this.queueLog.clear(); this.knownAt = this.now;
     this.known = false; this.loading = false;
     this.limit = Infinity;        // ticks from the touch still tracked after an eviction
     this.bids = new Map(); this.asks = new Map();
@@ -73,7 +76,7 @@ export class MboEngine {
     this._clearBook();
     this.loading = true;
   }
-  end() { this.loading = false; this.known = true; }
+  end() { this.loading = false; this.known = true; this.knownAt = this.now; }
 
   // ---------------- time ----------------
   clock(ms) {
@@ -124,7 +127,7 @@ export class MboEngine {
       next.push(o);
     }
     for (const o of L) if (o.stamp !== stamp && !o.gone) { if (complete) this._remove(o); else next.push(o); }
-    if (next.length) side.set(pt, next); else side.delete(pt);
+    if (next.length) { next.partial = !complete; side.set(pt, next); } else side.delete(pt);
     if (this.orders.size > this.s.maxOrders) this._evict();
   }
 
@@ -173,19 +176,22 @@ export class MboEngine {
   }
 
   _grow(o, d, q, baseline) {
+    const had = o.disp - o.since;
     o.budget += d; o.disp = q;
     if (q > o.shown) o.shown = q;
     this.large?.shown(o, this.now);
     if (baseline) return;
     if (o.pend) { const x = Math.min(o.pend.qty, d); o.pend.qty -= x; d -= x; if (!o.pend.qty) o.pend = null; } // a flicker, not a pull
     if (d <= 0) return;
+    this.queueLog.push(this.now, o.bid, o.pt, o.queuedAt, had, QueueLog.MOVED);
+    o.queuedAt = this.now;                                 // a larger order loses its place
     this.counts.resized++;
     this.flow.push(this.now, o.bid, o.pt, d);
     this._life('resized', o, d);
   }
 
   _refill(o, q) {
-    o.refills++; o.inBook = true; o.since = 0; o.disp = q;
+    o.refills++; o.inBook = true; o.since = 0; o.disp = q; o.queuedAt = this.now;
     if (q > o.shown) { o.budget += q - o.shown; o.shown = q; }
     this.large?.shown(o, this.now);
     this.counts.refills++;
@@ -222,6 +228,7 @@ export class MboEngine {
     this.flow.push(this.now, o.bid, o.pt, -p.qty);
     this._life('pulled', o, p.qty);
     this.large?.pulled(o, p.qty, this.now);
+    this.queueLog.push(this.now, o.bid, o.pt, o.queuedAt, p.qty, QueueLog.PULLED);
     if (o.gone && !o.traded && this.orders.get(o.id) === o) { this.orders.delete(o.id); this.large?.forget(o); }
   }
 
@@ -260,7 +267,7 @@ export class MboEngine {
   /** Returns the part of the fill that the book was not showing. */
   _fill(o, size, ts) {
     const s = this.s;
-    let left = size, hidden = 0;
+    let left = size, hidden = 0, before = o.queuedAt;
     o.traded += size; o.lastFill = Math.max(o.lastFill, ts); if (!o.firstFill) o.firstFill = ts;
     if (o.pend) {                                          // the book showed this fill first
       const x = Math.min(o.pend.qty, left);
@@ -275,11 +282,13 @@ export class MboEngine {
         hidden = left - rest;
         const n = Math.ceil(hidden / o.shown);
         o.refills += n; this.counts.refills += n;
-        if (!o.gone) { o.disp = o.shown; o.since = hidden - (n - 1) * o.shown; o.over = true; }
+        if (!o.gone) { o.queuedAt = this.now; o.disp = o.shown; o.since = hidden - (n - 1) * o.shown; o.over = true; }
       }
     }
     if (o.shown >= s.lifeMinSize) this._life('traded', o, size, ts);
     this.large?.traded(o, size, this.now);
+    this.queueLog.push(this.now, o.bid, o.pt, before, size - hidden, QueueLog.TRADED);
+    this.queueLog.push(this.now, o.bid, o.pt, this.now, hidden, QueueLog.TRADED); // a refill stands at the back
     // Wait before judging: an open increase that explains the size may still be on its way.
     if (o.traded > o.budget && !o.settling) { o.settling = true; this.settle.push({ o, due: this.now + s.matchMs }); }
     return hidden;

@@ -3,7 +3,7 @@ import { MBO_DEFAULTS } from './settings.js';
 
 const same = (mode, reason) => ({ mode, reason });
 
-const TOOLS = ['icebergs', 'sweeps', 'flow', 'orders', 'large'];
+const TOOLS = ['icebergs', 'sweeps', 'flow', 'orders', 'large', 'queue'];
 const OFF = 'Switched off in this server\'s settings.';
 
 /** m: a symbol row or registry metadata ({provider, kind, depthAvailable}). settings: the symbol's thresholds. */
@@ -18,6 +18,7 @@ export function mboCapabilities(m, enabled = true, settings = MBO_DEFAULTS) {
     flow: same('estimate', 'Estimate: from size changes per price between book updates.'),
     orders: same('unavailable', 'This feed has no order IDs, so fills cannot be joined into orders.'),
     large: settings.largeOn ? same('estimate', 'Estimate: unusually large sizes at one price; each may be many orders.') : same('unavailable', OFF),
+    queue: same('unavailable', 'This feed has no order IDs, so single orders in a queue cannot be seen.'),
   };
   return {
     icebergs: same('exact', 'Confirmed marks follow one order ID; likely marks are refills under new IDs.'),
@@ -25,6 +26,7 @@ export function mboCapabilities(m, enabled = true, settings = MBO_DEFAULTS) {
     flow: same('exact', 'Each order is followed by ID, with traded size removed first.'),
     orders: same('exact', 'Fills joined by the aggressor order ID.'),
     large: settings.largeOn ? same('exact', 'Each large order is followed by ID until it trades or is pulled.') : same('unavailable', OFF),
+    queue: same('exact', 'Orders by ID in feed order; volume ahead assumes an order made larger goes to the back.'),
   };
 }
 
