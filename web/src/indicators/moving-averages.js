@@ -1,8 +1,10 @@
 // Moving averages drawn on the price chart: SMA, EMA, WMA, HMA, VWMA.
 
-import { ema, nan, shiftBack, sma, source, wma, vwma } from "./lib/math.js";
+import { ema, hullMa, shiftBack, sma, source, wma, vwma } from "./lib/math.js";
 import { pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
+
+export { hullMa };
 
 const offsetInput = () => inp.num("offset", "Offset", 0, { min: 0, max: 500, step: 1 });
 
@@ -29,17 +31,6 @@ export const wma_ = {
   inputs: [inp.colors(["#6C9BD2"], "Color"), inp.width(), inp.num("period", "Period", 9, { min: 1, step: 1 }), offsetInput(), inp.smooth(), inp.source()],
   compute: ({ bars, inputs }) => single("wma", "WMA", shiftBack(wma(source(bars, inputs.source), inputs.period), inputs.offset), inputs),
 };
-
-/** Hull MA, TradingView style: WMA(2*WMA(n/2) - WMA(n), round(sqrt(n))) with floor(n/2). */
-export function hullMa(src, period) {
-  const half = Math.max(1, Math.floor(period / 2));
-  const root = Math.max(1, Math.round(Math.sqrt(period)));
-  const a = wma(src, half);
-  const b = wma(src, period);
-  const raw = nan(src.length);
-  for (let i = 0; i < src.length; i++) raw[i] = 2 * a[i] - b[i];
-  return wma(raw, root);
-}
 
 export const hma_ = {
   id: "hma", title: "HMA", group: "Moving Averages", position: "overlay", needs: ["bars"], titleInputs: ["period", "source"],
