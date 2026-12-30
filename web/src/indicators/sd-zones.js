@@ -11,7 +11,7 @@
 // Higher-timeframe zones (the "master switch") are built from server bars of that timeframe
 // (ctx.htfBars[tfSeconds]), using closed candles only, so they do not repaint.
 
-import { alpha } from "./lib/color.js";
+import { fade } from "./tone.js";
 import { inp } from "./lib/common.js";
 import { atr } from "./lib/math.js";
 import { tradingDay, tradingDayStart } from "./lib/session.js";
@@ -24,7 +24,7 @@ const HTF = [
   { name: "tf240", sec: 14400, label: "4h" },
   { name: "tf1D", sec: 86400, label: "1D" },
 ];
-const GREY = "#B2B5BE";
+const GREY = "theme:muted";
 
 // Zones need a known session calendar for the 4h resample: CME (NQ/GC) or NSE (09:15 IST open).
 export const supportsZonesSymbol = (symbol = "") =>
@@ -189,9 +189,9 @@ export function selectZones(zones, inputs, price) {
 const ZONE_INPUTS = [
   // 1. Zones
   inp.bool("showDemand", "Demand zones", true, "Zones"),
-  inp.color("demandColor", "#22AB94", "Demand colour", "Zones"),
+  inp.color("demandColor", "theme:up", "Demand colour", "Zones"),
   inp.bool("showSupply", "Supply zones", true, "Zones"),
-  inp.color("supplyColor", "#F23645", "Supply colour", "Zones"),
+  inp.color("supplyColor", "theme:down", "Supply colour", "Zones"),
   inp.select("boxType", "Box", "Last base", ["Last base", "Base group"], "Zones"),
   inp.bool("turnBoxes", "Turn boxes (no base, excite against excite)", false, "Zones"),
   inp.bool("noOverlap", "Hide a zone that overlaps an older live zone of the other side", true, "Zones"),
@@ -262,9 +262,9 @@ export const sdZones = {
       if (inputs.lightenThick && Number.isFinite(z.atr) && z.top - z.bot > inputs.thickAtr * z.atr) fillPct *= 0.5;
       result.shapes.push({
         kind: "rect", t: z.t, t2: z.ended ? z.tEnd : null, price: z.top, price2: z.bot,
-        color: alpha(col, fillPct), stroke: inputs.outlineWidth > 0 ? alpha(col, z.own ? 55 : Math.min(60, htfFill * 3)) : null,
+        color: fade(col, fillPct), stroke: inputs.outlineWidth > 0 ? fade(col, z.own ? 55 : Math.min(60, htfFill * 3)) : null,
         width: inputs.outlineWidth,
-        text: inputs.showLabels ? tfLabel(z.tf) : "", textColor: alpha(col, 70),
+        text: inputs.showLabels ? tfLabel(z.tf) : "", textColor: fade(col, 70),
         tooltip: `${tfLabel(z.tf)} ${z.dir > 0 ? "demand" : "supply"} ${z.bot}–${z.top}${z.tested ? " · tested" : " · fresh"}${z.ended ? " · ended" : ""}`,
       });
     }

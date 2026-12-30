@@ -23,12 +23,14 @@ const cases = {
 };
 const output = ([id, inputs]) => INDICATORS[id].compute({ bars, inputs, tick, symbol, chartTf: 60 });
 const marks = r => r.shapes.filter(s => s.kind.startsWith("triangle")).map(s => (s.kind === "triangle-up" ? "+" : "-") + s.i).join(" ");
-const digest = r => createHash("sha256").update(JSON.stringify(r, (k, v) => ArrayBuffer.isView(v) ? Array.from(v, String) : v)).digest("hex").slice(0, 16);
+// Colours are left out: they follow the theme. output-unchanged.test.mjs checks those.
+const COLORS = new Set(["color", "colors", "stroke", "background", "textColor", "accent"]);
+const digest = r => createHash("sha256").update(JSON.stringify(r, (k, v) => COLORS.has(k) ? undefined : ArrayBuffer.isView(v) ? Array.from(v, String) : v)).digest("hex").slice(0, 16);
 const recorded = {
-  v1: ["+62 +72 +85 +94 +102 +153 +165 +207 -275 -283 -294 -302 -313 -364 -377 +410 +429 +471 +487 +495", "bec5cce6f863b212"],
-  v2: ["+74 +84 +93 +100 +105 +110 +164 +223 +231 -313 -364 +408 +467 +493", "51e53a3bc65850ad"],
-  v2AllSetups: ["+62 +66 +72 +74 +84 +85 +93 +94 +100 +105 +106 +110 +153 +158 +164 +165 +170 +207 +223 +231 -275 -282 -286 -294 -301 -306 -313 -364 -377 +408 +410 +429 +467 +471 +487 +493 +495", "34e442dcefe1f2de"],
-  t5: ["+62 +85 +94 +106 +165 -282 -301 -313 -364 +410 +487", "f9dda837b492e5c1"],
+  v1: ["+62 +72 +85 +94 +102 +153 +165 +207 -275 -283 -294 -302 -313 -364 -377 +410 +429 +471 +487 +495", "7e4dd9528ec6e33a"],
+  v2: ["+74 +84 +93 +100 +105 +110 +164 +223 +231 -313 -364 +408 +467 +493", "e2102a37ff8c99f4"],
+  v2AllSetups: ["+62 +66 +72 +74 +84 +85 +93 +94 +100 +105 +106 +110 +153 +158 +164 +165 +170 +207 +223 +231 -275 -282 -286 -294 -301 -306 -313 -364 -377 +408 +410 +429 +467 +471 +487 +493 +495", "56955a4b563aa0ca"],
+  t5: ["+62 +85 +94 +106 +165 -282 -301 -313 -364 +410 +487", "f8de4f4d8d04cb4e"],
 };
 
 for (const [name, spec] of Object.entries(cases)) {

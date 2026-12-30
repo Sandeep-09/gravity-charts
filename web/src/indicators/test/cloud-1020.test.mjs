@@ -6,7 +6,8 @@ import { alpha } from "../lib/color.js";
 import { ema } from "../lib/math.js";
 
 const M = 60000;
-const run = (ctx) => INDICATORS.cloud1020.compute({ tick: 0.25, symbol: "NQZ6", inputs: {}, ...ctx });
+const COLORS = { bullColor: "#00FF8F", bearColor: "#FF4C4C", vwapColor: "#989AA4" };
+const run = (ctx) => INDICATORS.cloud1020.compute({ tick: 0.25, symbol: "NQZ6", ...ctx, inputs: { ...COLORS, ...ctx.inputs } });
 const bar = (t, o, h, l, c, v = 10) => ({ t, o, h, l, c, v, bv: v / 2, sv: v / 2, n: 1 });
 const plot = (res, id) => res.plots.find((p) => p.id === id);
 

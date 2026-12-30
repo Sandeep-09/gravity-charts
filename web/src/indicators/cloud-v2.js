@@ -15,19 +15,20 @@
 
 import { atr, ema } from "./lib/math.js";
 import { alpha } from "./lib/color.js";
+import { fade } from "./tone.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { cloud1020Series } from "./cloud-1020.js";
 import { scanCloudV1 } from "./cloud-v1.js";
 import { liveBook, liveHeatColumns, heatRange } from "./parity-live.js";
 
-const COL_APLUS_L = "#00E676";
-const COL_APLUS_S = "#FF3D57";
-const COL_A_L = "#38BDF8";
-const COL_A_S = "#FB923C";
-const COL_B_L = "#60A5FA";
-const COL_B_S = "#F59E0B";
-const COL_ARMED = "#FACC15";
-const COL_BLOCKED = "#64748B";
+const COL_APLUS_L = "theme:up";
+const COL_APLUS_S = "theme:down";
+const COL_A_L = "theme:line1";
+const COL_A_S = "theme:line2";
+const COL_B_L = "theme:line5";
+const COL_B_S = "theme:line6";
+const COL_ARMED = "theme:warn";
+const COL_BLOCKED = "theme:muted";
 
 const CME_ROOT_RE = /^(M?(?:GC|NQ|ES|YM|RTY|SI|CL|NG|HG|ZB|ZN|ZF|ZT|6E|6J|6B|6A|6C|ZC|ZS|ZW))(?:[FGHJKMNQUVXZ]\d{1,2}|\.v\.\d+)?$/i;
 
@@ -1140,16 +1141,16 @@ function makeCloudInputs({
     // EMAs & Cloud
     inp.num("ema10Period", "EMA 10 Length", 10, { min: 1, max: 500, step: 1, group: "EMAs" }),
     inp.num("ema20Period", "EMA 20 Length (Trail Line)", 20, { min: 1, max: 500, step: 1, group: "EMAs" }),
-    inp.color("ema10Color", "#089981", "EMA 10 Color", "EMAs"),
-    inp.color("ema20Color", "#F23645", "EMA 20 Color", "EMAs"),
+    inp.color("ema10Color", "theme:line1", "EMA 10 Color", "EMAs"),
+    inp.color("ema20Color", "theme:line2", "EMA 20 Color", "EMAs"),
     inp.bool("showEmas", "Show EMA 10 / 20", true, "EMAs"),
 
     inp.num("cloudFastPeriod", "Cloud Fast EMA (3x)", 30, { min: 1, max: 500, step: 1, group: "Cloud" }),
     inp.num("cloudSlowPeriod", "Cloud Slow EMA (3x)", 60, { min: 1, max: 500, step: 1, group: "Cloud" }),
     inp.num("smoothPeriod", "Cloud Smoothing EMA", 2, { min: 1, max: 50, step: 1, group: "Cloud" }),
-    inp.color("cloudLineColor", "#888888", "Cloud Line Color", "Cloud"),
-    inp.color("bullColor", "#00FF8F", "Bullish Cloud Color", "Cloud"),
-    inp.color("bearColor", "#FF4C4C", "Bearish Cloud Color", "Cloud"),
+    inp.color("cloudLineColor", "theme:muted", "Cloud Line Color", "Cloud"),
+    inp.color("bullColor", "theme:up", "Bullish Cloud Color", "Cloud"),
+    inp.color("bearColor", "theme:down", "Bearish Cloud Color", "Cloud"),
     inp.num("cloudOpacity", "Cloud Opacity %", 20, { min: 0, max: 100, step: 1, group: "Cloud" }),
     inp.bool("showCloud", "Show Cloud Fill", true, "Cloud"),
     inp.bool("showCloudLines", "Show Cloud Border Lines", false, "Cloud"),
@@ -1202,7 +1203,7 @@ function makeCloudInputs({
     inp.bool("showVwap", "Show Session VWAP", true, "VWAP"),
     inp.bool("useVwapFilter", "Use VWAP Alignment Filter", false, "VWAP"),
     inp.select("vwapAnchor", "VWAP Anchor", "Session", ["Session", "Week", "Month"], "VWAP"),
-    inp.color("vwapColor", "#989AA4", "VWAP Color", "VWAP"),
+    inp.color("vwapColor", "theme:line8", "VWAP Color", "VWAP"),
     inp.num("vwapOpacity", "VWAP Opacity %", 80, { min: 0, max: 100, step: 1, group: "VWAP" }),
 
     // Session & Volatility
@@ -1266,8 +1267,8 @@ function renderCloudV2({ bars, inputs, tick, symbol, chartTf, htfBars, heat, boo
   }
 
   if (inputs.showHtfLines) {
-    r.plots.push(line("htfFast", "1H EMA Fast", htf.fast, "#FACC15", Math.max(1, inputs.width), { ...sm, dash: true, priceLabel: false }));
-    r.plots.push(line("htfSlow", "1H EMA Slow", htf.slow, "#A855F7", Math.max(1, inputs.width), { ...sm, dash: true, priceLabel: false }));
+    r.plots.push(line("htfFast", "1H EMA Fast", htf.fast, "theme:line3", Math.max(1, inputs.width), { ...sm, dash: true, priceLabel: false }));
+    r.plots.push(line("htfSlow", "1H EMA Slow", htf.slow, "theme:line4", Math.max(1, inputs.width), { ...sm, dash: true, priceLabel: false }));
   }
 
   if (inputs.showVwap) {
@@ -1302,8 +1303,8 @@ function renderCloudV2({ bars, inputs, tick, symbol, chartTf, htfBars, heat, boo
           position: s.dir > 0 ? "below" : "above",
           text: s.badge,
           textSize: 10,
-          textColor: s.armed ? "#0F172A" : "#FFFFFF",
-          background: alpha(s.color, s.grade === "A+" || s.armed ? 94 : 84),
+          textColor: "theme:bg",
+          background: fade(s.color, s.grade === "A+" || s.armed ? 94 : 84),
           color: s.color,
           tooltip: s.tooltip,
           accent: s.color,
@@ -1325,8 +1326,8 @@ function renderCloudV2({ bars, inputs, tick, symbol, chartTf, htfBars, heat, boo
           position: s.dir > 0 ? "below" : "above",
           text: s.badge,
           textSize: 9,
-          textColor: "#CBD5E1",
-          background: alpha(COL_BLOCKED, 55),
+          textColor: "theme:text",
+          background: fade(COL_BLOCKED, 55),
           color: COL_BLOCKED,
           tooltip: s.tooltip,
           accent: COL_BLOCKED,
@@ -1339,11 +1340,11 @@ function renderCloudV2({ bars, inputs, tick, symbol, chartTf, htfBars, heat, boo
       const endI = Math.min(bars.length - 1, Math.max(lastSig.i + 1, bars.length - 1));
       if (bars.length - 1 - lastSig.i <= 120) {
         const planLines = [
-          { px: lastSig.entry, col: alpha(lastSig.armed ? COL_ARMED : "#E2E8F0", 80), dash: [4, 4] },
-          { px: lastSig.sl, col: alpha("#FF5252", 85), dash: [5, 3] },
-          { px: lastSig.tp1Swing, col: alpha("#F59E0B", 85), dash: [2, 3] },
-          { px: lastSig.ctc, col: alpha("#38BDF8", 80), dash: [3, 4] },
-          { px: lastSig.tpCap, col: alpha("#00E676", 75), dash: [6, 4] },
+          { px: lastSig.entry, col: fade(lastSig.armed ? COL_ARMED : "theme:text", 80), dash: [4, 4] },
+          { px: lastSig.sl, col: "theme:down/85", dash: [5, 3] },
+          { px: lastSig.tp1Swing, col: "theme:line2/85", dash: [2, 3] },
+          { px: lastSig.ctc, col: "theme:line1/80", dash: [3, 4] },
+          { px: lastSig.tpCap, col: "theme:up/75", dash: [6, 4] },
         ];
         for (const pl of planLines) {
           if (!Number.isFinite(pl.px)) continue;

@@ -1,13 +1,15 @@
 // W3 parity indicators: moving-average ribbon, cumulative session returns and key price levels.
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
+import { colorList } from "./tone.js";
 import { movingAverage, nan, shiftBack, source } from "./lib/math.js";
 import { anchoredPeriods, barOpens, barStep, fillWindow, priorPeriods, sessionHistory } from "./lib/coverage.js";
 import { tickDecimals } from "./lib/format.js";
 import { sessionProfileRange } from "../data/session-profile.js";
 import { symbolMeta } from "../util.js";
 
-const PALETTE = ["#d97757", "#e0af68", "#9ece6a", "#73daca", "#7aa2f7", "#bb9af7", "#f7768e", "#c0caf5"];
+const CYCLE = ["line7", "line2", "line3", "line5", "line1", "line4", "line6", "line8"];
+const cycle = (name) => colorList(...CYCLE.map((role, k) => [`theme:${role}`, `${name} ${k + 1}`]));
 
 // ------------------------------------------------------------------ MA Ribbon
 
@@ -16,7 +18,7 @@ export const maRibbon = {
   titleInputs: ["type", "fast", "slow"],
   description: "A ladder of moving averages from the fast length to the slow length, drawn as a ribbon. Each line uses the same average type and source; the fill fades through the ribbon.",
   inputs: [
-    inp.colors(PALETTE, "Colors"),
+    cycle("Average"),
     inp.width(),
     inp.select("type", "Average type", "EMA", ["SMA", "EMA", "WMA", "HMA", "RMA", "VWMA"]),
     inp.num("fast", "Fast length", 5, { min: 1, max: 500, step: 1, group: "Lengths" }),
@@ -64,7 +66,7 @@ export const sessionReturns = {
   titleInputs: ["anchor"],
   description: "Percent return accumulated inside each trading period and reset when the next one starts. Colours cycle per session so consecutive sessions stay distinguishable.",
   inputs: [
-    inp.colors(PALETTE, "Colors"),
+    cycle("Session"),
     inp.width(),
     inp.select("anchor", "Reset", "Session", ["Session", "Week"]),
     inp.select("mode", "Measure from", "Session open", ["Session open", "Prior close"]),
@@ -96,7 +98,7 @@ export const sessionReturns = {
     // Shapes on a pane are uncommon; only add them when the user asks for session marks.
     if (!inputs.showLabels) r.shapes = [];
     r.plots.push(line("return", "Session return %", values, pick(inputs.colors, 0), inputs.width, { colors, breaks }));
-    r.levels.push({ value: 0, color: "rgba(152,154,164,0.55)", dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/55", dash: true });
     return r;
   },
 };
@@ -163,7 +165,7 @@ export const keyLevels = {
   description: "Prior day, week and month high/low/close, the overnight high and low, the regular-session open and the initial balance. Levels develop from observed bars only and never use future data. Where the chart's bars cannot show a level exactly it is read from 1-minute or hourly history, or left out.",
   entryMinutes: sessionHistory({ minutes: true, hours: true }),
   inputs: [
-    inp.colors(["#d6a45c", "#7aa2f7", "#bb9af7", "#e0af68", "#9ece6a", "#73daca"], "Colors"),
+    colorList(["theme:line7", "Prior highs"], ["theme:line1", "Prior lows"], ["theme:line4", "Prior closes"], ["theme:line2", "Overnight range"], ["theme:line3", "Regular open"], ["theme:line5", "Initial balance"]),
     inp.width(),
     inp.bool("showPDH", "Prior day high", true, "Prior periods"),
     inp.bool("showPDL", "Prior day low", true, "Prior periods"),

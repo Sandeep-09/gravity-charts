@@ -7,17 +7,19 @@
 //   6. MT - Auction Imbalance               [id: "mt_imbalance"]
 //   7. MT - All Setups (Combined)           [id: "mt_all"]
 
-import { alpha } from "./lib/color.js";
+import { pick } from "./lib/color.js";
 import { emptyResult, inp } from "./lib/common.js";
+import { flowMissing, needing } from "./availability.js";
+import { colorList, fade } from "./tone.js";
 import { atr, sma, source } from "./lib/math.js";
 
-const COL_LONG = "#22AB94";
-const COL_SHORT = "#F23645";
-const COL_NEUTRAL = "#E0AF68";
-const COL_UNWIND = "#BB9AF7";
-const COL_KAR = "#7AA2F7";
-const COL_AD = "#73DACA";
-const GREY = "#989AA4";
+// Each strategy marks its setups in one of these; the settings can replace any of them.
+const COL_LONG = "theme:up";
+const COL_SHORT = "theme:down";
+const COL_NEUTRAL = "theme:line2";
+const COL_UNWIND = "theme:line4";
+const COL_KAR = "theme:line1";
+const COL_AD = "theme:line5";
 
 /** Default footprint row size in price points for each root symbol (matches GoCharting 5m settings). */
 export function defaultRowStepPoints(symbol = "", tick = 0.25) {
@@ -525,8 +527,9 @@ export function scanMomentradeSetups(bars, tick, symbol, inputs) {
   return setups;
 }
 
-function renderSetupsToResult(setups, bars, inputs) {
+function renderSetupsToResult(setups, bars, inputs, tones) {
   const r = emptyResult();
+  const own = (tone) => pick(inputs.colors, tones.findIndex(([c]) => c === tone));
   const kept = setups.slice(-(inputs.maxSetups || 80));
   const tfMs = bars.length > 1 ? Math.max(60000, bars[bars.length - 1].t - bars[bars.length - 2].t) : 300000;
 
@@ -539,7 +542,7 @@ function renderSetupsToResult(setups, bars, inputs) {
     else if (sim.status === "breakeven") { be++; totalPts += sim.pts; totalR += sim.rMult; }
 
     const tEnd = sim.tEnd || (bars[Math.min(bars.length - 1, s.i + 12)]?.t ?? s.t + 10 * tfMs);
-    const col = s.dir > 0 ? COL_LONG : COL_SHORT;
+    const col = own(s.color);
     const outcomeTag = sim.status === "win" ? `✓ +${sim.rMult.toFixed(1)}R (+${sim.pts.toFixed(1)}p)`
       : sim.status === "loss" ? `✗ ${sim.rMult.toFixed(1)}R (${sim.pts.toFixed(1)}p)`
       : sim.status === "breakeven" ? `= BE (1:1 hit)`
@@ -553,11 +556,11 @@ function renderSetupsToResult(setups, bars, inputs) {
         t2: tEnd,
         price: s.zoneTop,
         price2: s.zoneBot,
-        color: alpha(s.color || col, sim.status === "pending" || sim.status === "active" ? 24 : 14),
-        stroke: alpha(s.color || col, 65),
+        color: fade(col, sim.status === "pending" || sim.status === "active" ? 24 : 14),
+        stroke: fade(col, 65),
         width: 1,
         text: `${s.subtype} · ${outcomeTag}`,
-        textColor: alpha(s.color || col, 90),
+        textColor: fade(col, 90),
         tooltip: `${s.subtype} (${s.dir > 0 ? "LONG" : "SHORT"})\nEntry: ${s.entry.toFixed(2)} | SL: ${s.sl.toFixed(2)}\nStatus: ${outcomeTag}`,
       });
     }
@@ -571,8 +574,8 @@ function renderSetupsToResult(setups, bars, inputs) {
         position: s.dir > 0 ? "below" : "above",
         text: `${s.subtype} ${s.dir > 0 ? "▲" : "▼"}`,
         textSize: 10,
-        textColor: "#ffffff",
-        background: alpha(s.color || col, 88),
+        textColor: "theme:bg",
+        background: fade(col, 88),
         tooltip: `${s.subtype} (${s.dir > 0 ? "LONG" : "SHORT"})\nEntry: ${s.entry.toFixed(2)} | SL: ${s.sl.toFixed(2)}\n${outcomeTag}`,
       });
     }
@@ -584,7 +587,7 @@ function renderSetupsToResult(setups, bars, inputs) {
         t2: tEnd,
         price: s.sl,
         price2: s.sl,
-        color: alpha(COL_SHORT, 70),
+        color: fade(own(COL_SHORT), 70),
         width: 1,
         dash: [4, 4],
       });
@@ -613,6 +616,10 @@ function renderSetupsToResult(setups, bars, inputs) {
   return r;
 }
 
+const STOP = [COL_SHORT, "Stop line"];
+const LONG_SHORT = [[COL_LONG, "Long"], [COL_SHORT, "Short and stop line"]];
+const ALL_TONES = [...LONG_SHORT, [COL_KAR, "Key auction reversal"], [COL_AD, "Range breakout"], [COL_UNWIND, "Delta unwinding"], [COL_NEUTRAL, "Failed breakout"]];
+
 const COMMON_INPUTS = [
   inp.num("rowPoints", "Footprint row size in points (0 = Auto)", 0, { min: 0, max: 100, step: 0.25, group: "Footprint Grid" }),
   inp.num("darkRatio", "Dark pocket delta threshold (0-1)", 0.55, { min: 0.2, max: 0.95, step: 0.05, group: "Footprint Grid" }),
@@ -625,7 +632,7 @@ const COMMON_INPUTS = [
   inp.num("calcBars", "Lookback bars", 3000, { min: 200, max: 20000, step: 200, group: "Display" }),
 ];
 
-function makeSingleStrategyIndicator({ id, title, description, flag, extraInputs = [] }) {
+function makeSingleStrategyIndicator({ id, title, description, flag, tones, extraInputs = [] }) {
   return {
     id,
     title,
@@ -633,8 +640,8 @@ function makeSingleStrategyIndicator({ id, title, description, flag, extraInputs
     position: "overlay",
     needs: ["bars", "footprint"],
     description,
-    inputs: [...extraInputs, ...COMMON_INPUTS],
-    compute({ bars, inputs, tick, symbol }) {
+    inputs: [colorList(...tones), ...extraInputs, ...COMMON_INPUTS],
+    compute: needing(flowMissing, ({ bars, inputs, tick, symbol }) => {
       const flags = {
         enableIdc: false,
         enableKar: false,
@@ -645,8 +652,8 @@ function makeSingleStrategyIndicator({ id, title, description, flag, extraInputs
         [flag]: true,
       };
       const setups = scanMomentradeSetups(bars, tick, symbol, { ...inputs, ...flags });
-      return renderSetupsToResult(setups, bars, inputs);
-    },
+      return renderSetupsToResult(setups, bars, inputs, tones);
+    }),
   };
 }
 
@@ -654,6 +661,7 @@ export const mtIdc = makeSingleStrategyIndicator({
   id: "mt_idc",
   title: "MT - Initiative Drive (IDC)",
   flag: "enableIdc",
+  tones: LONG_SHORT,
   description: "Momentrade Initiative Drive Candle (A-Type contrarian pocket, B-Type rejection pocket, and Multi-PP dark green/red setups) with 1:1 SL-to-cost and single-timeframe trailing.",
   extraInputs: [
     inp.num("idcBodyRatio", "Min body / range ratio", 0.68, { min: 0.4, max: 0.95, step: 0.02, group: "IDC Rules" }),
@@ -666,6 +674,7 @@ export const mtKar = makeSingleStrategyIndicator({
   id: "mt_kar",
   title: "MT - Key Auction Reversal (KAR)",
   flag: "enableKar",
+  tones: [[COL_KAR, "Setups"], STOP],
   description: "Momentrade Key Auction Reversal (V-Bottom & Inverted-V Top): exact price-level matching of Dark Green accumulation and Dark Red distribution with light exhaustion at the extreme.",
 });
 
@@ -673,6 +682,7 @@ export const mtRangeBreakout = makeSingleStrategyIndicator({
   id: "mt_ad_123",
   title: "MT - Range Breakout (A&D / 1-2-3)",
   flag: "enableAd",
+  tones: [[COL_AD, "Setups"], STOP],
   description: "Momentrade Accumulation & Distribution (A&D) / 1-2-3 Range Breakout: overlapping consolidation + >=50% volume drop (absorption) + running Net Delta (CVD) directional breakout.",
 });
 
@@ -680,6 +690,7 @@ export const mtDeltaUnwind = makeSingleStrategyIndicator({
   id: "mt_unwind",
   title: "MT - Delta Unwinding",
   flag: "enableUnwind",
+  tones: [[COL_UNWIND, "Setups"], STOP],
   description: "Momentrade Delta Unwinding: detects when price retests an Initiative Drive (ID) HVN/Pocket and prints opposite dark delta at the HVN while breaking the pocket.",
 });
 
@@ -687,6 +698,7 @@ export const mtFailedBreakout = makeSingleStrategyIndicator({
   id: "mt_fbo",
   title: "MT - Failed Breakout",
   flag: "enableFbo",
+  tones: [[COL_NEUTRAL, "Setups"], STOP],
   description: "Momentrade Failed Breakout Strategy: high-volume sweep of a 10-bar swing high/low with trapped dark delta in the wick that closes back inside the range.",
 });
 
@@ -694,6 +706,7 @@ export const mtAuctionImbalance = makeSingleStrategyIndicator({
   id: "mt_imbalance",
   title: "MT - Auction Imbalance",
   flag: "enableImb",
+  tones: LONG_SHORT,
   description: "Momentrade Auction Imbalance Strategy: 3+ stacked diagonal footprint imbalances expanding with volume & delta, projecting a pullback entry zone.",
   extraInputs: [
     inp.num("imbRatio", "Diagonal imbalance ratio", 3.0, { min: 1.5, max: 10.0, step: 0.5, group: "Imbalance Rules" }),
@@ -708,6 +721,7 @@ export const mtCombined = {
   needs: ["bars", "footprint"],
   description: "All 6 Momentrade Order Flow & Footprint strategies in one combined overlay with individual strategy toggles and live RR readout table.",
   inputs: [
+    colorList(...ALL_TONES),
     inp.bool("enableIdc", "1. Initiative Drive (IDC)", true, "Strategies"),
     inp.bool("enableKar", "2. Key Auction Reversal (KAR)", true, "Strategies"),
     inp.bool("enableAd", "3. Range Breakout (A&D / 1-2-3)", true, "Strategies"),
@@ -716,10 +730,10 @@ export const mtCombined = {
     inp.bool("enableImb", "6. Auction Imbalance", true, "Strategies"),
     ...COMMON_INPUTS,
   ],
-  compute({ bars, inputs, tick, symbol }) {
+  compute: needing(flowMissing, ({ bars, inputs, tick, symbol }) => {
     const setups = scanMomentradeSetups(bars, tick, symbol, inputs);
-    return renderSetupsToResult(setups, bars, inputs);
-  },
+    return renderSetupsToResult(setups, bars, inputs, ALL_TONES);
+  }),
 };
 
 export const momentradeIndicators = [

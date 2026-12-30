@@ -4,10 +4,9 @@
 // of drawing a flat line.
 import { pick } from "./lib/color.js";
 import { emptyResult, inp, line, noteBox } from "./lib/common.js";
+import { colorList } from "./tone.js";
 import { nan, sma } from "./lib/math.js";
 import { cotSeries, fredSeries, volIndexSeries } from "./parity-live.js";
-
-const PALETTE = ["#d97757", "#7aa2f7", "#9ece6a", "#e0af68"];
 
 /** Value of the newest observation at or before each bar time (step series). */
 export function mapObservations(bars, points) {
@@ -34,7 +33,7 @@ export const volatilityIndex = {
   description: "Cboe's daily volatility index for the underlying: VXN for the Nasdaq-100 and GVZ for gold. The server caches the public daily CSV for six hours; no value is invented when the feed is unavailable.",
   inputs: [
     inp.select("series", "Index", "Auto", ["Auto", "VXN", "GVZ"], "Source"),
-    inp.colors(PALETTE, "Colors"),
+    colorList(["theme:line7", "Index"], ["theme:line1", "Average"]),
     inp.width(),
     inp.num("length", "Average length", 20, { min: 2, max: 200, step: 1, group: "Display" }),
     inp.bool("showMA", "Average line", true, "Display"),
@@ -67,7 +66,7 @@ export const cotNetPosition = {
   description: "CFTC Commitments of Traders, legacy futures-only, once a week: non-commercial net, commercial net and total open interest. The report date is placed on the chart; it is not the release time.",
   inputs: [
     inp.num("weeks", "Weeks shown", 52, { min: 4, max: 260, step: 4, group: "Range" }),
-    inp.colors(["#d97757", "#7aa2f7", "#e0af68"], "Colors"),
+    colorList(["theme:line7", "Non-commercial net"], ["theme:line1", "Commercial net"], ["theme:line2", "Open interest"]),
     inp.width(),
     inp.bool("showNonComm", "Non-commercial net", true, "Series"),
     inp.bool("showComm", "Commercial net", true, "Series"),
@@ -88,7 +87,7 @@ export const cotNetPosition = {
     if (inputs.showNonComm) r.plots.push(line("noncomm", "Non-commercial net", nonComm, pick(inputs.colors, 0), inputs.width));
     if (inputs.showComm) r.plots.push(line("comm", "Commercial net", comm, pick(inputs.colors, 1), inputs.width));
     if (inputs.showOI) r.plots.push(line("oi", "Open interest", oi, pick(inputs.colors, 2), Math.max(1, inputs.width - 0.5)));
-    r.levels.push({ value: 0, color: "rgba(152,154,164,0.5)", dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/50", dash: true });
     const last = pts[pts.length - 1];
     r.status = `CFTC legacy futures-only · ${new Date(last[0]).toISOString().slice(0, 10)}`;
     return r;
@@ -100,7 +99,7 @@ export const openInterest = {
   id: "openinterest", title: "Open Interest", group: "Order Flow", position: "pane", needs: ["bars", "external"],
   description: "Total futures open interest from the CFTC Commitments of Traders report, all expiries combined. It is counted once a week, normally on Tuesday, and published days later, so it is not live or daily. Each value starts at its report date, not its release time. Available for NQ and GC.",
   inputs: [
-    inp.colors(["#e0af68"], "Colors"),
+    colorList(["theme:line2", "Open interest"]),
     inp.width(),
   ],
   compute({ bars, inputs, ext, symbol }) {
@@ -135,7 +134,7 @@ export const economicSeries = {
   inputs: [
     inp.select("series", "FRED series", "DGS10", FRED_SERIES, "Source"),
     inp.select("mode", "Transform", "Level", ["Level", "Change", "Percent change"], "Source"),
-    inp.colors(["#7aa2f7", "#e0af68"], "Colors"),
+    colorList(["theme:line1", "Series"], ["theme:line2", "Average"]),
     inp.width(),
     inp.num("length", "Average length", 20, { min: 2, max: 200, step: 1, group: "Display" }),
     inp.bool("showMA", "Average line", true, "Display"),
@@ -163,7 +162,7 @@ export const economicSeries = {
     const values = mapObservations(bars, pts);
     r.plots.push(line(id, id, values, pick(inputs.colors, 0), inputs.width, { priceLabel: false, type: "step" }));
     if (inputs.showMA) r.plots.push(line("ma", "Average", sma(values, Math.round(inputs.length)), pick(inputs.colors, 1), inputs.width + 0.5, { priceLabel: false }));
-    r.levels.push({ value: 0, color: "rgba(152,154,164,0.45)", dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/45", dash: true });
     r.status = `FRED ${id} · ${data.points.length} observations`;
     return r;
   },

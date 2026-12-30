@@ -103,8 +103,8 @@ export const bigTrades = {
     inp.num("bubble_size", "Bubble size", 5, { min: 1, max: 10, step: 1, group: "Style" }),
     inp.num("opacity", "Opacity", 30, { min: 10, max: 80, step: 1, group: "Style" }),
     inp.select("show_size", "Show size", "Big bubbles", ["Off", "Big bubbles", "All"], "Style"),
-    inp.color("buy_color", "#27a69a", "Buy", "Style"),
-    inp.color("sell_color", "#f05351", "Sell", "Style"),
+    inp.color("buy_color", "theme:up", "Buy", "Style"),
+    inp.color("sell_color", "theme:down", "Sell", "Style"),
     inp.select("position", "Position", "Candle center", ["Candle center", "Trade time"], "Style"),
   ],
   compute({ bars, inputs, trades, tick }) {
@@ -151,7 +151,7 @@ export const bigTrades = {
           i, t: tr.t, atTime, price: tr.price, size: d,
           color: fill[tr.side],
           stroke: stroke ? stroke[tr.side] : undefined, strokeWidth: edge,
-          text: showText ? fmtSize(tr.size) : "", textColor: "#ffffff", textSize: Math.max(10, Math.min(13, Math.round(d * 0.32))),
+          text: showText ? fmtSize(tr.size) : "", textColor: "theme:text", textSize: Math.max(10, Math.min(13, Math.round(d * 0.32))),
           tooltip, side: tr.side, qty: tr.size, fills: tr.fills,
         });
       });
@@ -248,12 +248,12 @@ export const volumeBubbles = {
     inp.bool("use_glow", "Neon Glow (circle)", false, "4. Style"),
     inp.bool("flat_colors", "Flat Buy/Sell Colors (one per side, ignore tiers)", false, "4. Style"),
     inp.bool("show_table", "Show Stats Table", true, "4. Style"),
-    inp.color("buy1", "#3fb8a0", "Buy  Tier 1 (Low)", "5. Colors"),
-    inp.color("buy2", "#1fd6a6", "Buy  Tier 2 (Mid)", "5. Colors"),
-    inp.color("buy3", "#00ff9c", "Buy  Tier 3 (High)", "5. Colors"),
-    inp.color("sell1", "#c76b80", "Sell Tier 1 (Low)", "5. Colors"),
-    inp.color("sell2", "#ff5b7f", "Sell Tier 2 (Mid)", "5. Colors"),
-    inp.color("sell3", "#ff2db4", "Sell Tier 3 (High)", "5. Colors"),
+    inp.color("buy1", "theme:up/55", "Buy  Tier 1 (Low)", "5. Colors"),
+    inp.color("buy2", "theme:up/78", "Buy  Tier 2 (Mid)", "5. Colors"),
+    inp.color("buy3", "theme:up", "Buy  Tier 3 (High)", "5. Colors"),
+    inp.color("sell1", "theme:down/55", "Sell Tier 1 (Low)", "5. Colors"),
+    inp.color("sell2", "theme:down/78", "Sell Tier 2 (Mid)", "5. Colors"),
+    inp.color("sell3", "theme:down", "Sell Tier 3 (High)", "5. Colors"),
   ],
   compute({ bars, inputs, trades, tick }) {
     const r = emptyResult();
@@ -268,6 +268,7 @@ export const volumeBubbles = {
     const auto = inputs.use_absolute && given.some((a) => a < 0) ? autoVolumeFloors(vol) : null;
     const floor = (k, i) => (given[k] < 0 ? (auto ? auto[k][i] : NaN) : given[k] * unit);
     const buckets = bucketVolumes(bars, trades, tick, inputs.ticks_per_bar);
+    if (!buckets.size) r.reason = "needs-trades";
     const k = inputs.ticks_per_bar;
     const fillPct = Math.round(inputs.fill_op * 100);
     const tierInfo = (i) => {
@@ -302,11 +303,11 @@ export const volumeBubbles = {
         const modeTxt = inputs.use_absolute ? fmtVol(total) : `z=${Math.round(z * 10) / 10}`;
         const tooltip = `${modeTxt}  ${isBuy ? "BUY" : "SELL"}  #${rank + 1}  ${Math.round(share * 100)}%`;
         const font = Math.round(inputs.font_size * tierMult);
-        const common = { i, t: bars[i].t, price, text: fmtVol(c.v), textColor: "#ffffff", textSize: font, tooltip, tier, side: isBuy ? 1 : -1, qty: c.v };
+        const common = { i, t: bars[i].t, price, text: fmtVol(c.v), textColor: "theme:text", textSize: font, tooltip, tier, side: isBuy ? 1 : -1, qty: c.v };
         if (inputs.style === "circle") {
           r.shapes.push({ ...common, kind: "circle", size: (6 + share * 22) * tierMult, color: alpha(color, fillPct), glow: inputs.use_glow ? 12 : 0 });
         } else {
-          r.shapes.push({ ...common, kind: "label", size: font, color: "#ffffff", background: alpha(color, fillPct), position: "center" });
+          r.shapes.push({ ...common, kind: "label", size: font, color: "theme:text", background: alpha(color, fillPct), position: "center" });
         }
       }
     }
