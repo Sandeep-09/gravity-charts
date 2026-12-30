@@ -268,6 +268,7 @@ export const volumeBubbles = {
     const auto = inputs.use_absolute && given.some((a) => a < 0) ? autoVolumeFloors(vol) : null;
     const floor = (k, i) => (given[k] < 0 ? (auto ? auto[k][i] : NaN) : given[k] * unit);
     const buckets = bucketVolumes(bars, trades, tick, inputs.ticks_per_bar);
+    if (!buckets.size) r.reason = "needs-trades";
     const k = inputs.ticks_per_bar;
     const fillPct = Math.round(inputs.fill_op * 100);
     const tierInfo = (i) => {

@@ -4,6 +4,7 @@
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { colorList } from "./tone.js";
+import { flowMissing, needing, volumeMissing } from "./availability.js";
 import { nan, sma, source } from "./lib/math.js";
 import { anchoredPeriods } from "./lib/coverage.js";
 
@@ -153,7 +154,7 @@ export const cvdDominance = {
     inp.num("threshold", "Strong flow level", 25, { min: 1, max: 100, step: 1, group: "Levels" }),
     inp.bool("showZone", "Zone", true, "Levels"),
   ],
-  compute({ bars, inputs }) {
+  compute: needing(flowMissing, ({ bars, inputs }) => {
     const n = bars.length;
     const r = emptyResult();
     const buy = new Float64Array(n), sell = new Float64Array(n);
@@ -181,7 +182,7 @@ export const cvdDominance = {
     if (inputs.showZone) r.fills.push({ from: inputs.threshold, to: -inputs.threshold, color: alpha(pick(inputs.colors, 2), 4) });
     r.status = "Rolling aggressor share · captured flow";
     return r;
-  },
+  }),
 };
 
 // ------------------------------------------------------------------ Volume ratio
@@ -198,7 +199,7 @@ export const volumeRatio = {
     inp.select("mode", "Mode", "Ratio", ["Ratio", "Percent"]),
     inp.bool("showZone", "Highlight below average", true, "Display"),
   ],
-  compute({ bars, inputs }) {
+  compute: needing(volumeMissing, ({ bars, inputs }) => {
     const n = bars.length;
     const r = emptyResult();
     const vol = source(bars, "volume");
@@ -219,7 +220,7 @@ export const volumeRatio = {
     r.levels.push({ value: one, color: "theme:muted/55", dash: true });
     if (inputs.showZone) r.fills.push({ from: one, to: 0, color: alpha(pick(inputs.colors, 1), 4) });
     return r;
-  },
+  }),
 };
 
 export const flowParityIndicators = [cvdBySize, cvdDominance, volumeRatio];

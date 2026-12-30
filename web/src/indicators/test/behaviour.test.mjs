@@ -23,7 +23,7 @@ test("Volume Delta is bv - sv per bar, coloured by sign", () => {
   const bars = [bar(0, 1, 10, 8, 2), bar(M, 1, 10, 3, 7)];
   const p = run("delta", { bars }).plots[0];
   assert.deepEqual([...p.values], [6, -4]);
-  assert.deepEqual(p.colors, ["#26A69A", "#EF5350"]);
+  assert.deepEqual(p.colors, ["theme:up", "theme:down"]);
 });
 
 test("VWAP: session anchored, volume-weighted standard deviation bands", () => {

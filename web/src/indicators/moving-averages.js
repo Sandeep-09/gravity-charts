@@ -4,6 +4,7 @@ import { ema, hullMa, shiftBack, sma, source, wma, vwma } from "./lib/math.js";
 import { pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { colorList } from "./tone.js";
+import { needing, volumeMissing } from "./availability.js";
 
 export { hullMa };
 
@@ -42,6 +43,6 @@ export const hma_ = {
 export const vwma_ = {
   id: "vwma", title: "VWMA", group: "Moving Averages", position: "overlay", needs: ["bars"], titleInputs: ["period", "source"],
   inputs: [colorList(["theme:line3", "Average"]), inp.width(), inp.num("period", "Period", 20, { min: 1, step: 1 }), offsetInput(), inp.smooth(), inp.source()],
-  compute: ({ bars, inputs }) =>
-    single("vwma", "VWMA", shiftBack(vwma(source(bars, inputs.source), source(bars, "volume"), inputs.period), inputs.offset), inputs),
+  compute: needing(volumeMissing, ({ bars, inputs }) =>
+    single("vwma", "VWMA", shiftBack(vwma(source(bars, inputs.source), source(bars, "volume"), inputs.period), inputs.offset), inputs)),
 };

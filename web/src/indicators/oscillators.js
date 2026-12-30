@@ -5,6 +5,7 @@ import { ema, highest, highestBars, lowest, lowestBars, nan, rma, sma, source, s
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, extremeColors, inp, levelBlock, levelInputs, line, smoothingBlock, smoothingInputs } from "./lib/common.js";
 import { colorList } from "./tone.js";
+import { needing, volumeMissing } from "./availability.js";
 
 /** Wilder RSI of a series (SMA-seeded RMA of gains and losses); a window with no loss reads 100. */
 export function rsiSeries(src, p) {
@@ -155,7 +156,7 @@ export const mfi = {
     colorList(["theme:line4", "MFI and zone"], ["theme:line2", "Average"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"]), inp.width(1, "Line Width"), inp.num("period", "Period", 14, { min: 1, step: 1 }),
     inp.smooth(), inp.source(), ...levelInputs(80, 20), ...smoothingInputs(),
   ],
-  compute({ bars, inputs }) {
+  compute: needing(volumeMissing, ({ bars, inputs }) => {
     const c = inputs.colors;
     const p = inputs.period;
     const tp = typicalPrice(bars, source(bars, inputs.source));
@@ -176,7 +177,7 @@ export const mfi = {
       if (i >= p) v[i] = sn === 0 ? 100 : 100 - 100 / (1 + sp / sn);
     }
     return oscillator({ id: "mfi", title: "MFI", values: v, bars, inputs, base: pick(c, 0), bull: pick(c, 2), bear: pick(c, 3), middle: 50, maColor: pick(c, 1), prefix: "MFI", width: inputs.width });
-  },
+  }),
 };
 
 export const momentum = {

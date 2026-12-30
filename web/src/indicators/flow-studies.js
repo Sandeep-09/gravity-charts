@@ -2,6 +2,7 @@ import { inp, emptyResult, line } from './lib/common.js';
 import { anchoredPeriods, barStep } from './lib/coverage.js';
 import { nan } from './lib/math.js';
 import { colorList } from './tone.js';
+import { flowMissing, needing } from './availability.js';
 import { rowImbalance, IMB_RATIO, IMB_MIN } from '../chart/footprint-imbalance.js';
 import { groupPriceRows } from '../chart/footprint-grid.js';
 import { studyDefaults } from '../chart/studies.js';
@@ -10,18 +11,18 @@ const captured = b => b.flowCoverage !== 'unavailable' && Number.isFinite(b.bv) 
 export const deltaPercent = {
   id:'deltapercent',title:'Delta / Captured Volume %',group:'Order Flow',position:'pane',needs:['bars'],inputs:[colorList(['theme:up', 'Buy'], ['theme:down', 'Sell'])],
   description:'Buy minus sell divided by captured classified volume. Dhan sides are quote-derived estimates; broker-only bars remain empty.',
-  compute({bars,inputs}) { const r=emptyResult(),v=Float64Array.from(bars,b=>captured(b)&&b.bv+b.sv>0?100*(b.bv-b.sv)/(b.bv+b.sv):NaN);
-    r.plots.push({id:'percent',title:'Delta %',type:'histogram',values:v,color:inputs.colors[0],colors:Array.from(v,x=>inputs.colors[x>=0?0:1])});r.levels.push({value:0,color:'theme:muted/70'});return r; }
+  compute: needing(flowMissing, ({bars,inputs}) => { const r=emptyResult(),v=Float64Array.from(bars,b=>captured(b)&&b.bv+b.sv>0?100*(b.bv-b.sv)/(b.bv+b.sv):NaN);
+    r.plots.push({id:'percent',title:'Delta %',type:'histogram',values:v,color:inputs.colors[0],colors:Array.from(v,x=>inputs.colors[x>=0?0:1])});r.levels.push({value:0,color:'theme:muted/70'});return r; })
 };
 export const sessionDelta = {
   id:'sessiondelta',title:'Session Buy / Sell Volume',group:'Order Flow',position:'pane',needs:['bars'],inputs:[colorList(['theme:up', 'Buy'], ['theme:down', 'Sell'])],
   description:'Cumulative captured buy and sell volume, reset at each exchange session and blank until the session open is loaded. NSE flow is estimated. Missing broker-only bars do not add volume.',
-  compute({bars,inputs,symbol,chartTf}){const r=emptyResult(),buy=nan(bars.length),sell=nan(bars.length);
+  compute: needing(flowMissing, ({bars,inputs,symbol,chartTf}) => {const r=emptyResult(),buy=nan(bars.length),sell=nan(bars.length);
     const sessions=anchoredPeriods(bars,'session',symbol,barStep(bars,chartTf)),breaks=sessions.map(p=>p.first);
     for(const p of sessions){if(!p.startKnown)continue;let bv=0,sv=0;
       for(let i=p.first;i<=p.last;i++){const b=bars[i];if(i===p.mixedAt||!captured(b))continue;buy[i]=bv+=b.bv;sell[i]=sv+=b.sv;}}
     if(sessions.length&&!sessions.at(-1).startKnown)r.status='Session open not loaded · scroll back to load it';
-    r.plots.push(line('buy','Captured buy',buy,inputs.colors[0],1.5,{breaks}),line('sell','Captured sell',sell,inputs.colors[1],1.5,{breaks}));return r;}
+    r.plots.push(line('buy','Captured buy',buy,inputs.colors[0],1.5,{breaks}),line('sell','Captured sell',sell,inputs.colors[1],1.5,{breaks}));return r;})
 };
 export const footprintPoc = {
   id:'footprintpoc',title:'Footprint POC',group:'Volume Profile',position:'overlay',needs:['bars','footprint'],inputs:[colorList(['theme:line2', 'Bar POC'])],

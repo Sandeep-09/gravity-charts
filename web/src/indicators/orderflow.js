@@ -1,10 +1,13 @@
+import { resolveColor } from "../chart/theme-roles.js";
 import { isDhanSymbol, isNseSymbol } from '../util.js';
 // Order-flow indicators built from the per-bar aggressor split (bv = buy volume, sv = sell volume):
 // Cumulative Volume Delta, Volume Delta, VWAP (session anchored) and Bar Statistics.
 
 import { nan, sma, source } from "./lib/math.js";
-import { alpha, LEVEL_COLOR, pick } from "./lib/color.js";
+import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
+import { flowMissing, needing, volumeMissing } from "./availability.js";
+import { colorList } from "./tone.js";
 import { periodId } from "./lib/session.js";
 import { anchoredPeriods, barStep } from "./lib/coverage.js";
 
@@ -35,12 +38,12 @@ export function cvdSeries(bars, anchor, symbol = '', chartTf) {
 export const cvd = {
   id: "cvd", title: "Cumulative Volume Delta", group: "Order Flow", position: "pane", needs: ["bars"], titleInputs: ["anchor"],
   inputs: [
-    inp.colors(["#26A69A", "#EF5350", "#6C9BD2"]),
+    colorList(["theme:up", "Rising"], ["theme:down", "Falling"], ["theme:line1", "Line style"]),
     inp.select("anchor", "Reset", "Session", ["Session", "Week", "Month", "Continuous"]),
     inp.select("style", "Style", "Candles", ["Candles", "Line"]),
     inp.width(),
   ],
-  compute({ bars, inputs, symbol, chartTf }) {
+  compute: needing(flowMissing, ({ bars, inputs, symbol, chartTf }) => {
     const n = bars.length;
     const anchor = ANCHORS[inputs.anchor] || "session";
     const { open, close, breaks, anchored } = cvdSeries(bars, anchor, symbol, chartTf);
@@ -61,15 +64,15 @@ export const cvd = {
       }
       r.plots.push({ id: "cvd", title: "CVD", type: "candles", color: up, width: inputs.width, values: close, open, high, low, close, colors });
     }
-    r.levels.push({ value: 0, color: LEVEL_COLOR, dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/70", dash: true });
     return r;
-  },
+  }),
 };
 
 export const volumeDelta = {
   id: "delta", title: "Volume Delta", group: "Order Flow", position: "pane", needs: ["bars"],
-  inputs: [inp.colors(["#26A69A", "#EF5350"]), inp.width()],
-  compute({ bars, inputs }) {
+  inputs: [colorList(["theme:up", "More buying"], ["theme:down", "More selling"]), inp.width()],
+  compute: needing(flowMissing, ({ bars, inputs }) => {
     const v = new Float64Array(bars.length);
     const colors = new Array(bars.length);
     const up = pick(inputs.colors, 0);
@@ -80,9 +83,9 @@ export const volumeDelta = {
     }
     const r = emptyResult();
     r.plots.push({ id: "delta", title: "Delta", type: "histogram", color: up, width: inputs.width, values: v, colors });
-    r.levels.push({ value: 0, color: LEVEL_COLOR, dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/70", dash: true });
     return r;
-  },
+  }),
 };
 
 /**
@@ -133,7 +136,7 @@ export function vwapSeries(bars, src, anchor, symbol = '') {
 export const vwap = {
   id: "vwap", title: "VWAP", group: "Order Flow", position: "overlay", needs: ["bars"], titleInputs: ["anchor"],
   inputs: [
-    inp.colors(["#2962FF", "#A7BE94", "#E0A064", "#AF6870"]),
+    colorList(["theme:line1", "VWAP"], ["theme:line3", "Band 1"], ["theme:line2", "Band 2"], ["theme:line6", "Band 3"]),
     inp.select("anchor", "Anchor", "Session", ["Session", "Week", "Month"]),
     { ...inp.source(), default: "hlc3" },
     inp.width(),
@@ -142,7 +145,7 @@ export const vwap = {
     inp.bool("band3", "Band 3", false, "Bands"), inp.num("mult3", "Band 3 Multiplier", 3, { min: 0, step: 0.1, group: "Bands" }),
     inp.num("bandOpacity", "Band Opacity", 6, { min: 0, max: 100, step: 1, group: "Bands" }),
   ],
-  compute({ bars, inputs, symbol, chartTf }) {
+  compute: needing(volumeMissing, ({ bars, inputs, symbol, chartTf }) => {
     const n = bars.length;
     const { vwap: m, sd, breaks, anchored } = loadedVwapSeries(bars, source(bars, inputs.source), ANCHORS[inputs.anchor] || "session", symbol, chartTf);
     const r = emptyResult();
@@ -160,7 +163,7 @@ export const vwap = {
       if (inputs.bandOpacity > 0) r.fills.push({ from: `upper${k}`, to: `lower${k}`, color: alpha(c, inputs.bandOpacity) });
     }
     return r;
-  },
+  }),
 };
 
 // ---------------------------------------------------------------- Bar Statistics
@@ -182,6 +185,9 @@ const ROWS = [
   ["show_poc", "POC price", false, "POC", "price", "none", 3],
 ];
 
+/** Left alone, the volume row takes its heat from the table theme; the default theme grades it in this colour. */
+const VOLUME_HEAT = "theme:up";
+
 /** Highest-volume price of a bar's footprint ([[pt, sellVol, buyVol], ...]); NaN without recorded flow, as on the chart. */
 function barPoc(b, tick) {
   if (b.flowCoverage === 'unavailable' || !Array.isArray(b.fp) || !(tick > 0)) return NaN;
@@ -199,7 +205,7 @@ export const barStats = {
     ...ROWS.map(([name, label, dflt]) => inp.bool(name, label, dflt, "1. Rows")),
     inp.select("cvd_anchor", "CVD anchor", "Session", ["Session", "UTC day", "Continuous"], "2. Data"),
     inp.num("rvol_len", "Relative Volume lookback", 20, { min: 2, max: 200, step: 1, group: "2. Data" }),
-    inp.color("vol_color", "#7d8aa0", "Volume", "3. Colors"),
+    inp.color("vol_color", VOLUME_HEAT, "Volume", "3. Colors"),
     inp.select("statsGrading", "Grade heat against", "Rolling", ["Rolling", "Daily", "Weekly", "Visible range", "Whole chart"], "4. Display"),
     inp.select("statsLabelSide", "Labels side", "Left", ["Left", "Right"], "4. Display"),
     inp.select("statsTheme", "Theme", "Candle colors", ["Candle colors", "Reference", "Teal / Rose", "Viridis", "Inferno", "Blue / Red", "Monochrome"], "4. Display"),
@@ -233,12 +239,17 @@ export const barStats = {
       series.show_vwap_dist[i] = vw[i] > 0 ? (b.c - vw[i]) / vw[i] : NaN;
       series.show_poc[i] = barPoc(b, tick);
     }
+    // Without trade sides or volume a row of zeros would look measured.
+    const noFlow = flowMissing(bars), noVolume = volumeMissing(bars);
+    if (noFlow) for (const name of ["show_delta", "show_cvd", "show_buy", "show_sell"]) series[name].fill(NaN);
+    if (noVolume) series.show_volume.fill(NaN);
     const r = emptyResult();
     r.rows = [];
+    if (noFlow && noVolume) r.reason = noVolume;
     for (const [name, , , title, format, polarity, priority] of ROWS) {
       if (!inputs[name]) continue;
       const row = { id: name.slice(5), title, format, polarity, priority, values: series[name] };
-      if (name === "show_volume" && inputs.vol_color !== "#7d8aa0") row.color = inputs.vol_color;
+      if (name === "show_volume" && inputs.vol_color !== VOLUME_HEAT && inputs.vol_color !== resolveColor(VOLUME_HEAT)) row.color = inputs.vol_color;
       r.rows.push(row);
     }
     if (isDhanSymbol(symbol)) {

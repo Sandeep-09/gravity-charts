@@ -4,6 +4,7 @@ import { nan, sma, source } from "./lib/math.js";
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { colorList } from "./tone.js";
+import { needing, volumeMissing } from "./availability.js";
 
 export const volume = {
   id: "volume", title: "Volume", group: "Volume", position: "pane", needs: ["bars"],
@@ -12,7 +13,7 @@ export const volume = {
     inp.num("maLength", "MA Length", 20, { min: 1, step: 1 }), inp.bool("colorByPrevClose", "Color by previous close", false),
     inp.bool("highlightSpikes", "Highlight Spikes", true),
   ],
-  compute({ bars, inputs }) {
+  compute: needing(volumeMissing, ({ bars, inputs }) => {
     const v = source(bars, "volume");
     const ma = sma(v, inputs.maLength);
     const up = pick(inputs.colors, 0);
@@ -29,13 +30,13 @@ export const volume = {
     r.plots.push({ id: "volume", title: "Volume", type: "histogram", color: up, width: inputs.width, values: v, colors });
     if (inputs.showMa) r.plots.push(line("ma", "Volume MA", ma, pick(inputs.colors, 2), inputs.width));
     return r;
-  },
+  }),
 };
 
 export const obv = {
   id: "obv", title: "OBV", group: "Volume", position: "pane", needs: ["bars"],
   inputs: [colorList(["theme:line1", "OBV"]), inp.smooth(), inp.width()],
-  compute({ bars, inputs }) {
+  compute: needing(volumeMissing, ({ bars, inputs }) => {
     const out = new Float64Array(bars.length);
     for (let i = 1; i < bars.length; i++) {
       const d = bars[i].c - bars[i - 1].c;
@@ -44,7 +45,7 @@ export const obv = {
     const r = emptyResult();
     r.plots.push(line("obv", "OBV", out, pick(inputs.colors, 0), inputs.width, { smooth: inputs.smooth }));
     return r;
-  },
+  }),
 };
 
 /** Money flow volume: the close's place in the bar's range times volume (0 for a flat bar). */
@@ -57,20 +58,20 @@ function moneyFlowVolume(b) {
 export const adl = {
   id: "adl", title: "ADL", group: "Volume", position: "pane", needs: ["bars"],
   inputs: [colorList(["theme:line1", "ADL"]), inp.width(), inp.smooth()],
-  compute({ bars, inputs }) {
+  compute: needing(volumeMissing, ({ bars, inputs }) => {
     const out = new Float64Array(bars.length);
     let acc = 0;
     for (let i = 0; i < bars.length; i++) out[i] = acc += moneyFlowVolume(bars[i]);
     const r = emptyResult();
     r.plots.push(line("adl", "ADL", out, pick(inputs.colors, 0), inputs.width, { smooth: inputs.smooth }));
     return r;
-  },
+  }),
 };
 
 export const cmf = {
   id: "cmf", title: "Chaikin Money Flow", group: "Volume", position: "pane", needs: ["bars"], titleInputs: ["length"],
   inputs: [colorList(["theme:line1", "Money flow"]), inp.width(), inp.num("length", "Length", 20, { min: 1, step: 1 }), inp.smooth()],
-  compute({ bars, inputs }) {
+  compute: needing(volumeMissing, ({ bars, inputs }) => {
     const n = bars.length;
     const len = inputs.length;
     const out = nan(n);
@@ -86,5 +87,5 @@ export const cmf = {
     r.plots.push(line("cmf", "CMF", out, pick(inputs.colors, 0), inputs.width, { smooth: inputs.smooth }));
     r.levels.push({ value: 0, color: "theme:muted/70", dash: true });
     return r;
-  },
+  }),
 };
