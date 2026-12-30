@@ -10,13 +10,16 @@ import { loadedVwapSeries, vwapSeries } from "./orderflow.js";
  * With `loadedVwap` the VWAP is NaN until its anchor is loaded. CLOUD V 1.0 and V 2.0 leave it off: they
  * read a NaN VWAP as "no filter", so blank values would add signals.
  */
-export function cloud1020Series(bars, inputs = {}, symbol = "", { loadedVwap = false, chartTf } = {}) {
+export function cloud1020Series(bars, inputs = {}, symbol = "", { loadedVwap = false, chartTf, inner } = {}) {
   const src = source(bars, inputs.source ?? "close");
   const smooth = inputs.smoothPeriod ?? 2;
   const e10 = ema(src, inputs.ema10Period ?? 10);
   const e20 = ema(src, inputs.ema20Period ?? 20);
-  const s30 = ema(ema(src, inputs.cloudFastPeriod ?? 30), smooth);
-  const s60 = ema(ema(src, inputs.cloudSlowPeriod ?? 60), smooth);
+  const fast = ema(src, inputs.cloudFastPeriod ?? 30);
+  const slow = ema(src, inputs.cloudSlowPeriod ?? 60);
+  if (inner) { inner.fast = fast.at(-2); inner.slow = slow.at(-2); }
+  const s30 = ema(fast, smooth);
+  const s60 = ema(slow, smooth);
   const anchor = (inputs.vwapAnchor || "Session").toLowerCase();
   const vwap = loadedVwap ? loadedVwapSeries(bars, source(bars, "hlc3"), anchor, symbol, chartTf) : vwapSeries(bars, source(bars, "hlc3"), anchor, symbol);
   return { e10, e20, s30, s60, vwap };
