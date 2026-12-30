@@ -44,7 +44,7 @@ export class OptionsService {
     const key = `${root}|${name}`; let s = this.chains.get(key);
     if (s) { this.chains.delete(key); this.chains.set(key, s); return s; }                         // most recently used last
     s = { root, name, source, chain: null, fetchedAt: null, triedAt: -Infinity, error: null, volumes: null, date: null, activity: [], flow: new Map(), flowSince: null, ratios: [], ratio: null, columns: [], days: [] };
-    try {
+    if (this.dataDir) try {
       const d = JSON.parse(fs.readFileSync(this.file(root, name), 'utf8'));
       if (d.v === 1) Object.assign(s, { columns: d.columns || [], days: d.days || [], flow: new Map(d.flow || []), flowSince: d.flowSince ?? null });
     } catch (e) { if (e.code !== 'ENOENT') this.log('options history could not be read', e.message); }

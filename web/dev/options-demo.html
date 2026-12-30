@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Options demo (made-up chain)</title>
+<link rel="stylesheet" href="../styles/app.css"><link rel="stylesheet" href="../styles/options.css">
+<style>.demo { display: flex; height: 100vh; background: var(--bg); } .demo canvas#chart { flex: 1; min-width: 0; height: 100%; } .demo .dock { width: min(460px, 100vw); } @media (max-width: 760px) { .demo canvas#chart { display: none; } }</style>
+</head><body><div class="demo"><canvas id="chart" aria-label="Option indicators on made-up prices"></canvas><div class="dock" id="dock"></div></div><div id="layer"></div>
+<script type="module" src="options-demo.mjs"></script></body></html>

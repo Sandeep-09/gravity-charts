@@ -20,7 +20,7 @@ export function drawBoard(ch, ctx, pane, board) {
   else if (board.kind === 'cone') cone(ctx, board, y, ch);
   else if (board.kind === 'cloud') cloud(ctx, box, board, y);
   else if (board.kind === 'marks') marks(ctx, board, y, ch);
-  if (board.levels) levels(ctx, box, board.levels, y);
+  if (board.levels) levels(ctx, box, board.levels, y, board.kind === 'cone' || board.kind === 'cloud' ? w * 0.35 : 6); // two studies at once keep their labels apart
   if (board.note) note(ctx, box, board.note);
   const inner = { x: PAD, y: pane.top + 26, w: w - PAD * 2, h: pane.h - 30 };
   if (board.kind === 'graph') drawGraph(ctx, inner, board); else if (board.kind === 'grid') drawGrid(ctx, inner, board); else if (board.kind === 'tiles') drawTiles(ctx, inner, board);
@@ -61,13 +61,15 @@ function marks(ctx, b, y, ch) {
   const max = Math.max(...b.marks.map(m => m.size)) || 1;
   for (const m of b.marks) { const x = ch.xAtTime(m.t) + ch.spacing / 2, r = 3 + 6 * Math.sqrt(m.size / max); if (x < -r || x > ch.plotW + r) continue; ctx.globalAlpha = 0.65; ctx.fillStyle = m.color; ctx.beginPath(); ctx.arc(x, y(m.price), r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; ctx.strokeStyle = T.text; ctx.lineWidth = 0.75; ctx.stroke(); }
 }
-function levels(ctx, box, list, y) {
+function levels(ctx, box, list, y, x) {
   ctx.font = font(10.5, 600); ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; const used = [];
-  for (const l of [...list].sort((a, b) => b.price - a.price)) {
-    const at = y(l.price); if (at < box.y || at > box.y + box.h) continue;
-    ctx.strokeStyle = l.color; ctx.lineWidth = 1; ctx.setLineDash(l.dash === false ? [] : [5, 4]); ctx.beginPath(); ctx.moveTo(0, Math.round(at) + 0.5); ctx.lineTo(box.w, Math.round(at) + 0.5); ctx.stroke(); ctx.setLineDash([]);
-    let ty = at; while (used.some(u => Math.abs(u - ty) < 15)) ty += 15; if (ty > box.y + box.h - 8) continue; used.push(ty);
-    const w = ctx.measureText(l.label).width + 10; ctx.fillStyle = T.tooltip; ctx.fillRect(6, ty - 7.5, w, 15); ctx.fillStyle = l.color; ctx.fillRect(6, ty - 7.5, 2, 15); ctx.fillStyle = T.text; ctx.fillText(l.label, 12, ty + 0.5);
+  const seen = list.map(l => ({ ...l, at: y(l.price) })).filter(l => l.at >= box.y && l.at <= box.y + box.h).sort((a, b) => a.at - b.at);
+  for (const l of seen) {
+    const at = l.at; ctx.strokeStyle = l.color; ctx.lineWidth = 1; ctx.setLineDash(l.dash === false ? [] : [5, 4]); ctx.beginPath(); ctx.moveTo(0, Math.round(at) + 0.5); ctx.lineTo(box.w, Math.round(at) + 0.5); ctx.stroke(); ctx.setLineDash([]);
+  }
+  for (const l of seen) {
+    let ty = l.at; while (used.some(u => Math.abs(u - ty) < 15)) ty += 15; if (ty > box.y + box.h - 8) continue; used.push(ty);
+    const w = ctx.measureText(l.label).width + 10; ctx.fillStyle = T.tooltip; ctx.fillRect(x, ty - 7.5, w, 15); ctx.fillStyle = l.color; ctx.fillRect(x, ty - 7.5, 2, 15); ctx.fillStyle = T.text; ctx.fillText(l.label, x + 6, ty + 0.5);
   }
 }
 function note(ctx, box, text) { ctx.font = font(10.5); ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; const s = fit(ctx, text, box.w * 0.7), w = ctx.measureText(s).width; ctx.fillStyle = T.tooltip; ctx.fillRect(6, box.y + box.h - 20, w + 10, 16); ctx.fillStyle = T.text2; ctx.fillText(s, 11, box.y + box.h - 6); }

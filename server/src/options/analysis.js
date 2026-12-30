@@ -174,7 +174,7 @@ export function summariseFlow(activity, contracts, hasSide, toChart = k => k) {
     const r = byContract.get(a.key) || byContract.set(a.key, { key: a.key, expiry: a.expiry, right: a.right, strike: a.strike, qty: 0, premium: 0, oi: contracts.get(a.key)?.oi ?? null }).get(a.key); r.qty += a.qty; r.premium += a.premium;
   }
   const top = [...byContract.values()].sort((a, b) => b.premium - a.premium);
-  return { hasSide, hasSweeps: false, kind: hasSide ? 'Option trades with a side' : 'Change in volume between two snapshots, priced at the last trade. The side is not known.', since: activity[0]?.t ?? null,
+  return { hasSide, hasSweeps: false, kind: hasSide ? 'Option trades with a side.' : 'Change in volume between two snapshots, priced at the last trade. The side is not known.', since: activity[0]?.t ?? null,
     byStrike: [...byStrike.values()].sort((a, b) => a.strike - b.strike), byExpiry: [...byExpiry.values()].sort((a, b) => (a.expiry < b.expiry ? -1 : 1)), buckets: [...buckets.values()].sort((a, b) => a.t - b.t),
     top: top.slice(0, 20), unusual: top.filter(r => r.oi != null && r.qty > r.oi && r.premium >= UNUSUAL).slice(0, 20), latest: activity.slice(-60).reverse().map(a => ({ ...a, chartStrike: toChart(a.strike) })) };
 }
