@@ -27,10 +27,10 @@ export class OptionsService {
   /**
    * sources: {root: {chainName: source}}; the defaults are the NQ and GC stand-ins.
    * dhanChain(root): the server's existing chain reader, for Indian symbols. isDhan(root): whether to use it.
-   * priceAt(root, ts): chart price at a time, for moving strikes to the chart. tickOf(root).
+   * priceAt(root, ts): chart price at a time, for moving strikes to the chart. tickOf(root). rootOf(symbol).
    */
-  constructor({ dataDir, fetchEnabled = false, sources = STAND_INS, dhanChain = null, isDhan = () => false, priceAt = async () => null, tickOf = () => 0.01, now = Date.now, fetchImpl, log = () => {} }) {
-    Object.assign(this, { dataDir, fetchEnabled, sources, dhanChain, isDhan, priceAt, tickOf, now, fetchImpl, log });
+  constructor({ dataDir, fetchEnabled = false, sources = STAND_INS, dhanChain = null, isDhan = () => false, priceAt = async () => null, tickOf = () => 0.01, rootOf = s => s, now = Date.now, fetchImpl, log = () => {} }) {
+    Object.assign(this, { dataDir, fetchEnabled, sources, dhanChain, isDhan, priceAt, tickOf, rootOf, now, fetchImpl, log });
     this.chains = new Map();
   }
   source(root, chain) {
@@ -101,11 +101,11 @@ export class OptionsService {
     const src = picked.source, age = s.chain ? Math.max(0, this.now() - s.chain.asOf) : null;
     const status = s.chain ? 'ready' : !this.fetchEnabled ? 'off' : s.error ? 'unavailable' : 'loading';
     const message = { ready: s.error ? `${s.error} Showing the last chain.` : null, off: 'Loading option chains is switched off on this server.', unavailable: s.error, loading: 'Loading the option chain.' }[status];
-    return { status, message, symbol: root, chain: picked.name, chains: picked.names, source: { name: src.name, underlying: src.underlying, delay: src.delay, standIn: src.standIn || null, tradeSide: !!src.tradeSide }, asOf: s.chain?.asOf ?? null, ageMs: age, stale: age != null && age > 60 * 60000, fetchedAt: s.fetchedAt, now: this.now(),
+    return { status, message, symbol: root, chain: picked.name, chains: picked.names, source: { name: src.name, underlying: src.underlying, delay: src.delay, standIn: src.standIn || null, currency: src.currency || '$', tradeSide: !!src.tradeSide }, asOf: s.chain?.asOf ?? null, ageMs: age, stale: age != null && age > 60 * 60000, fetchedAt: s.fetchedAt, now: this.now(),
       model: 'European options, no interest or dividends. US fund options can be exercised early, so their values are approximate.' };
   }
   async answer(kind, q) {
-    const root = String(q.get('symbol') || '').toUpperCase().slice(0, 40), picked = this.source(root, q.get('chain'));
+    const root = String(this.rootOf(String(q.get('symbol') || '').toUpperCase().slice(0, 40)) || ''), picked = this.source(root, q.get('chain'));
     if (!picked) return { status: 'unsupported', message: `No option chain is set up for ${root || 'this symbol'}.`, symbol: root };
     const s = this.state(root, picked.name, picked.source), wait = this.refresh(s);
     if (wait && !s.chain) await wait;

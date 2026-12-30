@@ -40,7 +40,7 @@ export function parseCboe(body) {
   return { asOf, spot, multiplier: 100, contracts, prints: [] };
 }
 const cboe = (symbol, info) => ({
-  ...info, name: 'Cboe delayed quotes', delay: 'At least 15 minutes delayed', tradeSide: false, ttl: 60000,
+  ...info, currency: '$', name: 'Cboe delayed quotes', delay: 'At least 15 minutes delayed', tradeSide: false, ttl: 60000,
   async load({ fetchImpl = fetch } = {}) {
     const r = await fetchImpl(`${CBOE_URL}${symbol}.json`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
     if (!r.ok) throw new Error(`chain request failed with ${r.status}`);
@@ -70,6 +70,6 @@ export function parseDhan(v) {
   return { asOf: v.fetchedAt, spot: v.spot, multiplier: 1, contracts, prints: [] };
 }
 export const dhanSource = (root, getChain) => ({
-  underlying: root.replace(/^EQ:/, ''), standIn: null, name: 'Dhan option chain', delay: 'Snapshot, nearest expiry only', tz: 'Asia/Kolkata', tradeSide: false, ttl: 60000,
+  underlying: root.replace(/^EQ:/, ''), standIn: null, currency: '₹', name: 'Dhan option chain', delay: 'Snapshot, nearest expiry only', tz: 'Asia/Kolkata', tradeSide: false, ttl: 60000,
   async load() { const v = await getChain(root); if (v?.status !== 'ready') throw Object.assign(new Error(v?.message || 'Option chain unavailable'), { shown: true }); return parseDhan(v); },
 });
