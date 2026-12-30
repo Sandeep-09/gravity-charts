@@ -125,43 +125,56 @@ function apply(book, ops, buf, s, e, keepOrders) {
   }
 }
 
-/** Apply a depth_diff line to the book. Returns false when the caller must fall back to JSON.parse. */
-export function fastDiff(buf, s, e, book, ms, keepOrders, maxIdx = Infinity) {
+/** Scan a depth_diff line: {ops, dels} (dels null when empty), or null when the caller must use JSON.parse. */
+export function scanDiff(buf, s, e, maxIdx = Infinity) {
   const u = buf.indexOf(UPSERT, s);
-  if (u < 0 || u >= e) return false;
-  if (buf.subarray(s, u).indexOf(DELETED) >= 0) return false; // the scan below only finds a list after the upserts
+  if (u < 0 || u >= e) return null;
+  if (buf.subarray(s, u).indexOf(DELETED) >= 0) return null; // the scan below only finds a list after the upserts
   const ops = [];
   const end = container(buf, u + UPSERT.length - 1, e, ops, maxIdx);
-  if (end < 0) return false;
+  if (end < 0) return null;
   let dels = null;
   const d = buf.indexOf(DELETED, end);
   if (d >= 0 && d < e) {
     let p = d + DELETED.length;
     while (buf[p] !== RS) {
-      if (buf[p] !== Q) return false;
+      if (buf[p] !== Q) return null;
       const q = buf.indexOf(Q, p + 1);
-      if (q < 0 || q >= e) return false;
+      if (q < 0 || q >= e) return null;
       (dels || (dels = [])).push(buf.latin1Slice(p + 1, q));
       p = q + 1;
       if (buf[p] === COMMA) p++;
-      else if (buf[p] !== RS) return false;
+      else if (buf[p] !== RS) return null;
     }
   }
-  apply(book, ops, buf, s, e, keepOrders);
-  if (dels) for (const k of dels) book.deleteKey(k);
+  return { ops, dels };
+}
+
+/** Apply a depth_diff line to the book. Returns false when the caller must fall back to JSON.parse. */
+export function fastDiff(buf, s, e, book, ms, keepOrders, maxIdx = Infinity) {
+  const r = scanDiff(buf, s, e, maxIdx);
+  if (!r) return false;
+  apply(book, r.ops, buf, s, e, keepOrders);
+  if (r.dels) for (const k of r.dels) book.deleteKey(k);
   book.touch(ms);
   return true;
 }
 
-/** Apply a checkpoint line (full resync). Returns false to fall back; 'skip' when book_known is false. */
-export function fastCheckpoint(buf, s, e, book, ms, keepOrders, maxIdx = Infinity) {
+/** Scan a checkpoint line: its ops, null to fall back, 'skip' when book_known is false. */
+export function scanCheckpoint(buf, s, e, maxIdx = Infinity) {
   const unk = buf.indexOf(BOOK_UNKNOWN, s);
   if (unk >= 0 && unk < e) return 'skip';
   const b = buf.indexOf(BOOK, s);
-  if (b < 0 || b >= e) return false;
+  if (b < 0 || b >= e) return null;
   const ops = [];
-  const end = container(buf, b + BOOK.length - 1, e, ops, maxIdx);
-  if (end < 0) return false;
+  return container(buf, b + BOOK.length - 1, e, ops, maxIdx) < 0 ? null : ops;
+}
+
+/** Apply a checkpoint line (full resync). Returns false to fall back; 'skip' when book_known is false. */
+export function fastCheckpoint(buf, s, e, book, ms, keepOrders, maxIdx = Infinity) {
+  const ops = scanCheckpoint(buf, s, e, maxIdx);
+  if (ops === 'skip') return 'skip';
+  if (!ops) return false;
   book.clear();
   apply(book, ops, buf, s, e, keepOrders);
   book.known = true;

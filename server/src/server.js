@@ -21,6 +21,9 @@ import { HistoryReader } from './history.js';
 import { sessionStart } from './time.js';
 import { liveToRaw } from './heat.js';
 import { activeContracts, exchangeOf } from './probe.js';
+import { MboHub } from './mbo/hub.js';
+import { mboCapabilities, mboMode } from './mbo/capabilities.js';
+import { KINDS as MBO_KINDS } from './mbo/kinds.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STARTED = Date.now();
@@ -41,6 +44,15 @@ const tradeBuf = new Map();     // sym -> [[ts,price,size,side,agg,oid]]
 let ingestStatus = { symbols: {}, contracts, errors: [] };
 let backfillStatus = null;
 let backfillPid = null;
+
+// ---------------- order-by-order engine (its own thread; opt-in for clients) ----------------
+const mbo = new MboHub({
+  enabled: CONFIG.mboEnabled, heapMb: CONFIG.mboHeapMb, log,
+  onEvents: (sym, events) => broadcastMbo(sym, { events }),
+  onFlow: (sym, flow) => broadcastMbo(sym, { flow }),
+  onRestart: () => { for (const c of clients) for (const [sym, s] of c.subs) if (s.chans.has('mbo')) sendMboState(c, sym); },
+});
+const mboCaps = (sym) => mboCapabilities(meta(sym), CONFIG.mboEnabled);
 
 // ---------------- ingest worker ----------------
 let worker = null;
@@ -69,6 +81,7 @@ function onWorkerMessage(m) {
         if (!b) tradeBuf.set(m.sym, (b = []));
         for (const r of m.rows) b.push(r);
         if (b.length > 200000) b.splice(0, b.length - 100000);
+        if (isDhan(m.sym)) mbo.feed('trades', m.sym, { rows: m.rows });
         break;
       }
       case 'price':
@@ -77,6 +90,7 @@ function onWorkerMessage(m) {
       case 'book':
         latestBook.set(m.sym, { ts: m.ts, bids: m.bids, asks: m.asks, depthLevels: m.depthLevels });
         broadcastBook(m.sym);
+        if (isDhan(m.sym)) mbo.feed('book', m.sym, { book: latestBook.get(m.sym) });
         break;
       case 'heat': {
         history.heat(m.sym, liveToRaw(m.col));
@@ -374,6 +388,7 @@ async function api(req, res, url) {
       return sendJson(req, res, 200, openInterest(q.get('symbol') || 'NQ'));
     case '/api/symbols':
       await refreshSummaries();
+      if (q.get('caps') === '1') return sendJson(req, res, 200, symbols().map((s) => ({ ...s, mbo: mboCapabilities(s, CONFIG.mboEnabled) })));
       return sendJson(req, res, 200, symbols());
     case '/api/options':
       return sendJson(req, res, 200, await dhanOptions.get(symParam(q)));
@@ -459,6 +474,34 @@ async function api(req, res, url) {
       const b = await requestBook(sym, depth, orders);
       if (!b) throw new HttpError(503, 'book not available yet');
       return sendJson(req, res, 200, { symbol: sym, ts: b.ts, bids: b.bids, asks: b.asks, depthLevels: b.depthLevels });
+    }
+    case '/api/mbo/capabilities': {
+      const sym = symParam(q), tools = mboCaps(sym);
+      return sendJson(req, res, 200, { symbol: sym, mode: mboMode(tools), tools });
+    }
+    case '/api/mbo/status':
+      return sendJson(req, res, 200, { enabled: CONFIG.mboEnabled, running: !!mbo.worker, restarts: mbo.restarts, skippedCopies: mbo.skippedTotal,
+        ...(mbo.worker ? await mbo.query('status') : {}) });
+    case '/api/mbo/settings':
+    case '/api/mbo/events':
+    case '/api/mbo/flow':
+    case '/api/mbo/flow/history': {
+      const sym = symParam(q), caps = mboCaps(sym), mode = mboMode(caps), tick = tickOf(sym), head = { symbol: sym, tick, mode };
+      const op = url.pathname.slice('/api/mbo/'.length);
+      if (mode === 'unavailable') return sendJson(req, res, 200, { ...head, reason: caps.flow.reason, ...(op === 'events' ? { events: [], truncated: false } : op === 'flow/history' ? { cols: [] } : {}) });
+      if (op === 'settings') return sendJson(req, res, 200, { ...head, settings: await mbo.query('settings', { sym }) });
+      if (op === 'flow') return sendJson(req, res, 200, { ...head, ...await mbo.query('flow', { sym }) });
+      const to = intParam(q, 'to', now), from = intParam(q, 'from', sessionStart(to, sym));
+      if (op === 'events') {
+        const kinds = q.get('kinds') ? q.get('kinds').split(',') : MBO_KINDS.filter((k) => k !== 'life');
+        if (kinds.some((k) => !MBO_KINDS.includes(k))) throw new HttpError(400, `kinds must be from ${MBO_KINDS.join(',')}`);
+        const num = (k) => { const v = Number(q.get(k) ?? 0); if (!Number.isFinite(v)) throw new HttpError(400, `bad ${k}`); return v; };
+        const r = await mbo.query('events', { sym, from, to, kinds, limit: intParam(q, 'limit', 2000, 1, 20000), minConf: num('minConf'), minSize: num('minSize') });
+        return sendJson(req, res, 200, { ...head, from, to, ...r });
+      }
+      const resMs = Math.max(10000, Math.round(intParam(q, 'res', 10000, 10000, 86400e3) / 10000) * 10000);
+      const r = await mbo.query('flowHistory', { sym, from, to, resMs, lo: q.get('lo') ? intParam(q, 'lo', null) : -Infinity, hi: q.get('hi') ? intParam(q, 'hi', null) : Infinity });
+      return sendJson(req, res, 200, { ...head, from, to, res: resMs, ...r });
     }
     default:
       throw new HttpError(404, 'not found');
@@ -570,7 +613,7 @@ function onConnection(ws) {
   c.market = markets.attach(m => sendRaw(c, JSON.stringify(m)), localSymbols, localStatusPayload);
   ws.on('pong', () => { c.lastPong = Date.now(); });
   ws.on('error', () => {});
-  ws.on('close', () => { c.market?.close(); clients.delete(c); updateWorkerDepth(); });
+  ws.on('close', () => { c.market?.close(); clients.delete(c); updateWorkerDepth(); updateMboInterest(); });
   ws.on('message', (data, isBinary) => {
     if (isBinary) return;
     let m;
@@ -605,7 +648,7 @@ function onClientMessage(c, m) {
   if (m.op === 'subscribe') {
     const sym = resolveSymbol(m.symbol);
     if (!sym) return sendRaw(c, JSON.stringify({ ch: 'error', error: `unknown symbol ${m.symbol}` }));
-    const chans = new Set(Array.isArray(m.channels) && m.channels.length ? m.channels.filter((x) => ['trades', 'book', 'heat'].includes(x)) : ['trades', 'book', 'heat']);
+    const chans = new Set(Array.isArray(m.channels) && m.channels.length ? m.channels.filter((x) => ['trades', 'book', 'heat', 'mbo'].includes(x)) : ['trades', 'book', 'heat']);
     const depth = Math.max(1, Math.min(1000, Number(m.depth) || 100));
     c.subs.set(sym, { chans, depth });
     updateWorkerDepth();
@@ -614,14 +657,40 @@ function onClientMessage(c, m) {
       const b = latestBook.get(sym);
       if (b) sendRaw(c, bookFrame(sym, b, depth));
     }
+    updateMboInterest();
+    if (chans.has('mbo')) sendMboState(c, sym);
   } else if (m.op === 'unsubscribe') {
     if (!m.symbol) c.watch = false;
     const sym = m.symbol ? resolveSymbol(m.symbol) : null;
     if (sym) c.subs.delete(sym); else c.subs.clear();
-    updateWorkerDepth();
+    updateWorkerDepth(); updateMboInterest();
     sendRaw(c, JSON.stringify({ ch: 'unsubscribed', symbol: sym }));
   } else if (m.op === 'ping') {
     sendRaw(c, JSON.stringify({ ch: 'pong', t: Date.now() }));
+  }
+}
+
+function updateMboInterest() {
+  const syms = new Set();
+  for (const c of clients) for (const [sym, s] of c.subs) if (s.chans.has('mbo')) syms.add(sym);
+  if (syms.size || mbo.syms.length) mbo.interest(syms);
+}
+
+/** First frame of the `mbo` channel: what the symbol can do and where the engine stands. */
+async function sendMboState(c, sym) {
+  const tools = mboCaps(sym), mode = mboMode(tools), frame = { ch: 'mbo', symbol: sym, full: true, mode, tools };
+  if (mode === 'unavailable') return sendRaw(c, JSON.stringify(frame));
+  let state;
+  try { state = await mbo.query('state', { sym }); } catch (e) { state = { ready: false, error: e.message }; }
+  if (c.subs.get(sym)?.chans.has('mbo')) sendRaw(c, JSON.stringify({ ...frame, ...state }));
+}
+
+function broadcastMbo(sym, body) {
+  let f = null;
+  for (const c of clients) {
+    if (!c.subs.get(sym)?.chans.has('mbo') || c.ws.bufferedAmount > BOOK_SKIP_BYTES) continue; // events can be read again over HTTP
+    f ||= JSON.stringify({ ch: 'mbo', symbol: sym, ...body });
+    sendRaw(c, f);
   }
 }
 
@@ -723,6 +792,7 @@ await Promise.all([refreshSummaries(), markets.start()]);
 setInterval(refreshSummaries, 1000).unref();
 startWorker();
 startBackfill();
+mbo.start();
 server.listen(CONFIG.port, CONFIG.host, () => log(`[main] Gravity Chart on http://${CONFIG.host}:${server.address().port} web=${CONFIG.webDir} data=${CONFIG.dataDir}`));
 server.on('error', (e) => { log('[main] listen error', e); process.exit(1); });
 
@@ -731,6 +801,7 @@ function shutdown(sig) {
   shuttingDown = true;
   log(`[main] ${sig}: shutting down`);
   markets.close();
+  mbo.close();
   history.close().catch((e) => log('[main] history shutdown', e.message));
   try { if (backfill) backfill.kill('SIGTERM'); } catch { /* gone */ }
   try { if (worker) { worker.postMessage({ type: 'shutdown' }); setTimeout(() => { try { worker && worker.terminate(); } catch { /* gone */ } }, 1200); } } catch { /* gone */ }

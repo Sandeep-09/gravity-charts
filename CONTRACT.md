@@ -292,3 +292,75 @@ snapshots, and separately consumes recorded `/api/profile` rows for optional
 session VP. It cannot synthesize executions, delta or VAP from OHLCV. Current
 Dhan/reference feed differences and incomplete captured VP remain explicit.
 Existing CME TPO definitions and Nifty footprint `/10` projection are unchanged.
+
+## v1.6 — Order-by-order (MBO) events
+
+Additive and opt-in. Existing endpoints, frames, defaults and `data/gravity.db` are unchanged. The engine runs
+in its own thread with its own database, `data/mbo.db`.
+
+Conventions: times are epoch ms; prices are integer `pt` ticks. For `iceberg` and `life`, `side` is the resting
+side (`1` bid, `-1` ask). For `sweep` and `order` it is the aggressor (`1` buyer, `-1` seller). Order IDs are
+strings. Every estimated event carries `estimate: true`; exact ones omit the field.
+
+### Capabilities
+
+`GET /api/mbo/capabilities?symbol=NQ` → `{symbol, mode, tools}`; `GET /api/symbols?caps=1` adds the same `tools`
+object to each row as `mbo`.
+
+```jsonc
+"tools": { "icebergs": {"mode":"exact","reason":"one plain line"}, "sweeps": {...}, "flow": {...}, "orders": {...} }
+```
+
+| Symbols | icebergs | sweeps | flow (pulling/stacking) | orders (joined fills) |
+|---|---|---|---|---|
+| CME NQ, GC | exact | exact | exact | exact |
+| NSE futures and stocks | estimate | estimate | estimate | unavailable |
+| Index, or engine switched off | unavailable | unavailable | unavailable | unavailable |
+
+`mode` at the top level is the symbol as a whole. The other endpoints answer an unavailable symbol with status
+200, `mode: "unavailable"`, a `reason` and empty lists.
+
+### Events
+
+`GET /api/mbo/events?symbol=&from=&to=&kinds=iceberg,sweep&minConf=&minSize=&limit=2000`
+→ `{symbol, tick, mode, from, to, events, truncated}`
+
+Default range is the current session. The newest `limit` events (max 20000) touching the range are returned,
+oldest first. Default kinds are all except `life`. `minConf` applies to icebergs only.
+**An event can arrive again with the same `id` and newer values: replace it, do not append it.**
+
+| `k` | Fields besides `k, id, t, t2` |
+|---|---|
+| `iceberg` | `side, pt, status, refills, shown, size, hidden, conf, active, oid`. `status`: `confirmed` (one order ID traded more than it openly showed), `likely` (same-size orders replacing each other), `possible` (NSE estimate). `size` = traded, `shown` = largest displayed size, `hidden` = least size that was never shown, `conf` 0..1, `active: false` once a confirmed order has gone, `oid` is null unless confirmed |
+| `sweep` | `side, pt, pt2, prices, size, fills, agg`. From `pt` to `pt2`; `prices` = different prices hit; `agg` null for estimates |
+| `order` | `side, pt, pt2, vwapPt, size, fills, iceberg, ordinary, hidden, agg`. Fills of one aggressor joined; `iceberg + ordinary = size`; `hidden` = the part the book was not showing. Saved from `orderMinSize` up, or at any size when it hit an iceberg |
+| `life` | `side, pt, size, what, oid, left, age`. `what`: `added`, `resized` (larger), `traded`, `pulled`. Orders of `lifeMinSize` or more only. `age` in ms, null when the order was there before we were |
+| `reset` | `reason`: `start`, `gap`, `reconnect`, `snapshot` (a snapshot disagreed with our book), `crossed-snapshot`. Order ages and windows start again here |
+
+### Pulling and stacking
+
+- Now: `GET /api/mbo/flow?symbol=` → `{symbol, tick, mode, t, windows:[1000,5000,30000], b, a}`; rows are
+  `[pt, added1, pulled1, added5, pulled5, added30, pulled30]`, best price first, within `flowTicks` of the touch.
+- Past: `GET /api/mbo/flow/history?symbol=&from=&to=&res=10000&lo=&hi=` → `{..., res, cols:[{t, b:[[pt,added,pulled],...], a}]}`,
+  at most the newest 2000 columns. `res` is a multiple of 10000 ms.
+
+Traded size is removed first. A size drop waits `matchMs` (NSE: `estMatchMs`) for its trade, so pulled size is
+reported, and time-stamped, that much late. Refills of a confirmed iceberg are not counted as added.
+
+### Other endpoints
+
+`GET /api/mbo/settings?symbol=` → the thresholds in use. `GET /api/mbo/status` → engine health: sequence gaps,
+duplicates, resets, orders held, read lag, storage queue and memory.
+All `/api/mbo/*` answers are `no-store`. 503 means the engine is starting, restarting or busy: retry.
+
+### WebSocket channel `mbo`
+
+`{"op":"subscribe","symbol":"NQ","channels":["trades","book","mbo"]}`. It is never part of the default channels.
+
+- First: `{"ch":"mbo","symbol":"NQZ6","full":true,"mode":"exact","tools":{...},"ready":true,"lastReset":{"t":..,"reason":".."},"flow":{"t","windows","b","a"}}`.
+  An unavailable symbol gets `mode` and `tools` only, and nothing after. It is sent again if the engine restarts:
+  reload the visible range over HTTP then.
+- Events: `{"ch":"mbo","symbol":"NQZ6","events":[...]}`, at most 10 frames per second.
+- Flow: `{"ch":"mbo","symbol":"NQZ6","flow":{"t","windows","b","a"}}`, about once per second; each is a full replacement.
+
+A slow client skips frames; missed events can be read over HTTP.
