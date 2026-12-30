@@ -46,3 +46,33 @@ test('files: exported scripts come back, foreign ones are refused, ids never cla
   for (const bad of ['x', '{}', '[]', '[{"code":5}]']) assert.throws(() => parseScripts(bad), /script/); assert.equal(cleanScript({ code: 'x'.repeat(100001) }), null); assert.deepEqual(cleanScript({ code: '1', id: '../x', kind: 'evil', pane: 1, inputs: [{ name: '__proto__', type: 'number' }] }).inputs, []);
   assert.throws(() => new Scripts({ storage: { get: (k, d) => d, set: () => false } }).create({ code: '1' }), /could not store/);
 });
+
+test('strategy fill alerts are opt-in, follow completed bars only and stay silent during replay', async () => {
+  const alerts = [], counts = [];
+  const fake = { async run({bars}) {
+    counts.push(bars.length);
+    const fills = bars.map((b, i) => ({i, t:b.t, price:b.o, qty:1}));
+    return {ms:1, result:{ account:{equity:new Float64Array(bars.length), fills} }};
+  }, close() {} };
+  const scripts = new Scripts({storage:memory(), sandbox:() => fake, notify:event => alerts.push(event)});
+  const s = scripts.create({name:'A', kind:'strategy', code:'onBar(i => buy(1))', test:{alerts:1}});
+  const def = registry()['user_' + s.id], ch = {bars:BARS.slice(0,3), inds:{list:[{id:def.id}],recompute(){},remove(){}},legend:{render(){}},invalidate(){}};
+  const replay = {active:false, ch, cutoff:3 * 60000};
+  scripts.app = {charts:[ch], replay};
+  const run = async () => {
+    for (const e of scripts.live.get(s.id).runs.values()) e.next = 0;
+    def.compute({bars:ch.bars, inputs:{}, symbol:'NQ', chartTf:60, tick:1});
+    await new Promise(r => setImmediate(r));
+  };
+  await run();
+  assert.equal(alerts.length, 0);
+  ch.bars.push(bar(3)); await run(); await run();
+  assert.deepEqual(alerts.map(e => e.fill.t), [180000]);
+  replay.active = true; await run();
+  assert.equal(counts.at(-1), 3);
+  replay.cutoff += 60000; await run();
+  replay.active = false; ch.bars.push(bar(4), bar(5)); await run();
+  assert.equal(alerts.length, 1);
+  assert.equal(cleanScript({kind:'strategy',code:'1'}).test.alerts, 0);
+  scripts.remove(s.id);
+});
