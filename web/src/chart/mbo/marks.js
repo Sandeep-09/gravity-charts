@@ -137,7 +137,7 @@ export function drawMarks(ctx, { x, y, top, height, width, price }, state, optio
 }
 
 export function drawTooltip(ctx, hits, mouse, width, height) {
-  if (!mouse || mouse.x > width) return;
+  if (!mouse || mouse.x < 0 || mouse.x > width || mouse.y < 0 || mouse.y > height) return;
   const hit = hits.findLast(h => mouse.x >= h.left && mouse.x <= h.right &&
     mouse.y >= h.low && mouse.y <= h.high);
   if (!hit) return;

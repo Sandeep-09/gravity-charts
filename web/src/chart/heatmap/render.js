@@ -44,8 +44,8 @@ export function record(img, c, { b = [], a = [] }) {
   let bid = -Infinity, ask = Infinity;
   for (const [pt, size] of b) if (size > 0) bid = Math.max(bid, pt);
   for (const [pt, size] of a) if (size > 0) ask = Math.min(ask, pt);
-  img.bestB[c] = Number.isFinite(bid) ? bid : NaN;
-  img.bestA[c] = Number.isFinite(ask) ? ask : NaN;
+  if (Number.isFinite(bid)) img.bestB[c] = bid;
+  if (Number.isFinite(ask)) img.bestA[c] = ask;
   img.cols = Math.max(img.cols, c + 1);
   img.tEnd = img.t0 + img.cols * img.res;
 }

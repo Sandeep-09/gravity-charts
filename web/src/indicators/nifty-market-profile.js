@@ -13,7 +13,7 @@ export function niftyMpLetter(index, isOpen=false, isClose=false) {
   return String.fromCharCode(code);
 }
 
-export function niftyMpValueArea(rows, percentage=70) {
+export function niftyMpValueArea(rows, percentage=70, step=0) {
   if(!rows.length)return null;
   const counts=rows.map(r=>r.count),total=counts.reduce((sum,n)=>sum+n,0),max=Math.max(...counts);
   const middle=Math.min(rows.length-1,Math.round(rows.length/2));
@@ -30,7 +30,7 @@ export function niftyMpValueArea(rows, percentage=70) {
     if(down>up||down===up&&lowerDistance<=upperDistance)sum+=counts[--lo];else sum+=counts[++hi];
   }
   // This MP format reports row upper bounds; VAL is the preceding row edge.
-  return {poc:rows[poc].price,vah:rows[hi].price,val:rows[Math.max(0,lo-1)].price,total};
+  return {poc:rows[poc].price,vah:rows[hi].price,val:lo>0?rows[lo-1].price:+(rows[0].price-step).toPrecision(12),total};
 }
 
 export function buildNiftyMarketProfile(bars, options={}) {

@@ -110,3 +110,27 @@ test('named heatmap template restores typed limits and styles, old layouts get d
     profile: false, section: false, magnifier: false, values: false,
   });
 });
+
+test('blank, whitespace and null thresholds fall back to automatic rather than zero', () => {
+  const sizes = [10, 20, 30, 40];
+  assert.deepEqual(limits(sizes, { threshold: '', ceiling: 30 }), { floor: 29, top: 30 });
+  assert.deepEqual(limits(sizes, { threshold: '   ', ceiling: 30 }), { floor: 29, top: 30 });
+  assert.deepEqual(limits(sizes, { threshold: null, ceiling: 30 }), { floor: 29, top: 30 });
+  assert.deepEqual(limits(sizes, { threshold: '0', ceiling: 30 }), { floor: 0, top: 30 });
+});
+
+test('record preserves the other side best price on partial updates to the same column', () => {
+  const img = image();
+  img.bestB = new Float64Array(3).fill(NaN);
+  img.bestA = new Float64Array(3).fill(NaN);
+  record(img, 0, { b: [[99, 10]], a: [[101, 10]] });
+  assert.equal(img.bestB[0], 99);
+  assert.equal(img.bestA[0], 101);
+  record(img, 0, { b: [[100, 12]] });
+  assert.equal(img.bestB[0], 100);
+  assert.equal(img.bestA[0], 101);
+  record(img, 0, { a: [[102, 8]] });
+  assert.equal(img.bestB[0], 100);
+  assert.equal(img.bestA[0], 102);
+  assert.ok(Number.isNaN(img.bestB[1]) && Number.isNaN(img.bestA[1]));
+});

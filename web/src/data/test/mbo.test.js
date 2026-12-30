@@ -77,3 +77,31 @@ test('503 retries retain live frames during backoff', async () => {
   assert.deepEqual((await done.promise).events, [row(1, 2, 70)]);
   client.close();
 });
+
+test('pending tombstone survives limit overflow and prevents stale resurrection', async () => {
+  let resolveLoad;
+  const client = createMboClient({ symbol: 'GC', contract: 'GCZ6', limit: 2,
+    load: () => new Promise(resolve => { resolveLoad = resolve; }) });
+  const loading = client.setRange(100, 200);
+  client.apply(frame([row('a', 190)]));
+  client.apply(frame([row('a', 50)])); // moved before range while reload is in flight
+  client.apply(frame([row('b', 120), row('c', 130)]));
+  resolveLoad(page(row('a', 190)));
+  await loading;
+  assert.deepEqual(client.snapshot().events, [row('b', 120), row('c', 130)]);
+  assert.equal(client.snapshot().truncated, false);
+  client.close();
+});
+
+test('pending overflow preserves truncated flag when reload reports false', async () => {
+  let resolveLoad;
+  const client = createMboClient({ symbol: 'GC', contract: 'GCZ6', limit: 2,
+    load: () => new Promise(resolve => { resolveLoad = resolve; }) });
+  const loading = client.setRange(100, 200);
+  client.apply(frame([row('a', 110), row('b', 120), row('c', 130)]));
+  resolveLoad({ mode: 'exact', events: [], truncated: false });
+  await loading;
+  assert.deepEqual(client.snapshot().events, [row('b', 120), row('c', 130)]);
+  assert.equal(client.snapshot().truncated, true);
+  client.close();
+});

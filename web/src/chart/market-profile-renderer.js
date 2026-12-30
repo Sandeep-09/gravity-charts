@@ -89,7 +89,7 @@ function drawNiftyMarketProfile(ch,ctx,p,profile,options,first,end) {
   }
   const level=(value,label,drawLine=true,drawLabel=true)=>{const y=ch.y(p,value);if(!Number.isFinite(y))return;ctx.strokeStyle=T.text2;ctx.fillStyle=T.text2;ctx.lineWidth=1;
     if(drawLine){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+span,y);ctx.stroke();}
-    if(drawLabel){ctx.font=font(9);ctx.textAlign='left';ctx.fillText(`${label} ${value.toFixed(ch.decimals??2)}`,x+4,y-5);}
+    if(drawLabel){const labelText=`${label} ${value.toFixed(ch.decimals??2)}`;ctx.font=font(9);ctx.textAlign='left';ctx.textBaseline='middle';ctx.save();ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle=T.bg;ctx.strokeText(labelText,x+4,y-5);ctx.restore();ctx.fillText(labelText,x+4,y-5);}
   };
   if(Number.isFinite(profile.poc) && (options.showVALines||options.showVALabels)){level(profile.vah,'VAH',!!options.showVALines,!!options.showVALabels);level(profile.val,'VAL',!!options.showVALines,!!options.showVALabels);}
   if(options.showPocLabel && Number.isFinite(profile.poc))level(profile.poc,'POC',false,true);
@@ -143,7 +143,7 @@ export function drawMarketProfiles(ch,ctx,p,result,a,b) {
       if(options.showSingles&&profile.singlePrints.includes(row.price)){ctx.fillStyle=T.lvn;ctx.fillRect(x,y,2,height);}
     }
     ctx.restore();ctx.textAlign='left';ctx.textBaseline='middle';
-    const level=(price,label,color,boundary=price,dash=[])=>{if(!Number.isFinite(price))return;const y=ch.y(p,boundary);if(y<p.top||y>p.top+p.h)return;const pocCount=profile.rows.find(row=>row.price===profile.poc)?.letters.length||0,from=label==='POC'?x+Math.min(width,pocCount*stride-gap):x;if(from<x+width-.01){ctx.strokeStyle=color;ctx.lineWidth=label==='POC'?1.5:1;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(from,y);ctx.lineTo(x+width,y);ctx.stroke();ctx.setLineDash([]);}ctx.fillStyle=color;ctx.font=font(10);ctx.textAlign=x>95?'right':'left';ctx.fillText(`${label} ${price.toFixed(ch.decimals??2)}`,x>95?x-5:Math.max(4,x+4),y-5);};
+    const level=(price,label,color,boundary=price,dash=[])=>{if(!Number.isFinite(price))return;const y=ch.y(p,boundary);if(y<p.top||y>p.top+p.h)return;const pocCount=profile.rows.find(row=>row.price===profile.poc)?.letters.length||0,from=label==='POC'?x+Math.min(width,pocCount*stride-gap):x;if(from<x+width-.01){ctx.strokeStyle=color;ctx.lineWidth=label==='POC'?1.5:1;ctx.setLineDash(dash);ctx.beginPath();ctx.moveTo(from,y);ctx.lineTo(x+width,y);ctx.stroke();ctx.setLineDash([]);}const labelText=`${label} ${price.toFixed(ch.decimals??2)}`,lx=x>95?x-5:Math.max(4,x+4);ctx.fillStyle=color;ctx.font=font(10);ctx.textAlign=x>95?'right':'left';ctx.save();ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle=T.bg;ctx.strokeText(labelText,lx,y-5);ctx.restore();ctx.fillText(labelText,lx,y-5);};
     if(options.showVA && Number.isFinite(profile.poc)){level(profile.poc,'POC',T.text);level(profile.vah,'VAH',T.text2,profile.vah+profile.step/2,[3,3]);level(profile.val,'VAL',T.text2,profile.val-profile.step/2,[3,3]);}
     if(options.showIB&&Number.isFinite(profile.ibHigh)&&Number.isFinite(profile.ibLow)){ctx.strokeStyle=T.text;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,ch.y(p,profile.ibHigh));ctx.lineTo(x,ch.y(p,profile.ibLow));ctx.stroke();}
     if(options.showPoor){if(profile.poorHigh)level(profile.rows.at(-1).price,'Poor high',T.drawing);if(profile.poorLow)level(profile.rows[0].price,'Poor low',T.drawing);}

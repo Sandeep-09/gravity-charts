@@ -5,7 +5,8 @@ export function limits(sample, options = {}) {
   const sensitivity = +options.sensitivity || 1;
   const at = p => (sample[Math.floor(sample.length * p)] || 0) / sensitivity;
   const automatic = Math.max(2, at(HEAT_TOP_PCT));
-  const floor = options.threshold >= 0 ? +options.threshold : Math.min(automatic - 1, at(HEAT_FLOOR_PCT));
+  const rawFloor = options.threshold == null || String(options.threshold).trim() === '' ? NaN : +options.threshold;
+  const floor = rawFloor >= 0 ? rawFloor : Math.min(automatic - 1, at(HEAT_FLOOR_PCT));
   const top = options.ceiling > 0 ? +options.ceiling : Math.max(automatic, floor + 1);
   return { floor: floor < top ? floor : Math.max(0, top - 1), top };
 }
