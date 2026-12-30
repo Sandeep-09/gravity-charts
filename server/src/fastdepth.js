@@ -99,7 +99,9 @@ function container(buf, p, end, ops, maxIdx) {
     while (buf[i] >= 48 && buf[i] <= 57) { idx = idx * 10 + (buf[i] - 48); i++; d++; }
     if (!d || buf[i] !== Q || buf[i + 1] !== COLON || buf[i + 2] !== LB) return -1;
     if (idx >= maxIdx) {
-      const q = buf.indexOf(LEVEL_END, i + 2);
+      const o = buf.indexOf(LS, i + 2), c = buf.indexOf(RB, i + 2);
+      if (o < 0 || c < 0 || c < o) return -1;           // no order queue: LEVEL_END would match a later level
+      const q = buf.indexOf(LEVEL_END, o);
       if (q < 0 || q >= end) return -1;
       p = q + 2;
     } else {
@@ -127,6 +129,7 @@ function apply(book, ops, buf, s, e, keepOrders) {
 export function fastDiff(buf, s, e, book, ms, keepOrders, maxIdx = Infinity) {
   const u = buf.indexOf(UPSERT, s);
   if (u < 0 || u >= e) return false;
+  if (buf.subarray(s, u).indexOf(DELETED) >= 0) return false; // the scan below only finds a list after the upserts
   const ops = [];
   const end = container(buf, u + UPSERT.length - 1, e, ops, maxIdx);
   if (end < 0) return false;

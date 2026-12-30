@@ -186,6 +186,8 @@ export function scanMomentradeSetups(bars, tick, symbol, inputs) {
 
   const setups = [];
   const activeIdCandles = []; // track recent ID candles for Delta Unwinding
+  const listIdc = inputs.enableIdc !== false;
+  const trackIdc = listIdc || inputs.enableUnwind !== false; // unwinding needs the drives even when they are not listed
 
   const lastClosed = n - 2; // never trigger on a still-forming bar (Manual Rule #4)
   const startBar = Math.max(14, lastClosed - (inputs.calcBars || 2500));
@@ -201,7 +203,7 @@ export function scanMomentradeSetups(bars, tick, symbol, inputs) {
     const deltaPct = fp.barVol > 0 ? Math.abs(fp.barDelta) / fp.barVol : 0;
 
     // ------------------------------------------------------------------ 1. Initiative Drive Candle (IDC)
-    if (inputs.enableIdc !== false && range >= (inputs.idcMinAtr || 1.2) * curAtr && body >= (inputs.idcBodyRatio || 0.68) * range) {
+    if (trackIdc && range >= (inputs.idcMinAtr || 1.2) * curAtr && body >= (inputs.idcBodyRatio || 0.68) * range) {
       const dir = b.c > b.o ? 1 : -1;
       const volRatio = avgVol > 0 ? fp.barVol / avgVol : 1;
       const deltaAligned = dir > 0 ? fp.barDelta > 0 : fp.barDelta < 0;
@@ -242,7 +244,7 @@ export function scanMomentradeSetups(bars, tick, symbol, inputs) {
             waitRejection: !isAType && !isMultiPP, // B-Type waits for first touch rejection
             color: dir > 0 ? COL_LONG : COL_SHORT,
           };
-          setups.push(idSetup);
+          if (listIdc) setups.push(idSetup);
           activeIdCandles.push(idSetup);
           if (activeIdCandles.length > 8) activeIdCandles.shift();
         }

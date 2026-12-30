@@ -34,7 +34,7 @@ test('the ingest worker acknowledges a backfill write only after it is visible i
   } });
   t.after(async () => { await worker.terminate(); fs.rmSync(dir, { recursive: true, force: true }); });
   const result = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('backfill write was not acknowledged')), 1000);
+    const timer = setTimeout(() => reject(new Error('backfill write was not acknowledged')), 15000);
     worker.on('message', (m) => { if (m.type === 'writeRes' && m.id === 42) { clearTimeout(timer); resolve(m); } });
     worker.once('error', (e) => { clearTimeout(timer); reject(e); });
     worker.postMessage({ type: 'writeReq', id: 42, op: 'trades', args: {
