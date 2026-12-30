@@ -87,11 +87,12 @@ test('paper code cannot reach a broker: every import is on a short list', () => 
     const src = fs.readFileSync(file, 'utf8');
     assert.ok(ours.has(file) || HELPERS.includes(path.relative(repo, file)), `${file} is not allowed in paper trading`);
     assert.doesNotMatch(src, /\bimport\s*\(|\brequire\s*\(|createRequire|\beval\s*\(|new Function/, file);
-    for (const [, spec] of src.matchAll(/(?:from|import)\s*['"]([^'"]+)['"]/g)) {
+    for (const [, spec] of src.matchAll(/^\s*(?:import|export)\b(?:[^'";]*?\bfrom)?\s*['"]([^'"]+)['"]/gm)) {
       if (spec.startsWith('.')) queue.push(path.resolve(path.dirname(file), spec));
       else assert.ok(['node:fs', 'node:path'].includes(spec), `${file} imports ${spec}`);
     }
   }
+  assert.deepEqual([...seen].filter(f => !ours.has(f)).map(f => path.relative(repo, f)).sort(), [...HELPERS].sort(), 'the walk really followed the imports');
 });
 
 test('paper code has no network use besides its own route, and no live-trading setting', () => {
