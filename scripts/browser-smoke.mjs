@@ -43,7 +43,7 @@ try {
   ws=new WebSocket(target.webSocketDebuggerUrl);await once(ws,'open');
   ws.addEventListener('message',event=>{const m=JSON.parse(event.data);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}if(m.method==='Runtime.exceptionThrown')failures.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);});
   await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
-  const state={workspaces:[{id:1,name:'Browser test',layout:'l1',active:0,charts:[{root:'NQ',tf:300,type:'candles',ofv:1,heatv:2,volume:true,svp:false,bubbles:false,studyHidden:{kronos:true},indicators:[],spacing:7}]}],ws:0,panels:[],chartSettingsVersion:1,niftyWorkspaceAdded:true,niftyComparisonVersion:1,theme:'dark'};
+  const state={workspaces:[{id:1,name:'Browser test',layout:'l1',active:0,charts:[{root:'NQ',tf:300,type:'candles',ofv:1,heatv:2,volume:true,svp:false,bubbles:false,indicators:[],spacing:7}]}],ws:0,panels:[],chartSettingsVersion:1,niftyWorkspaceAdded:true,niftyComparisonVersion:1,theme:'dark'};
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('gravity-test-seeded')){localStorage.clear();localStorage.setItem('gravity.state',${JSON.stringify(JSON.stringify(state))});sessionStorage.setItem('gravity-test-seeded','1');}`});
   await send('Page.navigate',{url:`http://127.0.0.1:${previewPort}/?symbol=NQ`});await chartReady();
   await check('one footer Agents entry, transparent legend, and local indicator previews',async()=>{

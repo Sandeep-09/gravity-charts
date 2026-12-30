@@ -62,11 +62,6 @@ export const STUDIES = [
     desc: 'Built-in cumulative volume delta candles, reset at each 18:00 ET session and updated on every trade. For other anchors or a line style, use "Cumulative Volume Delta" from the library below.',
     inputs: [sel('style', 'Style', 'Candles', ['Candles', 'Line'])],
   },
-  {
-    id: 'kronos', flag: 'kronos', title: 'Kronos Forecast', position: 'overlay',
-    desc: 'Kronos-base forecast for the next bars, drawn past the last candle with a high/low band. 5-minute and 1-hour charts only.',
-    inputs: [num('horizon', 'Horizon (bars)', 30, 5, 120, 5, 'Display'), num('opacity', 'Band opacity', .12, .03, .4, .01, 'Display')],
-  },
 ];
 export const STUDY = Object.fromEntries(STUDIES.map(s => [s.id, s]));
 export const studyDefaults = (id, root) => ({

@@ -2,7 +2,7 @@
 
 One chart application for NQ and GC on Probe/Rithmic, Nifty 50 index and Nifty futures on Dhan, and the complete NSE F&O cash-stock universe on Dhan. Plain ES modules and Canvas 2D in the browser; Node.js 24+ on the server. The chart, market-data ingestion, and optional CLI agent worker remain separate processes.
 
-The NSE installation runs on **HostBRR** (`ssh traderpro`), loopback port **8791**, from `/srv/gravity-charts`. Its recorder history is in `/var/lib/gravity-charts/data`; the optional forecast service is `/srv/gravity-kronos` on loopback 8794. NQ/GC remain on Kira. The Mac's persistent chart tunnel keeps the existing `http://localhost:8791` origin, preserving browser settings, drawings and installed extensions.
+The NSE installation runs on **HostBRR** (`ssh traderpro`), loopback port **8791**, from `/srv/gravity-charts`. Its recorder history is in `/var/lib/gravity-charts/data`. NQ/GC remain on Kira. The Mac's persistent chart tunnel keeps the existing `http://localhost:8791` origin, preserving browser settings, drawings and installed extensions.
 
 Set `GC_MARKET_SCOPE=nse` to archive unsupported CME workspaces in browser state and use NIFTY futures/index defaults. Set `GC_DHAN_CASH_ONLY=1` to exclude individual stock futures from both the public directory and broker subscriptions. The original mixed-market defaults remain available for Kira.
 
