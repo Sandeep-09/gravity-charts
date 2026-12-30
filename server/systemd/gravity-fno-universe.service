@@ -1,0 +1,27 @@
+[Unit]
+Description=Refresh the NSE F&O stock list from the public Dhan scrip master (no broker login)
+After=network-online.target
+Wants=network-online.target
+# Four tries, five minutes apart, all finished before the 09:15 open.
+StartLimitIntervalSec=2h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+User=hermes
+Group=hermes
+WorkingDirectory=/home/hermes/projects/gravity-chart/server
+ExecStart=/usr/local/bin/node scripts/update-fno-universe.mjs --output /var/lib/gravity-fno-universe/dhan-universe.json
+StateDirectory=gravity-fno-universe
+Restart=on-failure
+RestartSec=5min
+TimeoutStartSec=6min
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=512M
+UMask=0022
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
