@@ -9,6 +9,7 @@
 //       4. Trend Fading (exhaustion sideways transition -> swing break targeting 100% impulse origin)
 //   - Rich multi-line hover reasoning on every mark (Entry, SL, CTC @ +1R, 1:3 Target, setup logic & filters)
 
+import { rememberCloud, resumeCloud } from "./lib/cloud-live.js";
 import { atr } from "./lib/math.js";
 import { fmtPx } from "./lib/cloud-price.js";
 import { alpha } from "./lib/color.js";
@@ -41,7 +42,10 @@ function fmtSigned(v, dec) {
  */
 export function scanCloudV1(bars, inputs = {}, tick = 0.25, symbol = "") {
   const n = bars.length;
-  const series = cloud1020Series(bars, inputs, symbol);
+  const cached = resumeCloud(bars, inputs, tick, symbol);
+  if (cached) return readout(bars, inputs, cached);
+  const inner = {};
+  const series = cloud1020Series(bars, inputs, symbol, { inner });
   const { e10, e20, s30, s60, vwap } = series;
   const atrArr = atr(bars, inputs.atrPeriod ?? 14);
   const signals = [];
@@ -511,11 +515,20 @@ export function scanCloudV1(bars, inputs = {}, tick = 0.25, symbol = "") {
     }
   }
 
-  // Live current-bar status readout
+  const result = { series, atrArr, signals };
+  rememberCloud(bars, inputs, tick, symbol, result, inner);
+  return readout(bars, inputs, result);
+}
+
+function readout(bars, inputs, { series, atrArr, signals }) {
+  const { e10, e20, s30, s60 } = series;
+  const n = bars.length, clusterLookback = inputs.clusterLookback ?? 6;
+  const clusterAtrMult = inputs.clusterAtrMult ?? 1.15;
+  const width = i => Math.max(e10[i], e20[i], s30[i], s60[i]) - Math.min(e10[i], e20[i], s30[i], s60[i]);
   const last = bars[n - 1];
   const lastAtr = atrArr[n - 1];
-  const lastSp = spread[n - 1];
-  const prevSp = spread[Math.max(0, n - 1 - clusterLookback)];
+  const lastSp = width(n - 1);
+  const prevSp = width(Math.max(0, n - 1 - clusterLookback));
   const cTop = Math.max(s30[n - 1], s60[n - 1]);
   const cBot = Math.min(s30[n - 1], s60[n - 1]);
   const eTop = Math.max(e10[n - 1], e20[n - 1]);
