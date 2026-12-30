@@ -28,6 +28,7 @@ export class HeatLayer {
   }
 
   unavailable() {
+    if (typeof this.ch.s.tf === 'string') return 'Use a time interval to align order book history.';
     const meta = this.ch.sym?.meta || symbolMeta(this.ch.s.root);
     if (meta?.kind === 'INDEX' || meta?.depthLevels === 0) return 'This symbol has no order book.';
     if (meta?.depthLevels === 5) return 'Five-level quotes do not supply heat history.';
@@ -183,6 +184,7 @@ export class HeatLayer {
     r = projectResponse('heatmap', r);
     const res = r.res || q.res;
     const cols = r.cols || [];
+    this.ch.mbo?.history(cols, res);
     const t0 = Math.floor(q.from / res) * res;
     const nCols = Math.max(1, Math.ceil((q.to - t0) / res) + 1);
     const rows = q.hi - q.lo + 1;
