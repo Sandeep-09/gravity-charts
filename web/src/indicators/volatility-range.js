@@ -34,9 +34,24 @@ export function sessionMinutes(symbol, t) {
 
 /** Bars in a year of `days` sessions. A bar of a day or more counts as whole trading days. */
 export function barsPerYear(bars, chartTf, symbol, days) {
-  if (!bars.length) return NaN;
+  return bars.length ? annualPeriods(bars, chartTf, symbol, days)(bars.length - 1) : NaN;
+}
+
+// NSE futures hours can change between sessions. Keep each closed bar on its own schedule.
+export function annualPeriods(bars, chartTf, symbol, days) {
   const seconds = barStep(bars, chartTf) / 1000;
-  return days * (seconds >= 86400 ? 86400 / seconds : (sessionMinutes(symbol, bars.at(-1).t) * 60) / seconds);
+  if (seconds >= 86400) return () => days * (86400 / seconds);
+  const periods = t => days * (sessionMinutes(symbol, t) * 60 / seconds);
+  if (!isNseSymbol(symbol)) {
+    const year = periods(bars[0]?.t);
+    return () => year;
+  }
+  let day, year;
+  return i => {
+    const t = bars[i].t, date = Math.floor((t + IST) / DAY);
+    if (date !== day) { day = date; year = periods(t); }
+    return year;
+  };
 }
 
 /** 1 where a bar opens a new session, so its open follows a break in trading. Bar 0 is not marked. */
@@ -128,8 +143,8 @@ function volatilityStudy({ id, title, shortTitle, description, color, inputs = [
     id, title, shortTitle, description, group: "Volatility", position: "pane", needs: ["bars"], titleInputs, minBars,
     inputs: [...inputs, daysInput(), inp.colors([color], "Line"), inp.width()],
     compute({ bars, inputs: x, symbol, chartTf }) {
-      const r = emptyResult(), year = barsPerYear(bars, chartTf, symbol, x.tradingDays);
-      const values = variance(bars, x, symbol, chartTf).map((v) => 100 * Math.sqrt(v * year));
+      const r = emptyResult(), year = annualPeriods(bars, chartTf, symbol, x.tradingDays);
+      const values = variance(bars, x, symbol, chartTf).map((v, i) => 100 * Math.sqrt(v * year(i)));
       r.plots.push(line("vol", `${title} % a year`, values, pick(x.colors, 0), x.width));
       return r;
     },

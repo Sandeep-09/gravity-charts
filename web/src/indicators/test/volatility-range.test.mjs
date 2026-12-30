@@ -103,3 +103,16 @@ test("closed values do not change when bars are added", () => {
     part.plots.forEach((p, k) => { for (let i = 0; i < 500; i++) assert.ok(Object.is(p.values[i], full.plots[k].values[i]), `${def.id} ${i}`); });
   }
 });
+
+test("a longer futures session does not rescale earlier volatility", () => {
+  const bars = Array.from({ length: 22 }, (_, i) => ({
+    ...[A, B, C][i % 3], t: Date.UTC(2026, 11, i < 21 ? 4 : 7, 5, i),
+  }));
+  for (const { id } of volatilityRangeIndicators.filter(d => d.id.startsWith("vol_"))) {
+    const at = b => run(id, { bars: b, symbol: "NIFTY", chartTf: 60 }).plots[0].values[20];
+    assert.ok(at(bars) > 0);
+    assert.equal(at(bars), at(bars.slice(0, 21)), id);
+    const final = symbol => run(id, { bars, symbol, chartTf: 60 }).plots[0].values[21];
+    near(final("NIFTY") / final("NIFTY_SPOT"), Math.sqrt(390 / 375));
+  }
+});

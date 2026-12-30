@@ -76,3 +76,10 @@ test('store keeps the newest price of a moved order', () => {
   assert.deepEqual(s.events({ sym: 'NQZ6', from: 0, to: 9e9, kinds: ['large'] }).events, t.of('large'));
   s.close();
 });
+
+test('a display after an overfill can cross the large threshold and correct the remaining size', () => {
+  const t = tape().trade(401, 6, 1, 'A').set('ask', 401, { A: 55 });
+  assert.deepEqual(t.e.large.list().map(e => [e.size, e.left, e.traded]), [[55, 55, 6]]);
+  t.trade(401, 56, 1, 'A').set('ask', 401, { A: 30 });
+  assert.equal(t.e.large.list()[0].left, 30);
+});

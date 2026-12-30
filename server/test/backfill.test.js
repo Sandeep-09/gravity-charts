@@ -1,3 +1,6 @@
+import { Worker } from 'node:worker_threads';
+import { on } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
 // Runs the real backfill process against recordings in a temp folder, with this test as the parent that owns the database.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,7 +63,7 @@ function setup(t) {
   });
   const rows = (sql, ...a) => db.prepare(sql).all(...a).map((r) => Object.values(r));
   const done = () => rows('SELECT path FROM files WHERE done=1').map(([f]) => path.basename(f)).sort();
-  return { p, events, extracted, db, run, rows, done };
+  return { p, events, extracted, db, run, rows, done, vars };
 }
 const imports = (r) => r.ops.filter((m) => m.op !== 'retention').map((m) => m.op);
 
@@ -161,4 +164,30 @@ test('retention removes data older than the window and reports the count', async
   const { state } = await s.run();
   assert.deepEqual(s.rows('SELECT seq FROM trades'), [[2]]);
   assert.equal(state.retention.deleted, 3); // the trade with its second and minute bars
+});
+
+test('live follower skips a cut gzip, then backfill recovers the repaired segment exactly once', async (t) => {
+  const s = setup(t);
+  const bad = path.join(s.events, `${DATE}-${SID}-000001.jsonl.gz`);
+  const good = path.join(s.events, `${DATE}-${SID}-000002.jsonl.gz`);
+  const whole = zlib.gzipSync(segment(1, T0, 100) + trade(5, T0 + 3000, 100, 2) + '\n');
+  fs.writeFileSync(bad, whole.subarray(0, whole.length >> 1));
+  fs.writeFileSync(s.p('probe', 'NQZ6-ab12.json'), '{}');
+  const worker = new Worker(new URL('../src/ingest-worker.js', import.meta.url), { env: s.vars, stderr: true });
+  try {
+    const aborted = AbortSignal.timeout(10000);
+    for await (const [m] of on(worker, 'message', { signal: aborted })) {
+      if (m.type !== 'status' || !m.data.errors.some(e => e.includes(bad))) continue;
+      fs.writeFileSync(good, zlib.gzipSync(segment(50, T0 + 60000, 110)));
+      break;
+    }
+    while (!s.done().includes(path.basename(good))) await sleep(25, null, { signal: aborted });
+    assert.deepEqual(s.done(), [path.basename(good)]);
+  } finally {
+    await worker.terminate();
+  }
+  fs.writeFileSync(bad, whole);
+  await s.run();
+  assert.deepEqual(s.done(), [bad, good].map(f => path.basename(f)));
+  assert.deepEqual(s.rows('SELECT count(*), sum(size) FROM trades'), [[3, 12]]);
 });

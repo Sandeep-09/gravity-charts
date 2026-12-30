@@ -45,3 +45,19 @@ test('the measuring script reports order of IDs, labels, runs against chance and
   assert.deepEqual([r.runs.found, r.examples[0].side, r.examples[0].from], [1, 'buy', 100.25]);
   assert.deepEqual(r.known, { 5001: { t: T0 + 10050, old: true, neverInBook: true }, 77: 'not seen as an aggressor' });
 });
+
+test('same-millisecond aggressors each compare against the preceding window', async () => {
+  const t = warm();
+  t.trade(401, 1, 1, '2', 'a');
+  t.ms++;
+  t.trade(402, 1, 1, '3', 'b').trade(401, 1, 1, '2', 'c');
+  const r = await measureStops(t.lines);
+  assert.equal(r.newExtreme.allAggressors, 0.333);
+});
+
+test('shuffled candidates cannot join across a reset', async () => {
+  const t = warm({ stopCountUnseen: 1 });
+  t.trade(401, 5, 1, '2', 'a').gap().snapshot().trade(402, 5, 1, '3', 'b');
+  const r = await measureStops(t.lines, { set: { stopCountUnseen: 1, stopMinOrders: 2 } });
+  assert.deepEqual(r.runs, { found: 0, whenShuffled: 0 });
+});

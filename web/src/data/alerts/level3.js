@@ -77,7 +77,7 @@ export class Level3Watch {
 
   /** The once-a-second table of traded, added and pulled size. A window counts only once it is whole. */
   table(d, s) {
-    if (!d?.ready || !(d.t - d.since > 5000)) return [];
+    if (!d?.ready || d.t < this.since || !(d.t - d.since > 5000)) return [];
     const out = [], say = (type, sd, pt, dir, size, text) => {
       const id = `${type}:${sd}:${pt}`;
       if (d.t - (this.quiet.get(id) ?? -Infinity) < REPEAT_MS) return;

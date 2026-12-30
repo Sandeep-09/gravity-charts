@@ -6,7 +6,7 @@ import { emptyResult, inp, line } from "./lib/common.js";
 import { colorList } from "./tone.js";
 import { flowMissing, needing, volumeMissing } from "./availability.js";
 import { nan, sma, source } from "./lib/math.js";
-import { anchoredPeriods } from "./lib/coverage.js";
+import { anchoredPeriods, periodStart } from "./lib/coverage.js";
 
 /** Sorted, unique positive size edges from the three bucket limits. */
 export function sizeEdges(b1, b2, b3) {
@@ -108,6 +108,8 @@ export const cvdBySize = {
     inp.num("b3", "Large up to", 25, { min: 1, max: 100000, step: 1, group: "Buckets" }),
     inp.select("anchor", "Reset", "Session", ["Session", "Continuous"]),
   ],
+  // the total starts at the session open, however little of the session is on screen
+  tapeFrom: (bars, inputs, symbol) => (inputs.anchor === "Continuous" || !bars.length ? null : periodStart(bars[bars.length - 1].t, "session", symbol)),
   compute({ bars, inputs, trades, symbol, chartTf }) {
     const r = emptyResult();
     const edges = sizeEdges(inputs.b1, inputs.b2, inputs.b3);

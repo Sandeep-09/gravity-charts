@@ -12,7 +12,7 @@ import { barStep } from "./lib/coverage.js";
 import { fmtSi } from "./lib/format.js";
 import { isNum, nan, sma } from "./lib/math.js";
 import { DAY, nyOffset, tradingDay, tradingDayStart } from "./lib/session.js";
-import { barsPerYear, daysInput, gapsInput, notDrawn, sessionOpens } from "./volatility-range.js";
+import { annualPeriods, daysInput, gapsInput, notDrawn, sessionOpens } from "./volatility-range.js";
 
 const HOUR = 3600000;
 const colors = (dflt, labels) => ({ ...inp.colors(dflt), labels });
@@ -390,7 +390,7 @@ function rolling(x, n, f) {
 function packed(x, n, f) {
   const at = [], kept = [];
   x.forEach((v, i) => { if (isNum(v)) { at.push(i); kept.push(v); } });
-  const out = nan(x.length), values = rolling(Float64Array.from(kept), n, (from, to, mean) => f(kept, from, to, mean));
+  const out = nan(x.length), values = rolling(Float64Array.from(kept), n, (from, to, mean) => f(kept, from, to, mean, at[to]));
   values.forEach((v, k) => { out[at[k]] = v; });
   return out;
 }
@@ -414,12 +414,12 @@ export const sharpeStudy = {
       if (!isNum(s)) return needsRecord("It needs the average return, its standard deviation and the trades per year.");
       values = constant(bars, s);
     } else {
-      const year = barsPerYear(bars, chartTf, symbol, inputs.tradingDays), x = returns(bars, { skip: gapSkip(bars, inputs, symbol, chartTf) });
-      values = packed(x, inputs.length, (v, from, to, mean) => {
+      const year = annualPeriods(bars, chartTf, symbol, inputs.tradingDays), x = returns(bars, { skip: gapSkip(bars, inputs, symbol, chartTf) });
+      values = packed(x, inputs.length, (v, from, to, mean, barIndex) => {
         let ss = 0;
         for (let i = from; i <= to; i++) ss += (v[i] - mean) ** 2;
         const sd = Math.sqrt(ss / (to - from));
-        return sharpeRatio(mean, sd > 1e-12 ? sd : 0, year, rf);
+        return sharpeRatio(mean, sd > 1e-12 ? sd : 0, year(barIndex), rf);
       });
     }
     const r = emptyResult();

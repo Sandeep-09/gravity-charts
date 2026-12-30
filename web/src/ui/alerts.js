@@ -70,7 +70,8 @@ export class AlertCenter {
     this.lines = new AlertChartLines({ app, book: this.book, registry: () => registry() });
     this.level3 = new Level3Alerts({
       source: () => app.mboSource, settings: () => this.book.data.level3, now: () => Date.now() + (app.clockSkew || 0),
-      roots: () => (app.charts || []).filter(c => c.s?.root && this.meta(c.s.root)?.kind !== 'INDEX').map(c => c.s.root),
+      roots: () => (app.charts || []).map(c => c.s?.root).filter(Boolean),
+      isIndex: root => root === 'NIFTY_SPOT' || this.meta(root)?.kind === 'INDEX',
       report: (root, a) => this.level3Alert(root, a), note: () => this.app.dock?.get('alerts')?.renderToggles?.(),
     });
     this.shown = new Map(); // alert id -> when its last trigger was shown here

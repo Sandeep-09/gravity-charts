@@ -339,3 +339,100 @@ test('big trades: paging back keeps live rows; changing the threshold discards a
   gates['100-60'].reject(new Error('offline')); await flush();
   assert.equal(s.bigLoadedFrom, Infinity, 'a failed page can be asked for again');
 });
+
+test('CME keeps the broker bar when the tape is empty', async t => {
+  const last = { ...bar(2, 101, 103, 100, 102, 0, 0), v: 42, n: 0 };
+  const s = await series(t, { bars: [last], trades: [] });
+  assert.deepEqual(ohlcv(s.bars.at(-1)), ohlcv(last));
+  await s.resync();
+  assert.deepEqual(ohlcv(s.bars.at(-1)), ohlcv(last));
+});
+
+test('resync backs off, recovers and cancels retries on release', async t => {
+  const s = await series(t);
+  s.holdMoreUntil = Infinity;
+  const ok = routes.bars;
+  let attempts = 0;
+  routes.bars = () => {
+    if (++attempts === 3) return ok();
+    throw new Error('offline');
+  };
+  const advance = async ms => { mock.timers.tick(ms); await flush(); };
+  await s.resync();
+  await advance(999); assert.equal(attempts, 1);
+  await advance(1); assert.equal(attempts, 2);
+  await advance(1999); assert.equal(attempts, 2);
+  await advance(1); assert.equal(attempts, 3);
+  await advance(60000); assert.equal(attempts, 3);
+  await s.resync();
+  await advance(1000); assert.equal(attempts, 5);
+  s.release();
+  await advance(60000); assert.equal(attempts, 5);
+});
+
+test('release during resync discards a queued reconnect and late reply', async t => {
+  const s = await series(t);
+  const gate = deferred();
+  routes.bars = () => gate.p;
+  const pending = s.resync();
+  s.resync();
+  s.release();
+  gate.resolve({ bars: [] });
+  await pending;
+  assert.equal(calls.length, 1);
+  assert.equal(s.bars.length, 3);
+});
+
+test('a pending retry stops when the active contract changes', async t => {
+  const s = await series(t);
+  s.holdMoreUntil = Infinity;
+  routes.bars = () => { throw new Error('offline'); };
+  await s.resync();
+  t.after(() => hub.setSymbols(SYMBOLS));
+  hub.setSymbols([{ ...SYMBOLS[0], symbol: 'NQH7' }, SYMBOLS[1]]);
+  mock.timers.tick(60000); await flush();
+  assert.equal(pages().length, 1);
+});
+
+test('a failed tape resync retries the tail and coalesces reconnects during the retry', async t => {
+  const s = await series(t);
+  s.holdMoreUntil = Infinity;
+  const gate = deferred(), ok = routes.trades;
+  let attempts = 0;
+  routes.trades = () => {
+    if (++attempts === 1) throw new Error('offline');
+    return attempts === 2 ? gate.p : ok();
+  };
+  await s.resync();
+  mock.timers.tick(1000); await flush();
+  assert.equal(attempts, 2);
+  const pending = s.resync();
+  mock.timers.tick(30000); await flush();
+  assert.equal(pages().length, 2);
+  gate.resolve(ok()); await pending;
+  assert.equal(attempts, 3);
+  assert.equal(s.bars.at(-1).v, 3);
+});
+
+test('trades from a later interval leave the broker bar in place', async t => {
+  const last = { ...bar(1, 101, 103, 100, 102, 0, 0), v: 42, n: 0, flowCoverage: 'unavailable' };
+  const s = await series(t, { bars: [last] });
+  assert.deepEqual(s.bars.map(b => b.v), [42, 3]);
+});
+
+test('tape pages never split a millisecond, and a session study reaches past 12 hours', async () => {
+  const sym = hub.sym('NQ'), LIMIT = 50000, start = NOW - 14 * 3600000, all = [];
+  for (let i = 0; i < LIMIT + 1000; i++) all.push([start + Math.floor(i / 3) * 1000, 100, 1, 1, null, i]); // three prints share each ms
+  sym.tapeHist = null; sym.tapeFrom = null;
+  routes.trades = (q) => { const r = q.to ? all.filter(t => t[0] <= +q.to) : all; return { trades: r.slice(-LIMIT) }; };
+  const from = NOW - 3600000, open = NOW - 17 * 3600000;
+  sym.ensureTape(from, open); await flush(); sym.ensureTape(from, open); await flush();
+  assert.equal(sym.tapeHist.length, all.length);
+  assert.deepEqual(sym.tapeHist.map(t => t[5]), all.map(t => t[5]));
+  assert.equal(sym.tapeFrom, 0);
+  // without a session open to reach, 12 hours stay the limit
+  sym.tapeHist = null; sym.tapeFrom = NOW - 12.5 * 3600000; calls = [];
+  sym.ensureTape(open); await flush(); assert.equal(calls.length, 0);
+  sym.ensureTape(open, open); await flush(); assert.equal(calls.length, 1);
+  sym.tapeHist = null; sym.tapeFrom = null; delete routes.trades;
+});

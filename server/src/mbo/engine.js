@@ -179,6 +179,7 @@ export class MboEngine {
     if (o.over) {                                          // traded past its display and still resting
       o.over = false; o.inBook = true; o.disp = q; o.since = 0; // the refill's true size is only known now
       if (q > o.shown) { o.budget += q - o.shown; o.shown = q; }
+      this.large?.shown(o, this.now);
       return;
     }
     const d = q - o.disp;

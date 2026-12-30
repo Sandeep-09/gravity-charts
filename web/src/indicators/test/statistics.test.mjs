@@ -157,3 +157,16 @@ test("earlier values do not change when bars are added", () => {
   }
   assert.ok(nan(1).every(Number.isNaN));
 });
+
+test("Sharpe uses the session length at the end of each return window", () => {
+  const bars = closes([100, 102, 101, 103, 102, 104, 103, 105, 104, 106, 105, 107, 108])
+    .map((b, i) => ({ ...b, t: Date.UTC(2026, 11, i < 11 ? 4 : 7, 5, i) }));
+  const series = b => run("sharpe", { bars: b, symbol: "NIFTY" }, { length: 10, sessionGaps: false }).plots[0].values;
+  const values = series(bars);
+  assert.ok(values[10] > 0);
+  assert.equal(values[10], series(bars.slice(0, 11))[10]);
+  assert.ok(Number.isNaN(values[11]));
+  assert.ok(Number.isFinite(values[12]));
+  const spot = run("sharpe", { bars, symbol: "NIFTY_SPOT" }, { length: 10, sessionGaps: false });
+  near(values[12] / spot.plots[0].values[12], Math.sqrt(390 / 375));
+});

@@ -89,17 +89,29 @@ export function createMboSource({
       const id = JSON.stringify([symbol, mbo], (_, v) => v && typeof v === 'object' && !Array.isArray(v)
         ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
       stream = streams.get(id);
-      if (stream) { stream.listeners.add(listen); return; }
+      if (stream) {
+        stream.listeners.add(listen);
+        if (stream.status) listen(stream.status);
+        return;
+      }
       const listeners = new Set([listen]);
       stream = { listeners, id };
       streams.set(id, stream);
-      function send(frame) { for (const fn of listeners) fn(frame); }
+      function send(frame) {
+        if (frame.full || frame.ch === 'error') stream.status = frame;
+        for (const fn of listeners) fn(frame);
+      }
       async function connect() {
         try {
           const current = await capabilities(symbol);
           if (!listeners.size) return;
           const args = subscription(current, mbo);
           if (current.mode === 'unavailable' || (!options.base && !Object.keys(args).length)) return send({ ...current, ch: 'mbo', full: true });
+          // Ordinary events arrive on the base channel. Only optional kinds are legal on the wire.
+          if (args.kinds) {
+            args.kinds = args.kinds.filter(k => ['large', 'strong', 'stoprun'].includes(k));
+            if (!args.kinds.length) delete args.kinds;
+          }
           const ws = stream.ws = socket();
           ws.onopen = () => {
             if (listeners.size) ws.send(JSON.stringify({ op: 'subscribe', symbol, channels: ['mbo'], mbo: args }));

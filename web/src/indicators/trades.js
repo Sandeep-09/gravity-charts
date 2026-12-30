@@ -23,7 +23,7 @@ const f32 = Math.fround;
 export function mergeBigTrades(trades, { minSize = 1, byOrder = true, periodMs = 100 } = {}) {
   const out = [];
   const min = f32(minSize);
-  const single = (tr) => ({ t: tr[0], price: f32(tr[1]), size: f32(tr[2]), side: tr[3] >= 0 ? 1 : -1, aggId: tr[4] || 0, fills: 1, pv: NaN });
+  const single = (tr) => ({ t: tr[0], price: f32(tr[1]), size: f32(tr[2]), side: tr[3] >= 0 ? 1 : -1, aggId: tr[4] && tr[4] !== '0' ? tr[4] : 0, fills: 1, pv: NaN });
   const merge = (a, b) => {
     const pv = (Number.isNaN(a.pv) ? f32(a.price * a.size) : a.pv) + f32(b.price * b.size);
     const size = f32(a.size + b.size);

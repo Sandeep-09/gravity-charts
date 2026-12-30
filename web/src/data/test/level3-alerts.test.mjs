@@ -4,6 +4,11 @@ import { LEVEL3, Level3Watch, level3Request, normalizeLevel3 } from '../alerts/l
 import { AlertBook, normalizeAlerts } from '../alerts.js';
 import { Level3Alerts } from '../../ui/level3-alerts.js';
 
+import { createMboSource } from '../mbo-tools.js';
+import { parseMboOptions } from '../../../../server/src/mbo/views.js';
+import '../../../../server/src/mbo/alerts.js';
+import { setTimeout as wait } from 'node:timers/promises';
+
 const all = normalizeLevel3({ on: true, ...Object.fromEntries(['iceberg', 'sweep', 'large', 'strong', 'pull', 'absorb'].map(k => [k, { on: true, min: 100 }])) });
 const tools = Object.fromEntries(['icebergs', 'sweeps', 'large', 'strong', 'alerts'].map(k => [k, { mode: 'exact', reason: 'x' }]));
 
@@ -52,4 +57,87 @@ test('the history keeps Level 3 alerts apart, so they cannot push price alerts o
   for (let i = 0; i < 60; i++) book.record({ key: 'l' + i, kind: 'level3', root: 'NQ', at: i + 1, price: 5, dir: 1, summary: 'x' });
   assert.equal(book.data.log.length, 40); assert.equal(book.record({ key: 'l59', kind: 'level3', root: 'NQ', at: 60, price: 5 }), false);
   book.setLevel3({ on: true }); assert.equal(book.data.level3.on, true); assert.equal(book.data.level3.iceberg.min, LEVEL3.iceberg.min);
+});
+
+test('real Level 3 subscriptions parse, route contract frames and retain history across reconnect', async t => {
+  for (const settings of [all, normalizeLevel3({ on: true, large: { on: false } })]) {
+    const sockets = [], sent = [], reports = [];
+    let now = 1000;
+    const source = createMboSource({
+      retryMs: 0,
+      fetcher: async () => ({ ok: true, json: () => ({ symbol: 'NQH7', mode: 'exact', tools }) }),
+      socket() {
+        const ws = { send: data => sent.push(JSON.parse(data)), close() {} };
+        sockets.push(ws);
+        return ws;
+      },
+    });
+    const a = new Level3Alerts({ source: () => source, roots: () => ['NQ'], settings: () => settings,
+      report: (_, event) => reports.push(event.type), now: () => now });
+    t.after(() => a.close());
+    a.sync();
+    for (let i = 0; i < 2; i++) {
+      await wait(0);
+      const ws = sockets[i];
+      ws.onopen();
+      assert.equal(sent[i].symbol, 'NQ');
+      const parsed = parseMboOptions(sent[i].mbo);
+      assert.deepEqual(parsed.kinds, settings.large.on ? ['large', 'strong'] : []);
+      assert.deepEqual(parsed.views.map(v => v.type), settings.pull.on ? ['alerts'] : []);
+      const emit = data => ws.onmessage({ data: JSON.stringify({ ch: 'mbo', symbol: 'NQH7', ...data }) });
+      emit({ full: true, mode: 'exact', tools });
+      const events = [{ k: 'iceberg', id: 'one', t: 1001, status: 'confirmed', size: 110, side: 1 }];
+      emit({ symbol: 'GCG7', events });
+      assert.equal(reports.length, i);
+      emit({ events });
+      assert.deepEqual(reports, ['iceberg']);
+      if (!i) { now += 4000; ws.onclose(); }
+    }
+    a.close();
+  }
+});
+
+test('pulling and stacking share one three-second gap and ignore tables older than the watch', () => {
+  let now = 100000, emit;
+  const sent = [], source = { watch(root, options, fn) { emit = fn; return () => {}; } };
+  const a = new Level3Alerts({ source: () => source, roots: () => ['NQ'], settings: () => all,
+    report: (_, event) => sent.push(event.type), now: () => now });
+  a.sync();
+  const row = (t, pt, added, pulled) => emit({ view: 'alerts', data: { t, ready: true, since: 0,
+    b: [[pt, 1, 0, 0, 0, 0, 0, added, pulled]] } });
+  row(now - 1, 1, 0, 150);
+  assert.deepEqual(sent, []);
+  row(now, 1, 0, 150);
+  now += 2999; row(now, 2, 150, 0);
+  assert.deepEqual(sent, ['pull']);
+  now++; row(now, 3, 150, 0);
+  assert.deepEqual(sent, ['pull', 'stack']);
+  a.close();
+});
+
+test('a late watcher gets shared capabilities and the server error reason', async () => {
+  const caps = { symbol: 'NIFTY', mode: 'estimate', tools: { ...tools,
+    strong: { mode: 'unavailable', reason: 'Needs individual orders' } } };
+  const socket = { close() {} };
+  const source = createMboSource({ fetcher: async () => ({ ok: true, json: () => caps }), socket: () => socket });
+  const stop = source.watch('NIFTY', level3Request(all), () => {});
+  await wait(0);
+  const emit = frame => socket.onmessage({ data: JSON.stringify(frame) });
+  emit({ ch: 'mbo', full: true, ...caps });
+  const a = new Level3Alerts({ source: () => source, roots: () => ['NIFTY'], settings: () => all, report: assert.fail });
+  a.sync();
+  await wait(0);
+  assert.equal(a.reason('NIFTY', 'strong'), 'Needs individual orders');
+  emit({ ch: 'error', error: 'Too many views' });
+  assert.equal(a.summary('NIFTY'), 'Too many views');
+  a.close();
+  stop();
+});
+
+test('a price-only index has a plain reason without a subscription', () => {
+  const a = new Level3Alerts({ source: () => ({ watch: assert.fail }), roots: () => ['NIFTY_SPOT'],
+    isIndex: root => root === 'NIFTY_SPOT', settings: () => all, report: assert.fail });
+  a.sync();
+  assert.match(a.summary('NIFTY_SPOT'), /no order book/i);
+  assert.equal(a.reason('NIFTY_SPOT', 'large'), a.summary('NIFTY_SPOT'));
 });

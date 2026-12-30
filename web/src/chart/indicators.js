@@ -131,7 +131,7 @@ export class IndicatorSet {
     fpRows(bars[bars.length - 1]);
     try {
       let trades = ch.sym.tape;
-      if (ind.def.needs && ind.def.needs.includes('trades')) { ch.sym.ensureTape(bars[Math.max(0, Math.floor(ch.idxAtX(0)))].t); trades = ch.sym.fullTape(); }
+      if (ind.def.needs && ind.def.needs.includes('trades')) { ch.sym.ensureTape(bars[Math.max(0, Math.floor(ch.idxAtX(0)))].t, ind.def.tapeFrom?.(bars, ind.inputs, ch.sym.meta.symbol || ch.s.root) ?? null); trades = ch.sym.fullTape(); }
       if (ind.def.needs?.includes('footprint')) for (const bar of bars) fpRows(bar);
       const symbol = ch.sym.meta.symbol || ch.s.root;
       const [a,b] = ch.visRange();
