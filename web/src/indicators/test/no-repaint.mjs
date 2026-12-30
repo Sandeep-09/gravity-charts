@@ -19,14 +19,17 @@ export function assertNoRepaint(def, bars, { from = 2, lines = false, ...options
   const look = (list, asOf, closed) => {
     const r = run(def, list, { ...options, asOf }), now = r.shapes.map(s => [start(s), s]);
     const starts = new Set(now.map(x => x[0])), full = new Set(r.shapes.map(s => JSON.stringify(s)));
+    const newest = list.length - (closed ? 1 : 2);
+    const place = s => Math.max(s.i ?? 0, s.i2 ?? 0, s.kind === "rect" ? list.findIndex(b => b.t === s.t) : 0);
+    // Lines may lead back to the swings behind a mark, but only together with a new mark on the newest candle.
+    const marked = now.some(([key, s]) => s.kind !== "line" && !opened.has(key) && place(s) === newest);
     const at = `${def.id} at candle ${list.length - 1}${closed ? "" : " (forming)"}`;
     for (const key of opened.keys()) assert.ok(starts.has(key), `${at}: lost or changed ${key}`);
     for (const key of ended) assert.ok(full.has(key), `${at}: changed ${key}`);
     for (const [key, s] of now) {
       // New marks belong to the newest closed candle: never to one further back, never to a forming one.
       if (!opened.has(key)) {
-        const newest = list.length - (closed ? 1 : 2);
-        assert.equal(Math.max(s.i ?? 0, s.i2 ?? 0, s.kind === "rect" ? list.findIndex(b => b.t === s.t) : 0), newest, `${at}: ${key} is not on the candle that confirmed it`);
+        assert.ok(place(s) === newest || (s.kind === "line" && place(s) < newest && marked), `${at}: ${key} is not on the candle that confirmed it`);
         opened.set(key, s);
       }
       if (!isOpen(s)) ended.add(JSON.stringify(s));
