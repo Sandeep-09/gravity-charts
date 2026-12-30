@@ -1,0 +1,58 @@
+// Named thresholds for the order-by-order engine. The rules and the starting values are our own; they
+// were chosen from small samples and need tuning on full recorded sessions.
+// Override with GC_MBO_SETTINGS, for example '{"sweepMinPrices":4,"GC":{"sweepMinPrices":3}}'.
+
+export const MBO_DEFAULTS = Object.freeze({
+  // Order life
+  matchMs: 250,              // a size drop waits this long for its trade print before it counts as pulled
+  goneKeepMs: 2000,          // a filled order is remembered this long, so a refill under the same id is recognised
+  timeGapMs: 15000,          // no recorded line at all for this long is a gap
+  maxOrders: 100000,         // resting and just-gone orders kept per symbol; farthest prices are dropped first
+  lifeMinSize: 20,           // added/resized/traded/pulled events are saved for orders at least this large
+
+  // Icebergs
+  likelyRefillMs: 300,       // a same-size order must replace a filled one this fast
+  likelyMinShown: 2,         // one-lots are too common to be evidence
+  likelyMinRefills: 3,
+  likelyIdleMs: 10000,       // a chain with no fill or refill for this long has ended
+
+  // Aggressor orders and sweeps (aggressor ids can be reused, so a pause ends the order)
+  aggGapMs: 100,             // largest pause between two fills of one aggressor order
+  aggMaxMs: 1000,            // longest life of one aggressor order
+  sweepMinPrices: 3,
+  sweepMinSize: 1,
+  orderMinSize: 5,           // joined orders below this are not saved, unless they hit an iceberg
+
+  // Pulling and stacking
+  flowWindowsMs: Object.freeze([1000, 5000, 30000]),
+  flowMaxEntries: 262144,    // size changes remembered per symbol (power of two)
+  flowPushMs: 1000,
+  flowTicks: 40,             // prices each side of the touch in live frames and saved history
+  flowStoreMs: 10000,        // width of one saved pulling/stacking column
+
+  // Estimates for feeds with sizes per price only
+  estMatchMs: 1000,
+  estGapMs: 5000,
+  burstGapMs: 1000,
+  burstMaxMs: 3000,
+  burstMinPrices: 3,
+  reloadIdleMs: 10000,
+  reloadMinRatio: 2,         // traded size against the largest size shown
+  reloadMinRefills: 2,
+
+  // Confidence
+  lossyPenalty: 0.15,        // taken off while the recorder reports dropped updates
+});
+
+export function mboSettings(root, overrides = {}) {
+  const out = { ...MBO_DEFAULTS };
+  for (const src of [overrides, overrides?.[root]]) {
+    if (!src || typeof src !== 'object') continue;
+    for (const k of Object.keys(MBO_DEFAULTS)) {
+      const v = src[k];
+      if (k === 'flowWindowsMs') { if (Array.isArray(v) && v.length === 3 && v.every((x, i) => x > 0 && (!i || x > v[i - 1]))) out[k] = v; }
+      else if (Number.isFinite(v) && v >= 0) out[k] = v;
+    }
+  }
+  return out;
+}
