@@ -48,7 +48,18 @@ The Stocks group alert services on Kira stay stopped.
 
 # Cycle 2: gap list (audit of 2026-12-30)
 
-Status of every row: **proposed**. No code is written until the owner approves. Nothing is pushed, deployed or restarted without a separate yes.
+Status: **approved by the owner on 2026-12-30**, all batches. X1 to X5 stay excluded. Nothing is pushed, deployed or restarted without a separate yes.
+
+### Progress
+A row is done only after its tests, the full `npm test` and a browser check pass on `feat/kira-upgrade`.
+
+| Work | Branch | Owns | Status |
+|---|---|---|---|
+| I1, I2, I3, I5 | `c2/calc` | lib/math.js, parity-trend.js, market-profile.js, data/hub.js | in progress |
+| I4, I6, I7 | `c2/flow` | flow-studies.js, trades.js, parity-flow.js, chart/orderflow.js | in progress |
+| I10, I11, theme base for I8 | `c2/settings` | main.js, chart/indicators.js, chart/legend.js, chart/theme.js, app.css | in progress |
+| M1 with rules for M2, M3, M8, M12 | `c2/mbo` | new server modules, server.js | in progress |
+| I8 colour sweep, I9 | after the first three merge | indicator files | waiting |
 
 "Reference app" is the charting site the owner asked us to match. Site notes stay outside Git. We rebuild behaviour with original code, names and artwork.
 
