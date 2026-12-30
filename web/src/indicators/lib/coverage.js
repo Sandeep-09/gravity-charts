@@ -47,6 +47,12 @@ export function barOpens(bars, step, symbol = "") {
 
 /** Epoch ms at which the period containing t begins on the exchange calendar. */
 export function periodStart(t, anchor, symbol = "") {
+  if (anchor === "utcday") {
+    // The day's first possible trade: NSE opens at 03:45 UTC, CME is shut on Sundays until 18:00 New York.
+    const utc = Math.floor(t / DAY);
+    if (isNseSymbol(symbol)) return tradingDayStart(utc, symbol);
+    return (utc + 4) % 7 === 0 ? tradingDayStart(utc + 1, symbol) : utc * DAY;
+  }
   const day = tradingDay(t, symbol);
   if (anchor === "week") return tradingDayStart(weekOf(day) * 7 - 3, symbol);
   if (anchor === "session") return tradingDayStart(day, symbol);
@@ -56,7 +62,7 @@ export function periodStart(t, anchor, symbol = "") {
 }
 
 /**
- * Bars grouped by session, week, month, quarter or year, each with its OHLC and:
+ * Bars grouped by session, week, month, quarter, year or UTC day ("none" = one group), each with its OHLC and:
  *  - startKnown: the period's opening is loaded (an earlier bar is loaded too, or the first bar is the
  *    opening one). Values that accumulate from the open are only right in such a period;
  *  - whole: also free of a bar shared with the next period, so its OHLC can serve as a prior level;
@@ -68,7 +74,7 @@ export function anchoredPeriods(bars, anchor, symbol = "", step = barStep(bars),
   for (let i = 0; i < bars.length; i++) {
     const b = bars[i], id = periodId(opens[i], anchor, symbol);
     if (!cur || cur.id !== id) {
-      const startKnown = cur ? cur.mixedAt < 0 : opens[i] <= periodStart(opens[i], anchor, symbol);
+      const startKnown = anchor === "none" || (cur ? cur.mixedAt < 0 : opens[i] <= periodStart(opens[i], anchor, symbol));
       cur = { id, first: i, last: i, t: opens[i], o: b.o, h: b.h, l: b.l, c: b.c, startKnown, whole: startKnown, mixedAt: -1 };
       periods.push(cur);
     } else {
