@@ -1,17 +1,14 @@
 // Order-book heatmap layer: /api/heatmap history + live `heat` columns, rendered from an offscreen image
 // (one pixel per column x tick), sliced per run of contiguous bars so session gaps stay aligned.
-import { HEAT_LUT, T } from './theme.js';
+import { T } from './theme.js';
 import { studyInputs } from './studies.js';
 import { API, timing } from '../data/hub.js';
 import { projectResponse } from '../data/volume-display.js';
+import { store, symbolMeta } from '../util.js';
+import { limits } from './heatmap/scale.js';
+import { drawCells, drawProfile, inspect, palette, raster, record } from './heatmap/render.js';
+export { HEAT_FLOOR_PCT, HEAT_TOP_PCT } from './heatmap/scale.js';
 
-// Colour scale (v2). Sizes at or under the floor (a high percentile of the resting sizes on screen) stay
-// transparent, so the ordinary book does not tint the chart; colour ramps from the floor to the top percentile,
-// so mostly real liquidity walls light up. Sensitivity > 1 lowers both (more colour), < 1 raises them.
-export const HEAT_FLOOR_PCT = 0.93, HEAT_TOP_PCT = 0.995;
-// the shared LUT with the low end faded in, so levels just over the floor stay faint
-const LUT = (() => { const l = new Uint8ClampedArray(HEAT_LUT); for (let i = 0; i < 256; i++) l[i * 4 + 3] = Math.round(HEAT_LUT[i * 4 + 3] * Math.min(1, 0.3 + (i / 255) * 1.4)); return l; })();
-function heatV(size, sc) { if (size <= sc.floor) return -1; const t = Math.min(1, (size - sc.floor) / (sc.top - sc.floor)); return Math.min(255, Math.round(Math.pow(t, 0.8) * 225 + 30)); }
 const RES = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 86400].map(s => s * 1000);
 const MAX_COLS = 3200, SPARE = 400, PX_BUDGET = 6e6;
 // rows the image may hold for a given width (the server keeps ±400 ticks around mid, so wide ranges are cheap)
@@ -30,9 +27,27 @@ export class HeatLayer {
     return Math.max(1000, Math.min(res, ch.tfms));
   }
 
+  unavailable() {
+    const meta = this.ch.sym?.meta || symbolMeta(this.ch.s.root);
+    if (meta?.kind === 'INDEX' || meta?.depthLevels === 0) return 'This symbol has no order book.';
+    if (meta?.depthLevels === 5) return 'Five-level quotes do not supply heat history.';
+    return '';
+  }
+
+  drawOverlay(ctx, p, mouse) {
+    const ch = this.ch, img = this.img;
+    if (this.unavailable()) return;
+    const opt = studyInputs(ch.s, 'heatmap');
+    const book = ch.sym?.book;
+    if (opt.profile && book) drawProfile(ctx, ch, p, [book.bids || [], book.asks || []], 'Latest book', ch.plotW);
+    if (mouse && (opt.magnifier || opt.section) && img?.res === this.pickRes()) {
+      inspect(ctx, ch, p, img, opt, mouse);
+    }
+  }
+
   draw(ctx, p, a, b) {
     const ch = this.ch, bars = ch.bars;
-    if (!bars.length || b < a) return;
+    if (!bars.length || b < a || this.unavailable()) return;
     const tick = ch.tick;
     const res = this.pickRes();
     const ptLo = Math.floor(ch.vAtY(p, p.top + p.h) / tick), ptHi = Math.ceil(ch.vAtY(p, p.top) / tick);
@@ -48,11 +63,18 @@ export class HeatLayer {
     if (!img || img.res !== res) return;
     const top = Math.min(ptHi, img.hi), bot = Math.max(ptLo, img.lo);
     if (top < bot) return;
-    const sy = img.hi - top, sh = top - bot + 1;
+    const sh = top - bot + 1;
     const dy = ch.y(p, (top + 0.5) * tick), dh = ch.y(p, (bot - 0.5) * tick) - dy;
     const hopt = studyInputs(ch.s, 'heatmap');
+    const scale = limits(img.sample, hopt);
+    const key = (hopt.palette || 'Classic') + T.name;
+    if (img.key !== key || scale.floor !== img.scale.floor || scale.top !== img.scale.top) {
+      img.key = key; img.scale = scale; img.lut = palette(hopt.palette);
+      raster(img);
+    }
     ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = Math.min(1, (+hopt.opacity || 0.7) / 0.7);
+    const alpha = Math.min(1, (+hopt.opacity || 0.7) / 0.7);
+    ctx.globalAlpha = alpha;
     const sp = ch.spacing, tfms = ch.tfms;
     // contiguous runs of bars -> one drawImage each
     let i = a;
@@ -65,9 +87,13 @@ export class HeatLayer {
       if (c1 > c0) {
         const xLeft = ch.xAt(i) - sp / 2;
         const dx = xLeft + ((img.t0 + c0 * res) - t0) / tfms * sp;
-        const dw = (c1 - c0) * res / tfms * sp;
-        ctx.drawImage(img.canvas, c0, sy, c1 - c0, sh, dx, dy, dw, dh);
-        if (hopt.bestLines !== false) { ctx.globalAlpha = 1; this.drawBest(ctx, p, img, Math.floor(c0), Math.ceil(c1), dx, (res / tfms) * sp, c0); ctx.globalAlpha = Math.min(1, (+hopt.opacity || 0.7) / 0.7); }
+        const colW = res / tfms * sp;
+        drawCells(ctx, img, hopt, c0, c1, top, bot, dx, dy, colW, dh / sh, alpha);
+        if (hopt.bestLines !== false) {
+          ctx.globalAlpha = 1;
+          this.drawBest(ctx, p, img, Math.floor(c0), c1, dx, colW, c0);
+          ctx.globalAlpha = alpha;
+        }
       }
       i = j + 1;
     }
@@ -85,7 +111,8 @@ export class HeatLayer {
         const v = arr[c];
         if (!(v > -1e9)) { open = false; continue; }
         const y = Math.round(ch.y(p, v * tick)) + 0.5;
-        const xa = dx0 + (c - cStart) * colW, xb = xa + colW;
+        const xa = dx0 + Math.max(0, c - cStart) * colW;
+        const xb = dx0 + (Math.min(c + 1, c1) - cStart) * colW;
         if (!open) { ctx.moveTo(xa, y); open = true; } else ctx.lineTo(xa, y);
         ctx.lineTo(xb, y);
       }
@@ -100,7 +127,7 @@ export class HeatLayer {
     const last = ch.lastPrice(); if (last == null) return;
     this._hintAt = n;
     const lp = Math.round(last / ch.tick);
-    try { localStorage.setItem('gravity.heatHint', JSON.stringify({ root: ch.s.root, tf: ch.s.tf, up: Math.max(0, ptHi - lp), dn: Math.max(0, lp - ptLo) })); } catch { /* */ }
+    store.set('heatHint', { root: ch.s.root, tf: ch.s.tf, up: Math.max(0, ptHi - lp), dn: Math.max(0, lp - ptLo) });
   }
 
   request(res, tA, tB, lo, hi, cap) {
@@ -161,55 +188,38 @@ export class HeatLayer {
     const rows = q.hi - q.lo + 1;
     // colour scale from the sizes in the visible rows (stride-sampled so big responses stay cheap)
     const sample = [];
-    let nLv = 0; for (const c of cols) nLv += c.b.length + c.a.length;
+    let nLv = 0; for (const c of cols) nLv += (c.b?.length || 0) + (c.a?.length || 0);
     const stride = Math.max(1, Math.floor(nLv / 150000));
     const vLo = q.needLo != null ? q.needLo : q.lo, vHi = q.needHi != null ? q.needHi : q.hi;
     let k = 0;
-    for (const c of cols) for (const side of [c.b, c.a]) for (const l of side) if ((k++ % stride) === 0 && l[0] >= vLo && l[0] <= vHi) sample.push(l[1]);
+    for (const c of cols) for (const side of [c.b || [], c.a || []]) for (const l of side) if ((k++ % stride) === 0 && l[0] >= vLo && l[0] <= vHi && l[1] > 0) sample.push(l[1]);
     sample.sort((x, y) => x - y);
-    const sens = +studyInputs(this.ch.s, 'heatmap').sensitivity || 1;
-    const pct = p => sample.length ? sample[Math.min(sample.length - 1, Math.floor(sample.length * p))] : 0;
-    const top = Math.max(2, pct(HEAT_TOP_PCT) / sens);
-    const scale = { floor: Math.min(top - 1, pct(HEAT_FLOOR_PCT) / sens), top };
-    this.builtSens = sens;
+    const opt = studyInputs(this.ch.s, 'heatmap');
     const W = Math.min(nCols + SPARE, MAX_COLS + SPARE);
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = rows;
-    const cx = canvas.getContext('2d');
-    const id = cx.createImageData(W, rows);
-    const d = id.data;
-    const put = (c, pt, size) => {
-      const row = q.hi - pt; if (row < 0 || row >= rows) return;
-      const v = heatV(size, scale); if (v < 0) return;
-      const o = (row * W + c) * 4;
-      if (d[o + 3] && LUT[v * 4 + 3] < d[o + 3]) return;
-      d[o] = LUT[v * 4]; d[o + 1] = LUT[v * 4 + 1]; d[o + 2] = LUT[v * 4 + 2]; d[o + 3] = LUT[v * 4 + 3];
+    const img = {
+      canvas, cx: canvas.getContext('2d'), res, t0, cols: 0, W, lo: q.lo, hi: q.hi, rows,
+      sample, scale: limits(sample, opt), key: (opt.palette || 'Classic') + T.name, lut: palette(opt.palette),
+      tEnd: t0, builtAt: Date.now(), books: [],
+      bestB: new Float64Array(W).fill(NaN), bestA: new Float64Array(W).fill(NaN),
     };
-    let lastC = -1;
-    const bestB = new Float64Array(W).fill(NaN), bestA = new Float64Array(W).fill(NaN);
-    for (const c of cols) {
-      const ci = Math.floor((c.t - t0) / res);
-      if (ci < 0 || ci >= W) continue;
-      let bb = -Infinity, ba = Infinity;
-      for (const l of c.b) if (l[0] > bb) bb = l[0];
-      for (const l of c.a) if (l[0] < ba) ba = l[0];
-      if (isFinite(bb)) bestB[ci] = bb; if (isFinite(ba)) bestA[ci] = ba;
-      for (const l of c.b) put(ci, l[0], l[1]);
-      for (const l of c.a) put(ci, l[0], l[1]);
-      if (ci > lastC) lastC = ci;
+    for (const col of cols) {
+      const c = Math.floor((col.t - t0) / res);
+      if (c >= 0 && c < W) record(img, c, col);
     }
-    cx.putImageData(id, 0, 0);
-    this.img = { canvas, cx, res, t0, cols: Math.max(lastC + 1, 0), W, lo: q.lo, hi: q.hi, rows, scale, tEnd: t0 + (lastC + 1) * res, live: null, builtAt: Date.now(), bestB, bestA };
+    raster(img);
+    this.img = img;
   }
 
   onLive(m) {
     const img = this.img; if (!img) return;
     const ch = this.ch;
-    if (!(ch.studyVis('heatmap') || ch.s.type === 'heatmap')) return;
+    if (this.unavailable() || !(ch.studyVis('heatmap') || ch.s.type === 'heatmap')) return;
     const c = Math.floor((m.t - img.t0) / img.res);
-    if (c < 0) return;
+    if (c < img.cols - 1 || c < 0) return;
     if (c >= img.W) {
-      if (c >= img.W + SPARE) return; // too far ahead: next draw refetches
+      if (c >= img.W + SPARE || img.W >= MAX_COLS + SPARE) return; // too far ahead: next draw refetches
       const W = img.W + SPARE;
       const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = img.rows;
       const cx = canvas.getContext('2d'); cx.drawImage(img.canvas, 0, 0);
@@ -217,24 +227,8 @@ export class HeatLayer {
       const nb = new Float64Array(W).fill(NaN), na = new Float64Array(W).fill(NaN);
       nb.set(img.bestB); na.set(img.bestA); img.bestB = nb; img.bestA = na; img.W = W;
     }
-    if (!img.live || img.live.c !== c) img.live = { c, vals: new Float32Array(img.rows) };
-    const vals = img.live.vals;
-    const add = (pt, s) => { const row = img.hi - pt; if (row >= 0 && row < img.rows && s > vals[row]) vals[row] = s; };
-    for (const l of m.b || []) add(l[0], l[1]);
-    for (const l of m.a || []) add(l[0], l[1]);
-    let bb = -Infinity, ba = Infinity;
-    for (const l of m.b || []) if (l[0] > bb) bb = l[0];
-    for (const l of m.a || []) if (l[0] < ba) ba = l[0];
-    if (isFinite(bb)) img.bestB[c] = bb; if (isFinite(ba)) img.bestA[c] = ba;
-    const id = img.cx.createImageData(1, img.rows);
-    for (let row = 0; row < img.rows; row++) {
-      const s = vals[row]; if (!s) continue;
-      const v = heatV(s, img.scale); if (v < 0) continue;
-      id.data.set(LUT.subarray(v * 4, v * 4 + 4), row * 4);
-    }
-    img.cx.putImageData(id, c, 0);
-    img.cols = Math.max(img.cols, c + 1);
-    img.tEnd = Math.max(img.tEnd, img.t0 + (c + 1) * img.res);
+    record(img, c, m);
+    raster(img, c, 1);
     ch.invalidate();
   }
 }
