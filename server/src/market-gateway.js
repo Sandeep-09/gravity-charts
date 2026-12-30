@@ -115,6 +115,7 @@ class DhanRelay {
     if (m.op === 'subscribe') {
       if (!this.subs.has(symbol) && this.subs.size >= 1000) throw new Error('too many market subscriptions');
       const safe = { op:'subscribe', symbol, channels:Array.isArray(m.channels) ? m.channels.filter(c => ['trades','book','heat','mbo'].includes(c)) : ['trades','book','heat'],depth:Math.max(1,Math.min(1000,Number(m.depth)||200)) };
+      if (m.mbo && typeof m.mbo === 'object' && safe.channels.includes('mbo') && JSON.stringify(m.mbo).length <= 2000) safe.mbo = m.mbo; // checked by the upstream server
       this.subs.set(symbol,safe); this.write(safe);
     } else { this.subs.delete(symbol); this.write({ op:'unsubscribe',symbol }); }
     return true;

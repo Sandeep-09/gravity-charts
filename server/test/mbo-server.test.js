@@ -61,7 +61,9 @@ test('gateway: NSE order-by-order requests and frames pass through; CME ones sta
   assert.equal((await g.api(new URL('http://x/api/mbo/flow/history?symbol=NIFTY&res=60000'), [])).body.mode, 'estimate');
   assert.deepEqual(urls, ['http://127.0.0.1:9/api/mbo/flow/history?symbol=NIFTY&res=60000']);
   r.handle({ op: 'subscribe', symbol: 'NIFTY', channels: ['book', 'mbo'] });
-  assert.deepEqual(sockets[0].sent.at(-1).channels, ['book', 'mbo']);
+  assert.deepEqual(sockets[0].sent.at(-1).channels, ['book', 'mbo']); assert.ok(!('mbo' in sockets[0].sent.at(-1)));
+  r.handle({ op: 'subscribe', symbol: 'NIFTY', channels: ['mbo'], mbo: { kinds: ['large'] } });
+  assert.deepEqual(sockets[0].sent.at(-1).mbo, { kinds: ['large'] });
   r.handle({ op: 'subscribe', symbol: 'NIFTY' });
   assert.deepEqual(sockets[0].sent.at(-1).channels, ['trades', 'book', 'heat']);
   sockets[0].emit('message', JSON.stringify({ ch: 'mbo', symbol: 'NIFTYZ6', full: true }));
@@ -96,8 +98,8 @@ test('server: recorded lines become stored and live events; clients that do not 
   t.after(async () => { clearInterval(beat); for (const c of children) if (c.exitCode === null && c.signalCode === null) { const x = once(c, 'exit'); c.kill('SIGKILL'); await x; } fs.rmSync(dir, { recursive: true, force: true }); });
 
   const a = await boot();
-  const frames = (channels) => { const ws = new WebSocket(`ws://127.0.0.1:${a.port}/ws`), got = []; ws.on('message', (d) => got.push(JSON.parse(d))); ws.on('open', () => ws.send(JSON.stringify({ op: 'subscribe', symbol: 'NQ', ...(channels ? { channels } : {}) }))); t.after(() => ws.terminate()); return got; };
-  const plain = frames(null), asked = frames(['mbo']);
+  const frames = (channels, opts = {}) => { const ws = new WebSocket(`ws://127.0.0.1:${a.port}/ws`), got = []; ws.on('message', (d) => got.push(JSON.parse(d))); ws.on('open', () => ws.send(JSON.stringify({ op: 'subscribe', symbol: 'NQ', ...(channels ? { channels } : {}), ...opts }))); t.after(() => ws.terminate()); return got; };
+  const plain = frames(null), asked = frames(['mbo']), tools = frames(['mbo'], { mbo: { kinds: ['large'], queue: { levels: 2, place: { side: 1, pt: 398 } }, depth: { min: 50 }, liquidity: true, alerts: true } }), wrong = frames(['mbo'], { mbo: { kinds: ['bad'] } });
   const stored = await until(async () => { const r = await a.get('/api/mbo/events?symbol=NQ&kinds=iceberg&from=0'); return r.events?.length && r; }, 'iceberg stored');
   assert.deepEqual([stored.symbol, stored.mode, stored.events[0].status, stored.events[0].hidden, stored.events[0].oid], ['NQZ6', 'exact', 'confirmed', 5, 'A']);
   const first = await until(() => asked.find((f) => f.ch === 'mbo' && f.full), 'first frame');
@@ -107,6 +109,32 @@ test('server: recorded lines become stored and live events; clients that do not 
   const order = asked.flatMap((f) => f.events || []).find((e) => e.k === 'order' && e.agg === 'X3');
   assert.deepEqual([order.iceberg, order.ordinary], [1, 10]);
   await until(() => asked.some((f) => f.flow?.windows?.length === 3), 'live flow');
+
+  write('depth_pdiff', { upsert: { 'bid@99.5': lv(99.5, { BIG: 75 }) }, deleted: [] });
+  await until(() => tools.some((f) => f.events?.some((e) => e.k === 'large' && e.oid === 'BIG')), 'live large order');
+  const large = await a.get('/api/mbo/large?symbol=NQ');
+  assert.deepEqual([large.mode, large.orders.map((o) => [o.oid, o.left])], ['exact', [['BIG', 75]]]);
+  assert.equal((await a.get('/api/mbo/large?symbol=NIFTY_SPOT')).mode, 'unavailable');
+  assert.ok(!(await a.get('/api/mbo/events?symbol=NQ&from=0')).events.some((e) => e.k === 'large'), 'not in the default list');
+  assert.equal((await a.get('/api/mbo/events?symbol=NQ&from=0&kinds=large')).events.length, 1);
+  assert.ok(!asked.some((f) => f.events?.some((e) => e.k === 'large')), 'only for clients that named it');
+  write('depth_pdiff', { upsert: { 'bid@99.5': lv(99.5, { BIG: 75, NEXT: 5 }) }, deleted: [] });
+  const queued = await until(() => tools.find((f) => f.view === 'queue' && f.data.b.some((l) => l.pt === 398 && l.orders === 2)), 'live queue');
+  assert.deepEqual([queued.args.levels, queued.data.b.map((l) => l.pt), queued.data.place.ok], [2, [400, 398], true]);
+  const q1 = await a.get('/api/mbo/queue?symbol=NQ&pt=398&place=1,398');
+  assert.deepEqual([q1.mode, q1.b[0].rows.map((r) => r.slice(0, 2)), q1.place.ahead], ['exact', [['BIG', 75], ['NEXT', 5]], 80]);
+  assert.match((await a.get('/api/mbo/queue?symbol=NQ&place=3,398')).error, /side/);
+  assert.ok(!asked.some((f) => f.view));
+  assert.deepEqual([(await a.get('/api/mbo/strong?symbol=NQ')).mode, (await a.get('/api/mbo/strong?symbol=NQ')).levels], ['exact', []]);
+  await until(() => tools.some((f) => f.view === 'depth' && f.data.b.some((r) => r[0] === 398 && r[1] === 75)), 'live filtered depth');
+  await until(() => tools.some((f) => f.view === 'liquidity' && f.data.bid > 0), 'live liquidity');
+  trade(100, 1, 'B', 'X9');
+  await until(() => tools.some((f) => f.view === 'alerts' && f.data.range), 'live alert inputs');
+  const past = await until(async () => { const r = await a.get('/api/mbo/depth/history?symbol=NQ&min=50'); return r.cols.length > 1 && r; }, 'depth columns');
+  assert.deepEqual([past.mode, past.recording, past.cols.at(-1).b, past.cols.at(-1).a], ['exact', true, [[398, 75]], []]);
+  assert.ok((await a.get('/api/mbo/liquidity/history?symbol=NQ')).points.length > 0);
+  assert.match((await a.get('/api/mbo/depth?symbol=NQ&min=5&max=1')).error, /below/);
+  assert.match(wrong.find((f) => f.ch === 'error').error, /kinds/);
 
   await until(() => plain.some((f) => f.ch === 'trades'), 'plain trades');
   assert.ok(!plain.some((f) => f.ch === 'mbo'));

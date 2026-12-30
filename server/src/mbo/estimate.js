@@ -1,6 +1,9 @@
 // Estimates for feeds that give sizes per price but no order IDs. Everything emitted here carries
 // `estimate: true`: a size change can hide several orders, and prints are volume steps between quotes.
 import { FlowWindows, Fifo, columnRows } from './flow.js';
+import { LargeLevels } from './large.js';
+import { DepthHistory } from './depth.js';
+import { TradeWindows } from './alerts.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const keyOf = (bid, pt) => pt * 2 + (bid ? 1 : 0);
@@ -15,6 +18,9 @@ export class EstimateEngine {
       const rows = columnRows(map, lo, hi);
       if (rows.b.length || rows.a.length) onColumn({ t, ...rows });
     }));
+    this.large = settings.largeOn ? new LargeLevels(settings, (e) => this.onEvent(e)) : null;
+    this.tradeWin = new TradeWindows(settings);
+    this.depth = new DepthHistory(settings, settings.estLiqTicks);
     this._clear();
   }
 
@@ -29,7 +35,9 @@ export class EstimateEngine {
   reset(reason, ms = this.now) {
     if (ms > this.now) this.now = ms;
     this._endBurst();
-    this.flow.flush(); this._clear(); this.flow.clear();
+    this.large?.clear(this.now);
+    this.depth.gap(this.now);
+    this.flow.flush(); this._clear(); this.flow.clear(); this.tradeWin.clear(this.now);
     this.counts.resets++; this.lastReset = { t: this.now, reason };
     this.onEvent({ k: 'reset', id: `R:${this.now}:${reason}`, t: this.now, t2: this.now, reason, estimate: true });
   }
@@ -41,10 +49,13 @@ export class EstimateEngine {
     while ((p = this.pendQ.peek()) && p.due <= ms) {
       this.pendQ.shift();
       if (this.pends.get(p.key) === p) this.pends.delete(p.key);
-      if (p.qty > 0) this.flow.push(ms, p.bid, p.pt, -p.qty);
+      if (p.qty > 0) { this.flow.push(ms, p.bid, p.pt, -p.qty); this.large?.pulled(p.bid, p.pt, p.qty); }
     }
     if (this.burst && ms - this.burst.seen > this.s.burstGapMs) this._endBurst();
     this.flow.advance(ms);
+    this.tradeWin.advance(ms);
+    this.large?.clock(ms);
+    if (ms - this.bookAt <= this.s.estGapMs) this.depth.clock(this, ms); // an old book is not today's depth
   }
 
   // ---------------- book ----------------
@@ -60,6 +71,7 @@ export class EstimateEngine {
     const nb = new Map(bids.map((r) => [r[0], r[1]])), na = new Map(asks.map((r) => [r[0], r[1]]));
     if (!fresh) { this._side(true, this.bids, nb, levels); this._side(false, this.asks, na, levels); }
     this.bids = nb; this.asks = na; this.levels = levels; this.bookAt = ms;
+    this.large?.side(true, nb, levels, ms); this.large?.side(false, na, levels, ms);
   }
 
   _side(bid, was, is, levels) {
@@ -112,6 +124,7 @@ export class EstimateEngine {
     this.counts.trades++;
     const s = this.s, bid = side < 0, key = keyOf(bid, pt), book = bid ? this.bids : this.asks;
     let left = size;
+    this.tradeWin.push(this.now, bid, pt, size);
     const p = this.pends.get(key);
     if (p) { const x = Math.min(p.qty, left); p.qty -= x; left -= x; }
     if (left > 0) {
@@ -126,6 +139,7 @@ export class EstimateEngine {
       this.reloads.set(key, (r = { t: ts, shown: (book?.get(pt) || 0) + (p ? Math.min(size, size - left) : 0), traded: 0, seen: 0, refills: 0 }));
       if (this.reloads.size > 2000) this.reloads.delete(this.reloads.keys().next().value);
     }
+    this.large?.traded(bid, pt, size);
     r.traded += size; r.last = ms; r.lastTs = ts; r.shown = Math.max(r.shown, book?.get(pt) || 0);
 
     const b = this.burst, last = b && b.pts[b.pts.length - 1];
@@ -146,12 +160,19 @@ export class EstimateEngine {
       prices: b.pts.length, size: r2(b.size), fills: b.fills, agg: null, estimate: true });
   }
 
+  side(bid) { return (bid ? this.bids : this.asks) || new Map(); }
+
   nearTouch() {
-    const n = this.s.flowTicks;
+    const n = this.s.flowTicks, { b, a } = this.touch();
+    if (b === null && a === null) return [-Infinity, Infinity];
+    return [(b ?? a) - n, (a ?? b) + n];
+  }
+
+  /** Best bid and ask prices in ticks (null when that side is empty). */
+  touch() {
     let b = null, a = null;
     for (const pt of this.bids?.keys() || []) if (b === null || pt > b) b = pt;
     for (const pt of this.asks?.keys() || []) if (a === null || pt < a) a = pt;
-    if (b === null && a === null) return [-Infinity, Infinity];
-    return [(b ?? a) - n, (a ?? b) + n];
+    return { b, a };
   }
 }

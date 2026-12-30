@@ -40,6 +40,52 @@ export const MBO_DEFAULTS = Object.freeze({
   reloadMinRatio: 2,         // traded size against the largest size shown
   reloadMinRefills: 2,
 
+  // Queue
+  queueLogMax: 50000,        // departures remembered per symbol, for volume ahead (40 bytes each)
+  viewPushMs: 250,           // fastest a live view is sent
+
+  // Large orders (switches are 1 or 0)
+  largeOn: 1,
+  largeMinSize: 50,          // displayed size of one order
+  largeEmitMs: 250,          // changes of one order are gathered this long
+  largeMaxActive: 2000,      // followed at once per symbol
+  estLargeTimes: 5,          // sizes per price only: against the middle size of the shown levels on that side
+  estLargeMinSize: 0,
+  estLargeMinLevels: 5,      // fewer levels than this say nothing about what is usual
+
+  // Strong levels
+  strongOn: 1,
+  strongMinOrders: 20,
+  strongMinAgeMs: 60000,     // the oldest order there rests at least this long
+  strongHoldMs: 30000,       // all tests passed without a break for this long
+  strongTimes: 3,            // size against the middle size of the levels on that side
+  strongMarks: 3,            // marks a side
+  strongTicks: 40,           // prices from the touch looked at
+  strongMinLevels: 5,
+  strongEvalMs: 1000,
+
+  // Size-filtered depth and liquidity; history lives in memory, only for filters in use
+  depthColMs: 1000,
+  depthTicks: 100,           // prices each side of the touch in history
+  depthHistoryCols: 3600,
+  depthMaxFilters: 4,        // of each of the two tools, per symbol
+  depthKeepMs: 300000,       // history is dropped this long after its last use
+  liqTicks: 20,              // weight falls to nothing this far from the mid price
+  estLiqTicks: 100,          // the same for NSE, where shown levels lie further apart
+  liqPoints: 7200,
+
+  // Stop runs: a guess, off until checked on real recordings with bench/mbo-stops.js
+  stopOn: 0,
+  stopAgeMs: 5000,           // an aggressor is "old" when its ID is below every ID given out before this long ago
+  stopRefMs: 60000,          // new orders looked back at
+  stopMinOrdered: 0.9,       // share of new orders whose IDs must rise with time, or nothing is judged
+  stopGapMs: 500,            // largest pause inside one run
+  stopMinOrders: 5,
+  stopMinSize: 10,
+  stopMinPrices: 2,
+  stopMinShare: 0.5,         // of all aggressor orders on that side during the run
+  stopCountUnseen: 0,        // 1 also counts orders never in the book whose ID is not old (most market orders)
+
   // Confidence
   lossyPenalty: 0.15,        // taken off while the recorder reports dropped updates
 });

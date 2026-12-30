@@ -23,7 +23,12 @@ import { liveToRaw } from './heat.js';
 import { activeContracts, exchangeOf } from './probe.js';
 import { MboHub } from './mbo/hub.js';
 import { mboCapabilities, mboMode } from './mbo/capabilities.js';
-import { KINDS as MBO_KINDS } from './mbo/kinds.js';
+import { KINDS as MBO_KINDS, ASKED_KINDS, DEFAULT_KINDS } from './mbo/kinds.js';
+import { mboSettings } from './mbo/settings.js';
+import { parseMboOptions, viewOf, MAX_VIEWS } from './mbo/views.js';
+import './mbo/queue.js';
+import './mbo/depth.js';
+import './mbo/alerts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STARTED = Date.now();
@@ -48,11 +53,15 @@ let backfillPid = null;
 // ---------------- order-by-order engine (its own thread; opt-in for clients) ----------------
 const mbo = new MboHub({
   enabled: CONFIG.mboEnabled, heapMb: CONFIG.mboHeapMb, log,
-  onEvents: (sym, events) => broadcastMbo(sym, { events }),
+  onEvents: broadcastMboEvents,
   onFlow: (sym, flow) => broadcastMbo(sym, { flow }),
+  onView: (m) => broadcastMbo(m.sym, { view: m.view, args: m.args, data: m.data }, (s) => s.asked.views.some((v) => v.key === m.key)),
   onRestart: () => { for (const c of clients) for (const [sym, s] of c.subs) if (s.chans.has('mbo')) sendMboState(c, sym); },
 });
-const mboCaps = (sym) => mboCapabilities(meta(sym), CONFIG.mboEnabled);
+let mboOverrides = {};
+try { mboOverrides = JSON.parse(CONFIG.mboSettings || '{}'); } catch { /* the engine reports it */ }
+const mboCapsOf = (m, sym) => mboCapabilities(m, CONFIG.mboEnabled, mboSettings(rootOf(sym), mboOverrides));
+const mboCaps = (sym) => mboCapsOf(meta(sym), sym);
 
 // ---------------- ingest worker ----------------
 let worker = null;
@@ -388,7 +397,7 @@ async function api(req, res, url) {
       return sendJson(req, res, 200, openInterest(q.get('symbol') || 'NQ'));
     case '/api/symbols':
       await refreshSummaries();
-      if (q.get('caps') === '1') return sendJson(req, res, 200, symbols().map((s) => ({ ...s, mbo: mboCapabilities(s, CONFIG.mboEnabled) })));
+      if (q.get('caps') === '1') return sendJson(req, res, 200, symbols().map((s) => ({ ...s, mbo: mboCapsOf(s, s.symbol) })));
       return sendJson(req, res, 200, symbols());
     case '/api/options':
       return sendJson(req, res, 200, await dhanOptions.get(symParam(q)));
@@ -493,7 +502,7 @@ async function api(req, res, url) {
       if (op === 'flow') return sendJson(req, res, 200, { ...head, ...await mbo.query('flow', { sym }) });
       const to = intParam(q, 'to', now), from = intParam(q, 'from', sessionStart(to, sym));
       if (op === 'events') {
-        const kinds = q.get('kinds') ? q.get('kinds').split(',') : MBO_KINDS.filter((k) => k !== 'life');
+        const kinds = q.get('kinds') ? q.get('kinds').split(',') : DEFAULT_KINDS;
         if (kinds.some((k) => !MBO_KINDS.includes(k))) throw new HttpError(400, `kinds must be from ${MBO_KINDS.join(',')}`);
         const num = (k) => { const v = Number(q.get(k) ?? 0); if (!Number.isFinite(v)) throw new HttpError(400, `bad ${k}`); return v; };
         const r = await mbo.query('events', { sym, from, to, kinds, limit: intParam(q, 'limit', 2000, 1, 20000), minConf: num('minConf'), minSize: num('minSize') });
@@ -502,6 +511,30 @@ async function api(req, res, url) {
       const resMs = Math.max(10000, Math.round(intParam(q, 'res', 10000, 10000, 86400e3) / 10000) * 10000);
       const r = await mbo.query('flowHistory', { sym, from, to, resMs, lo: q.get('lo') ? intParam(q, 'lo', null) : -Infinity, hi: q.get('hi') ? intParam(q, 'hi', null) : Infinity });
       return sendJson(req, res, 200, { ...head, from, to, res: resMs, ...r });
+    }
+    case '/api/mbo/queue':
+    case '/api/mbo/depth':
+    case '/api/mbo/alerts':
+    case '/api/mbo/depth/history':
+    case '/api/mbo/liquidity':
+    case '/api/mbo/liquidity/history': {
+      const sym = symParam(q), [type, past] = url.pathname.slice('/api/mbo/'.length).split('/'), { mode, reason } = mboCaps(sym)[type], head = { symbol: sym, tick: tickOf(sym), mode, reason };
+      if (mode === 'unavailable') return sendJson(req, res, 200, head);
+      const raw = Object.fromEntries(q);
+      if (type === 'queue' && raw.place) { const [side, pt, t] = raw.place.split(','); raw.place = { side, pt, t }; }
+      let view;
+      try { view = viewOf(type, raw, isDhan(sym)); } catch (e) { throw new HttpError(400, e.message); }
+      if (past) {
+        const to = intParam(q, 'to', now), from = intParam(q, 'from', to - 3600e3), resMs = Math.ceil(intParam(q, 'res', 1000, 1000, 86400e3) / 1000) * 1000;
+        return sendJson(req, res, 200, { ...head, from, to, ...(type === 'depth' ? { res: resMs } : {}), min: view.args.min, max: view.args.max,
+          ...await mbo.query('viewHistory', { sym, type, args: view.args, from, to, resMs, lo: q.get('lo') ? intParam(q, 'lo', null) : -Infinity, hi: q.get('hi') ? intParam(q, 'hi', null) : Infinity }) });
+      }
+      return sendJson(req, res, 200, { ...head, ...await mbo.query('view', { sym, type, args: view.args }) });
+    }
+    case '/api/mbo/strong':
+    case '/api/mbo/large': {
+      const sym = symParam(q), tool = url.pathname.slice('/api/mbo/'.length), { mode, reason } = mboCaps(sym)[tool], head = { symbol: sym, tick: tickOf(sym), mode, reason };
+      return sendJson(req, res, 200, mode === 'unavailable' ? head : { ...head, ...await mbo.query(tool, { sym }) });
     }
     default:
       throw new HttpError(404, 'not found');
@@ -650,7 +683,9 @@ function onClientMessage(c, m) {
     if (!sym) return sendRaw(c, JSON.stringify({ ch: 'error', error: `unknown symbol ${m.symbol}` }));
     const chans = new Set(Array.isArray(m.channels) && m.channels.length ? m.channels.filter((x) => ['trades', 'book', 'heat', 'mbo'].includes(x)) : ['trades', 'book', 'heat']);
     const depth = Math.max(1, Math.min(1000, Number(m.depth) || 100));
-    c.subs.set(sym, { chans, depth });
+    const asked = parseMboOptions(chans.has('mbo') ? m.mbo : null, isDhan(sym));
+    if (asked.views.length) { const all = mboViews(); if (asked.views.some((v) => !all.has(`${sym} ${v.key}`)) && all.size + asked.views.length > MAX_VIEWS) throw new Error('too many live order-by-order views; try later'); }
+    c.subs.set(sym, { chans, depth, asked });
     updateWorkerDepth();
     sendRaw(c, JSON.stringify({ ch: 'subscribed', symbol: sym, channels: [...chans], depth }));
     if (chans.has('book')) {
@@ -674,6 +709,13 @@ function updateMboInterest() {
   const syms = new Set();
   for (const c of clients) for (const [sym, s] of c.subs) if (s.chans.has('mbo')) syms.add(sym);
   if (syms.size || mbo.syms.length) mbo.interest(syms);
+  mbo.views([...mboViews().values()]);
+}
+
+function mboViews() {
+  const all = new Map();
+  for (const c of clients) for (const [sym, s] of c.subs) for (const v of s.asked.views) all.set(`${sym} ${v.key}`, { sym, ...v });
+  return all;
 }
 
 /** First frame of the `mbo` channel: what the symbol can do and where the engine stands. */
@@ -685,10 +727,23 @@ async function sendMboState(c, sym) {
   if (c.subs.get(sym)?.chans.has('mbo')) sendRaw(c, JSON.stringify({ ...frame, ...state }));
 }
 
-function broadcastMbo(sym, body) {
+/** Kinds added after v1.6 go only to the clients that named them. */
+function broadcastMboEvents(sym, events) {
+  const plain = events.filter((e) => !ASKED_KINDS.includes(e.k));
+  if (plain.length === events.length) return broadcastMbo(sym, { events });
+  const groups = new Map();
+  for (const c of clients) { const s = c.subs.get(sym); if (s?.chans.has('mbo')) groups.set(s.asked.kinds.join(), s.asked.kinds); }
+  for (const [key, kinds] of groups) {
+    const some = kinds.length ? events.filter((e) => !ASKED_KINDS.includes(e.k) || kinds.includes(e.k)) : plain;
+    if (some.length) broadcastMbo(sym, { events: some }, (s) => s.asked.kinds.join() === key);
+  }
+}
+
+function broadcastMbo(sym, body, wants = () => true) {
   let f = null;
   for (const c of clients) {
-    if (!c.subs.get(sym)?.chans.has('mbo') || c.ws.bufferedAmount > BOOK_SKIP_BYTES) continue; // events can be read again over HTTP
+    const s = c.subs.get(sym);
+    if (!s?.chans.has('mbo') || !wants(s) || c.ws.bufferedAmount > BOOK_SKIP_BYTES) continue; // events can be read again over HTTP
     f ||= JSON.stringify({ ch: 'mbo', symbol: sym, ...body });
     sendRaw(c, f);
   }

@@ -11,6 +11,9 @@ const EXTRA = {
   order: ['pt2', 'vwapPt', 'fills', 'iceberg', 'ordinary', 'hidden', 'agg'],
   life: ['what', 'oid', 'left', 'age'],
   reset: ['reason'],
+  large: ['left', 'traded', 'pulled', 'state', 'active', 'from', 'moves', 'path', 'since', 'oid'],
+  strong: ['left', 'orders', 'oldest', 'usual', 'active', 'end'],
+  stoprun: ['pt2', 'orders', 'old', 'share'],
 };
 
 export function encodeFlow({ b, a }) {
@@ -42,7 +45,7 @@ export class MboStore {
       CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);`);
     // A segment is read again after a restart, sometimes from its middle: the fuller record of an event wins.
     this.putEvent = db.prepare(`INSERT INTO events(sym,id,kind,t,t2,side,pt,size,conf,est,x) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-      ON CONFLICT(sym,id) DO UPDATE SET t=min(t,excluded.t), t2=excluded.t2, size=excluded.size, conf=excluded.conf, x=excluded.x WHERE coalesce(excluded.size,0)>=coalesce(size,0)`);
+      ON CONFLICT(sym,id) DO UPDATE SET t=min(t,excluded.t), t2=excluded.t2, pt=excluded.pt, size=excluded.size, conf=excluded.conf, x=excluded.x WHERE coalesce(excluded.size,0)>=coalesce(size,0)`);
     this.putFlow = db.prepare('INSERT INTO flow(sym,t,n,est,blob) VALUES(?,?,?,?,?) ON CONFLICT(sym,t) DO UPDATE SET n=excluded.n, est=excluded.est, blob=excluded.blob WHERE excluded.n>=n');
     this.queue = []; this.dropped = 0;
     this.last = { events: 0, flow: 0 };

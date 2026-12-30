@@ -11,6 +11,9 @@ import { MboStream } from './stream.js';
 import { MboReader } from './reader.js';
 import { EstimateEngine } from './estimate.js';
 import { MboStore } from './store.js';
+import { queueView } from './queue.js';
+import { depthView, liquidityView } from './depth.js';
+import { alertsView } from './alerts.js';
 
 // On Linux this lowers only the calling thread, so live ingest wins when the CPU is short.
 if (process.platform === 'linux') { try { os.setPriority(0, Math.min(19, os.getPriority(0) + 5)); } catch { /* not allowed */ } }
@@ -111,7 +114,7 @@ function symbolStatus(sym) {
   return {
     symbol: sym, ready: !!e?.known, lastEventMs: e?.now || null, lastReset: e?.lastReset || null, counts: e?.counts || null,
     flowOverflow: e?.flow.overflow ?? 0,
-    ...(f ? { orders: e.orders.size, levels: e.bids.size + e.asks.size, lossy: e.lossy, folder: f.reader.folder?.folder ?? null, readBehindBytes: f.reader.behind(),
+    ...(f ? { orders: e.orders.size, levels: e.bids.size + e.asks.size, lossy: e.lossy, large: e.large?.map.size ?? 0, filters: e.depth.map.size, ...(e.stops ? { stops: { ...e.stops.counts, idsInOrder: e.stops.ids.ordered } } : {}), folder: f.reader.folder?.folder ?? null, readBehindBytes: f.reader.behind(),
       stream: f.stream.stats, seqGapsIgnored: f.stream.ignoreSeqGaps, lastError: f.stream.lastError ?? null } : { estimate: true }),
   };
 }
@@ -122,12 +125,44 @@ const OPS = {
   flow: ({ sym }) => flowNow(sym),
   state: ({ sym }) => { const s = symbolStatus(sym); return { ready: s.ready, lastReset: s.lastReset, flow: flowNow(sym) }; },
   settings: ({ sym }) => settingsOf(sym),
+  view: ({ sym, type, args }) => { const e = engineOf(sym); return e ? VIEWS[type](e, args) : { t: null, ready: false }; },
+  viewHistory: ({ sym, type, args, ...range }) => {
+    const e = engineOf(sym), f = e?.depth.use(type, args), key = type === 'depth' ? 'cols' : 'points';
+    if (!f) return { recording: false, reason: e ? 'All places for size filters are in use; close another one first.' : 'No data for this symbol yet.', since: null, [key]: [] };
+    return { recording: true, since: f.since, [key]: type === 'depth' ? e.depth.depth(f, range) : e.depth.points(f, range) };
+  },
+  strong: ({ sym }) => { const e = engineOf(sym); return { t: e?.now || null, ready: !!e?.known, levels: e?.strong?.list(e.now) || [] }; },
+  large: ({ sym }) => { const e = engineOf(sym); return { t: e?.now || null, ready: !!e?.known, orders: e?.large?.list() || [] }; },
   status: () => ({
     symbols: [...readers.keys(), ...estimators.keys()].map(symbolStatus), errors,
     store: { queued: store.queue.length, dropped: store.dropped, retentionDays: CONFIG.mboRetentionDays, maxRows: store.maxRows },
     memory: { heapMB: Math.round(process.memoryUsage().heapUsed / 1048576), limitMB: CONFIG.mboHeapMb },
   }),
 };
+
+// ---------------- views: computed only while asked for ----------------
+const VIEWS = { queue: queueView, depth: depthView, liquidity: liquidityView, alerts: alertsView };
+let live = new Map();           // sym + key -> {sym, key, type, args, sent, at}
+function setViews(list) {
+  const next = new Map();
+  for (const v of list) { const k = `${v.sym} ${v.key}`; next.set(k, live.get(k) || { ...v, sent: null, at: 0 }); }
+  live = next;
+}
+function pushViews() {
+  const now = Date.now();
+  for (const v of live.values()) {
+    const e = engineOf(v.sym);
+    if (!e || now - v.at < (SLOW.has(v.type) ? 1000 : settingsOf(v.sym).viewPushMs) - 20) continue;
+    v.at = now;
+    if (RECORDED.has(v.type)) e.depth.use(v.type, v.args, now);
+    const data = VIEWS[v.type](e, v.args), body = JSON.stringify({ ...data, t: 0 });
+    if (body === v.sent) continue;                       // nothing but the clock changed
+    v.sent = body;
+    post({ type: 'view', sym: v.sym, key: v.key, view: v.type, args: v.args, data });
+  }
+}
+const SLOW = new Set(['liquidity', 'alerts']);
+const RECORDED = new Set(['depth', 'liquidity']);
 
 function flush() {
   const kv = {};
@@ -139,6 +174,7 @@ parentPort.on('message', (m) => {
   try {
     if (m.type === 'feed') { received++; return feed(m); }
     if (m.type === 'interest') { interest = new Set(m.syms); for (const s of out.keys()) if (!interest.has(s)) out.delete(s); return; }
+    if (m.type === 'views') return setViews(m.list);
     if (m.type === 'query') return post({ type: 'res', id: m.id, data: OPS[m.op](m.args || {}) });
     if (m.type === 'shutdown') { stopping = true; flush(); store.close(); process.exit(0); }
   } catch (e) {
@@ -157,6 +193,8 @@ every(100, 'push', () => {
   for (const [sym, q] of out) post({ type: 'events', sym, events: [...q.values()] });
   out = new Map();
 });
+every(50, 'views', pushViews);
+every(5000, 'filters', () => { const now = Date.now(); for (const x of [...readers.values()].map((f) => f.stream.engine).concat([...estimators.values()].map((v) => v.engine))) { x.depth.expire(now); x.tradeWin.expire(now); } });
 every(250, 'clock', () => { const now = Date.now(); for (const x of estimators.values()) x.engine.clock(now); });
 every(mboSettings('', overrides).flowPushMs || 1000, 'flow', () => { for (const sym of interest) if (engineOf(sym)?.known) post({ type: 'flow', sym, flow: flowNow(sym) }); });
 let pruneAt = 0;

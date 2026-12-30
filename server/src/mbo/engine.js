@@ -10,6 +10,12 @@
 // Trades and book updates arrive separately and in either order, so a size drop first uses up `since`,
 // and what is left waits `matchMs` for a late print before it counts as pulled.
 import { FlowWindows, Fifo, columnRows } from './flow.js';
+import { LargeOrders } from './large.js';
+import { QueueLog } from './queue.js';
+import { StrongLevels } from './strong.js';
+import { DepthHistory } from './depth.js';
+import { TradeWindows } from './alerts.js';
+import { StopRuns } from './stops.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const dayOf = (t) => Math.floor(t / 86400e3);
@@ -28,10 +34,17 @@ export class MboEngine {
       const rows = columnRows(map, lo, hi);
       if (rows.b.length || rows.a.length) onColumn({ t, ...rows });
     }));
+    this.large = settings.largeOn ? new LargeOrders(settings, (e) => this.onEvent(e)) : null;
+    this.strong = settings.strongOn ? new StrongLevels(settings, (e) => this.onEvent(e)) : null;
+    this.depth = new DepthHistory(settings, settings.liqTicks);
+    this.tradeWin = new TradeWindows(settings);
+    this.stops = settings.stopOn ? new StopRuns(settings, (e) => this.onEvent(e)) : null;
+    this.queueLog = new QueueLog(settings.queueLogMax);
     this._clear();
   }
 
   _clearBook() {
+    this.queueLog.clear(); this.knownAt = this.now;
     this.known = false; this.loading = false;
     this.limit = Infinity;        // ticks from the touch still tracked after an eviction
     this.bids = new Map(); this.asks = new Map();
@@ -50,9 +63,14 @@ export class MboEngine {
   reset(reason, ms = this.now) {
     if (ms > this.now) this.now = ms;
     this._finishAll();
+    this.stops?.clear();
+    this.large?.clear(this.now);
+    this.strong?.clear(this.now);
+    this.depth.gap(this.now);
     this.flow.flush();
     this._clear();
     this.flow.clear();
+    this.tradeWin.clear(this.now);
     this.counts.resets++;
     this.lastReset = { t: this.now, reason };
     this.onEvent({ k: 'reset', id: `R:${this.now}:${reason}`, t: this.now, t2: this.now, reason });
@@ -70,7 +88,7 @@ export class MboEngine {
     this._clearBook();
     this.loading = true;
   }
-  end() { this.loading = false; this.known = true; }
+  end() { this.loading = false; this.known = true; this.knownAt = this.now; }
 
   // ---------------- time ----------------
   clock(ms) {
@@ -87,6 +105,11 @@ export class MboEngine {
     }
     for (const [id, e] of this.early) { if (ms - e.t <= this.s.matchMs) break; this.early.delete(id); }
     this.flow.advance(ms);
+    this.tradeWin.advance(ms);
+    this.large?.flush(ms);
+    this.strong?.clock(this, ms);
+    this.stops?.clock(ms);
+    this.depth.clock(this, ms);
   }
 
   // ---------------- book ----------------
@@ -120,7 +143,7 @@ export class MboEngine {
       next.push(o);
     }
     for (const o of L) if (o.stamp !== stamp && !o.gone) { if (complete) this._remove(o); else next.push(o); }
-    if (next.length) side.set(pt, next); else side.delete(pt);
+    if (next.length) { next.partial = !complete; side.set(pt, next); } else side.delete(pt);
     if (this.orders.size > this.s.maxOrders) this._evict();
   }
 
@@ -140,8 +163,10 @@ export class MboEngine {
       this.early.delete(id);
     }
     this.orders.set(id, o);
+    this.large?.shown(o, now);
     if (baseline) return o;
     this.counts.added++;
+    if (!prior) this.stops?.ids.note(now, id);
     this.flow.push(now, bid, pt, q);
     this._life('added', o, q);
     this._chainAdd(o);
@@ -168,19 +193,24 @@ export class MboEngine {
   }
 
   _grow(o, d, q, baseline) {
+    const had = o.disp - o.since;
     o.budget += d; o.disp = q;
     if (q > o.shown) o.shown = q;
+    this.large?.shown(o, this.now);
     if (baseline) return;
     if (o.pend) { const x = Math.min(o.pend.qty, d); o.pend.qty -= x; d -= x; if (!o.pend.qty) o.pend = null; } // a flicker, not a pull
     if (d <= 0) return;
+    this.queueLog.push(this.now, o.bid, o.pt, o.queuedAt, had, QueueLog.MOVED);
+    o.queuedAt = this.now;                                 // a larger order loses its place
     this.counts.resized++;
     this.flow.push(this.now, o.bid, o.pt, d);
     this._life('resized', o, d);
   }
 
   _refill(o, q) {
-    o.refills++; o.inBook = true; o.since = 0; o.disp = q;
+    o.refills++; o.inBook = true; o.since = 0; o.disp = q; o.queuedAt = this.now;
     if (q > o.shown) { o.budget += q - o.shown; o.shown = q; }
+    this.large?.shown(o, this.now);
     this.counts.refills++;
   }
 
@@ -214,17 +244,21 @@ export class MboEngine {
     this.counts.pulled++;
     this.flow.push(this.now, o.bid, o.pt, -p.qty);
     this._life('pulled', o, p.qty);
-    if (o.gone && !o.traded && this.orders.get(o.id) === o) this.orders.delete(o.id);
+    this.large?.pulled(o, p.qty, this.now);
+    this.queueLog.push(this.now, o.bid, o.pt, o.queuedAt, p.qty, QueueLog.PULLED);
+    if (o.gone && !o.traded && this.orders.get(o.id) === o) { this.orders.delete(o.id); this.large?.forget(o); }
   }
 
   _filled(o) {
     this.counts.filled++;
+    this.large?.filled(o, this.now);
     if (!o.ice) this._chainFilled(o);
   }
 
   _forget({ o }) {
     if (!o.gone || this.now - o.goneAt < this.s.goneKeepMs && this.gone.size <= this.s.maxOrders / 2) return;
     if (o.ice) { this._emitIce(o, false); o.ice = null; }
+    this.large?.forget(o);
     if (this.orders.get(o.id) === o) this.orders.delete(o.id);
   }
 
@@ -232,6 +266,7 @@ export class MboEngine {
   /** side: +1 buy aggressor, -1 sell aggressor. ts: exchange time. */
   trade({ ts, pt, size, side, agg, oid }) {
     const bid = side < 0, rid = idOf(oid);
+    this.tradeWin.push(this.now, bid, pt, size);
     let o = rid ? this.orders.get(rid) : null, hidden = 0;
     if (o && (o.pt !== pt || o.bid !== bid)) o = o.prior && o.prior.pt === pt && o.prior.bid === bid ? o.prior : null;
     if (o) hidden = this._fill(o, size, ts);
@@ -250,7 +285,7 @@ export class MboEngine {
   /** Returns the part of the fill that the book was not showing. */
   _fill(o, size, ts) {
     const s = this.s;
-    let left = size, hidden = 0;
+    let left = size, hidden = 0, before = o.queuedAt;
     o.traded += size; o.lastFill = Math.max(o.lastFill, ts); if (!o.firstFill) o.firstFill = ts;
     if (o.pend) {                                          // the book showed this fill first
       const x = Math.min(o.pend.qty, left);
@@ -265,10 +300,13 @@ export class MboEngine {
         hidden = left - rest;
         const n = Math.ceil(hidden / o.shown);
         o.refills += n; this.counts.refills += n;
-        if (!o.gone) { o.disp = o.shown; o.since = hidden - (n - 1) * o.shown; o.over = true; }
+        if (!o.gone) { o.queuedAt = this.now; o.disp = o.shown; o.since = hidden - (n - 1) * o.shown; o.over = true; }
       }
     }
     if (o.shown >= s.lifeMinSize) this._life('traded', o, size, ts);
+    this.large?.traded(o, size, this.now);
+    this.queueLog.push(this.now, o.bid, o.pt, before, size - hidden, QueueLog.TRADED);
+    this.queueLog.push(this.now, o.bid, o.pt, this.now, hidden, QueueLog.TRADED); // a refill stands at the back
     // Wait before judging: an open increase that explains the size may still be on its way.
     if (o.traded > o.budget && !o.settling) { o.settling = true; this.settle.push({ o, due: this.now + s.matchMs }); }
     return hidden;
@@ -281,6 +319,7 @@ export class MboEngine {
     if (g && (g.side !== f.side || Math.abs(f.ts - g.last) > s.aggGapMs || f.ts - g.first > s.aggMaxMs)) g = null; // reused ID
     if (!g) {
       g = { agg: f.agg, side: f.side, first: f.ts, last: f.ts, size: 0, value: 0, fills: 0, pts: [], parts: [], seen: this.now, due: this.now + s.aggGapMs + s.matchMs * 2 };
+      if (this.stops) { g.old = this.stops.ids.isOld(this.now, f.agg); g.unseen = !this.orders.has(f.agg); }
       this.groups.set(f.agg, g); this.groupQ.push(g);
       if (this.groupQ.size > 50000) this._closeGroup(this.groupQ.shift());
     }
@@ -302,6 +341,7 @@ export class MboEngine {
     if (g.pts.length >= s.sweepMinPrices && g.size >= s.sweepMinSize) {
       this.onEvent({ k: 'sweep', id: `S:${g.agg}:${g.side}:${g.first}`, ...base, pt: from, pt2: to, prices: g.pts.length });
     }
+    this.stops?.order(g, this.now);
     if (g.size >= s.orderMinSize || iceberg > 0) {
       this.onEvent({ k: 'order', id: `O:${g.agg}:${g.side}:${g.first}`, ...base, pt: from, pt2: to, vwapPt: Math.round(g.value / g.size * 1e4) / 1e4,
         iceberg: r2(iceberg), ordinary: r2(g.size - iceberg), hidden: r2(hidden) });
@@ -415,7 +455,7 @@ export class MboEngine {
     all.sort((x, y) => y[0] - x[0]);
     for (const [d, bid, pt, L] of all) {
       if (this.orders.size <= this.s.maxOrders * 0.8 || d <= 1) break;
-      for (const o of L) if (this.orders.get(o.id) === o) this.orders.delete(o.id);
+      for (const o of L) if (this.orders.get(o.id) === o) { this.orders.delete(o.id); this.large?.lost(o, this.now); }
       this.side(bid).delete(pt);
       this.limit = Math.max(1, d - 1);
       this.counts.evicted += L.length;

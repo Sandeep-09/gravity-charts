@@ -8,11 +8,11 @@ const MAX_PENDING = 64;
 const unavailable = (m) => Object.assign(new Error(m), { status: 503 });
 
 export class MboHub {
-  constructor({ enabled = true, heapMb = 384, workerFile = new URL('./worker.js', import.meta.url), onEvents = () => {}, onFlow = () => {}, onRestart = () => {}, log = () => {}, timeoutMs = 5000, restartMs = 2000 } = {}) {
-    Object.assign(this, { enabled, heapMb, workerFile, onEvents, onFlow, onRestart, log, timeoutMs, restartMs });
+  constructor({ enabled = true, heapMb = 384, workerFile = new URL('./worker.js', import.meta.url), onEvents = () => {}, onFlow = () => {}, onView = () => {}, onRestart = () => {}, log = () => {}, timeoutMs = 5000, restartMs = 2000 } = {}) {
+    Object.assign(this, { enabled, heapMb, workerFile, onEvents, onFlow, onView, onRestart, log, timeoutMs, restartMs });
     this.worker = null; this.pending = new Map(); this.id = 0;
     this.sent = 0; this.read = 0; this.skipped = new Set(); this.skippedTotal = 0;
-    this.syms = []; this.restarts = 0; this.fails = 0;
+    this.syms = []; this.viewList = []; this.restarts = 0; this.fails = 0;
   }
 
   start() {
@@ -35,6 +35,7 @@ export class MboHub {
       this._again();
     });
     w.postMessage({ type: 'interest', syms: this.syms });
+    if (this.viewList.length) w.postMessage({ type: 'views', list: this.viewList });
   }
 
   _again() {
@@ -46,6 +47,7 @@ export class MboHub {
     if (m.type === 'ack') this.read = m.n;
     else if (m.type === 'events') this.onEvents(m.sym, m.events);
     else if (m.type === 'flow') this.onFlow(m.sym, m.flow);
+    else if (m.type === 'view') this.onView(m);
     else if (m.type === 'res') { const p = this.pending.get(m.id); if (p) { if (m.error) p.reject(new Error(m.error)); else p.resolve(m.data); } }
   }
 
@@ -64,6 +66,13 @@ export class MboHub {
   interest(syms) {
     this.syms = [...syms];
     try { this.worker?.postMessage({ type: 'interest', syms: this.syms }); } catch { /* restarting */ }
+  }
+
+  /** list: [{sym, key, type, args}], the live views somebody is watching. */
+  views(list) {
+    if (!list.length && !this.viewList.length) return;
+    this.viewList = list;
+    try { this.worker?.postMessage({ type: 'views', list }); } catch { /* restarting */ }
   }
 
   query(op, args) {
