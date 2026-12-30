@@ -19,7 +19,7 @@ The Stocks group alert services on Kira stay stopped.
 | A11 | Missing tests | in progress | up/tests, up/engine | test files | node:test, vitest |
 | A12 | Unreliable speed test | in progress | up/tests | perf.test.mjs | Custom fix |
 | A13 | Engine rebuilds all bars per redraw | in progress | up/engine (nse-quant) | gravity-chart-engine.ts | Custom fix |
-| N1 | Daily F&O stock list | in progress | up/fno-list | dhan-universe.js, scripts, timer | Existing adapter first |
+| N1 | Daily F&O stock list | done (code; not installed) | up/fno-list, merged | dhan-universe.js, registry.js, update-fno-universe.mjs, systemd timer | Existing adapter, public Dhan list. 224 stocks. Deploy: install timer, set GC_DHAN_UNIVERSE_FILE and GC_DHAN_CASH_ONLY=1. Optional: universeInfo in server.js status |
 | N2 | Turn off HostBRR tunnel | blocked | - | gravity-chart-tunnel.service | Dependencies mapped; waiting for owner's okay |
 | N3 | Remove Kronos | in progress | up/kronos | server.js, chart.js, UI, docs | Deletion |
 | N4 | Holidays list in app | in progress | up/holidays | nse-session.js, data, new UI module | Custom, wired in batch 2 |
