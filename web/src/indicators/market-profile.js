@@ -47,7 +47,8 @@ function sessionsFor(bars, o) {
   const regular = o.hours === 'Regular' || (!o.hours || o.hours === 'Saved') && o.rthOnly;
   for (const b of bars) {
     if (!Number.isFinite(b.t) || !Number.isFinite(b.l) || !Number.isFinite(b.h) || b.h < b.l) continue;
-    const r = rangeAt(b.t, o.symbol, regular, ranges);
+    // The Nifty profile keeps its fixed 09:15 to 15:30 grid; later prices are its closing period.
+    const r = o.nifty && !regular && o.hours !== 'Full' ? sessionProfileRange(b.t, {provider:'Dhan',tz:'Asia/Kolkata'}) : rangeAt(b.t, o.symbol, regular, ranges);
     // Custom offsets are elapsed minutes from the exchange open, capped by its calendar.
     const custom = o.hours === 'Custom';
     const start = r.start + (custom ? (o.startOffset || 0) * minute : 0);
@@ -285,12 +286,13 @@ function calculate(parts, o, prior) {
     }
   }
   if (upper) {
-    const final=periods.at(-1).index;
+    const final=periods.at(-1).index, source=o.sessionVolumeProfiles?.[first.start];
+    const captured=parts.length===1 && !first.sliced && o.hours!=='Custom' && source?.status==='ready' ? source : null;
     for (const row of rows) row.texts=row.letters.map(i=>o.nifty.letter(i,
       i===0 && row.price===bin(bars[0].o),i===final && row.price===bin(bars.at(-1).c)));
     Object.assign(p,{renderMode:'nifty-mp',rowAnchor:'upper',periodCount:final+1,bracketMinutes:o.bracket,
       lastPeriodTime:last.start+Math.floor((p.lastObserved-last.start)/ms)*ms,
-      closingSnapshot:p.lastObserved>=last.close,volumeProfile:volume.length ?
+      closingSnapshot:p.lastObserved>=last.close,volumeProfile:captured ? captured : volume.length ?
         {tick:step,rows:volume.map(r=>[Math.round(r.price/step),r.sell,r.buy])}:null});
   }
   return p;
@@ -339,7 +341,7 @@ export const profileInputs = [
 
 export function profileResult(profiles, inputs, symbol) {
   const r=emptyResult();
-  r.profiles=profiles.filter(p=>!p.partial);
+  r.profiles=profiles;
   r.profileOptions=inputs;
   for (const p of r.profiles) p.sideEstimate=symbolMeta(symbol)?.provider==='Dhan';
   r.profileComposite=false;
