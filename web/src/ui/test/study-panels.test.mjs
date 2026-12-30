@@ -12,7 +12,7 @@ const { markerRows, matchesFeed } = await import('../panel-feeds.js');
 test('study tools register before saved charts mount, leaving the paper account dormant', () => {
   const app = {};
   installStudyPanels(app);
-  for (const id of ['replay','stats','footprint','editor','journal','options','paper','events','news']) assert.equal(typeof panelEntry(id)?.create, 'function', id);
+  for (const id of ['replay','stats','footprint','editor','journal','options','paper','events','news','world-calendar','earnings']) assert.equal(typeof panelEntry(id)?.create, 'function', id);
   assert.equal(app.replay.active, false);
   assert.equal(app.paper, undefined);
 });
