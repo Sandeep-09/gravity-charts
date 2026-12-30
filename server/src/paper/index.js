@@ -73,7 +73,8 @@ export class PaperStore {
   agentView() { this.expire(); return { simulation: true, mode: this.agentMode(), orders: this.proposals.map(({ key, ...p }) => p) }; }
   agentMode() { return this.state?.settings?.agent?.mode ?? 'confirm'; }
 
-  owner(tab) { if (!tab || this.held()?.tab !== tab) throw new PaperError(409, 'Another tab is in charge of paper trading.', { lease: this.leaseInfo(tab) }); }
+  /** A hidden tab's timers can be a minute late. If nobody else took the lease it is still in charge; `rev` guards its saves. */
+  owner(tab) { const l = this.held(); if (l ? l.tab === tab : this.lease?.tab === tab) { this.lease = { tab, until: this.now() + LEASE_MS }; return; } throw new PaperError(409, 'Another tab is in charge of paper trading.', { lease: this.leaseInfo(tab) }); }
   act(body) {
     if (!obj(body)) throw new PaperError(400, 'invalid request');
     const tab = text(body.tab, 80);
@@ -118,8 +119,8 @@ export class PaperStore {
     this.write({});
     return p;
   }
-  write({ state = this.state }) {
-    const rev = state === this.state ? this.rev : this.rev + 1, savedAt = this.now(), tmp = this.file + '.tmp';
+  write(change) {
+    const state = change.state ?? this.state, rev = change.state ? this.rev + 1 : this.rev, savedAt = this.now(), tmp = this.file + '.tmp';
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(tmp, JSON.stringify({ rev, savedAt, state, proposals: this.proposals }), { mode: 0o600 });
     fs.renameSync(tmp, this.file);

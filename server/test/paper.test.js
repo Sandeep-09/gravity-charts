@@ -20,6 +20,8 @@ test('only the tab with the lease can save, and a lease runs out', () => {
   assert.equal(s.act({ action: 'lease', tab: 'b', takeover: true }).lease.mine, true);
   assert.throws(() => s.act({ action: 'save', tab: 'a', rev: 1, state }), { status: 409 });
   clock.t += LEASE_MS;
+  assert.equal(s.act({ action: 'save', tab: 'b', rev: 1, state }).rev, 2, 'late, but nobody else took over');
+  clock.t += LEASE_MS;
   assert.equal(s.act({ action: 'lease', tab: 'a' }).lease.mine, true);
   assert.deepEqual(new PaperStore(file).view().state, state);
 });
