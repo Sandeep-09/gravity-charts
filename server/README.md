@@ -1092,5 +1092,12 @@ Formats are in `CONTRACT.md` v1.6. Thresholds are named in `src/mbo/settings.js`
 - **Cost.** `node --expose-gc bench/mbo-cost.js [recording.jsonl]`. The figures so far are from a synthetic book on a busy
   Mac: 19 µs per price-keyed line (the live path: 11 µs) and 1.5 ms per 313 KB index-keyed line (live: 0.7 ms).
   At the order limit (100,000 per symbol) one symbol's state measured 37 MB.
+- **Tools (v1.7).** `large.js`, `queue.js`, `strong.js`, `depth.js`, `alerts.js` and `stops.js`; formats in `CONTRACT.md` v1.7. Views are
+  computed only while asked for. Large orders and strong levels add rows to `data/mbo.db` within its existing limits; `largeOn`
+  and `strongOn` set to 0 switch them off. Stop runs are off (`stopOn`) until checked with `bench/mbo-stops.js`.
+- **Cost of the tools.** `node --expose-gc bench/mbo-tools.js`, synthetic book of 3000 levels and 10,000 orders on a busy Mac, best of five:
+  engine alone 8.5 µs per line, with the defaults 9.0, with stop runs 9.5, with eight filters and alert inputs as well 10.5.
+  One answer costs about 0.4 to 0.9 ms (queue), 0.6 to 1.5 ms (alerts) and under 0.2 ms (depth, liquidity). Memory per symbol: about 2 MB for the
+  departures ring, and at most 5.6 MB per recorded depth filter (four at most, 23 MB), outside the thread's heap limit.
 - **Not yet checked against real recordings:** thresholds, sequence numbering, how often queues are only partly listed,
   and the event volume per day.
