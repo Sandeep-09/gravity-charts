@@ -130,5 +130,5 @@ try {
   for(const p of children)p.kill('SIGTERM');
   await service.close().catch(()=>{});
   await sleep(200);for(const p of children)if(p.exitCode==null)p.kill('SIGKILL');
-  rmSync(dir,{recursive:true,force:true});
+  rmSync(dir,{recursive:true,force:true,maxRetries:6,retryDelay:150});
 }

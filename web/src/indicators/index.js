@@ -62,6 +62,12 @@ const timeframeStudies = [
   rsi, stochRsi, stoch, williamsR, cci, momentum, roc, awesome, macd, aroon, adx, atrInd, volume, obv, adl, cmf, mfi,
 ];
 
+import { flowExtraIndicators } from "./flow-extra.js";
+import { structureExtraIndicators } from "./structure-extra.js";
+import { trendExtraIndicators } from "./trend-extra.js";
+import { statisticsIndicators } from "./statistics.js";
+import { volatilityRangeIndicators } from "./volatility-range.js";
+
 const LIST = [
   sun, sunMain, sunGuide,
   zigzag, pivots, sdZones, ...timeframeStudies.map(withTimeframe),
@@ -70,6 +76,7 @@ const LIST = [
   tpo, sessionTpo, initialBalance, previousSession, niftyMarketProfile, deltaPercent, sessionDelta, footprintPoc, footprintImbalances, ...optionIndicators,
   ...trendParityIndicators, ...flowParityIndicators, ...orderBookParityIndicators, ...extParityIndicators,
   ...momentradeIndicators,
+  ...flowExtraIndicators, ...structureExtraIndicators, ...trendExtraIndicators, ...statisticsIndicators, ...volatilityRangeIndicators,
 ];
 
 // Reuses the existing shared feed; no additional broker/WebSocket subscriptions.
