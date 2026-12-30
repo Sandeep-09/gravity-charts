@@ -16,6 +16,7 @@ import { Agents } from './ui/agents.js';
 import { loadRegistry, registry, registrySource, defaultInputsFor, MAX_INDICATORS, isOrderFlow } from './chart/indicators.js';
 import { STUDIES, STUDY, studyDefaults, studyTitle, studyDescription } from './chart/studies.js';
 import { Dock } from './ui/panels.js';
+import { hhmm } from './data/nse-hours.js';
 import { AlertCenter } from './ui/alerts.js';
 import { openPopover, closePopover, sec, sep, item, toggleItem, openDialog, toast, initTooltips } from './ui/popover.js';
 import { Emitter, store, TFS, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtHMS, fmtPriceComma, fmtVol, fmtPrice, escapeHTML, tzOffset, isDhanSymbol } from './util.js';
@@ -574,11 +575,11 @@ class App extends Emitter {
       const market = chartMarketSession(this.active, hub, { now });
       const mins = market.minute;
       this.marketOpen = market.open;
-      sb.querySelector('[data-k=sess]').textContent = this.marketOpen ? `NSE closes ${Math.floor((930 - mins) / 60)}h ${(930 - mins) % 60}m` : market.holiday ? 'Market holiday' : 'NSE closed';
+      sb.querySelector('[data-k=sess]').textContent = this.marketOpen ? `NSE closes ${Math.floor((market.closeMinute - mins) / 60)}h ${(market.closeMinute - mins) % 60}m` : market.holiday ? 'Market holiday' : 'NSE closed';
       const ev = sb.querySelector('[data-k=event]');
       const symbols = hub.status?.symbols;
       const ds = (Array.isArray(symbols) ? symbols : Object.values(symbols || {})).find(s => s.symbol === this.active?.sym.meta.symbol) || hub.watchlist.get(this.active?.s.root);
-      ev.textContent = `09:15–15:30 IST${ds?.oi != null ? ' · OI ' + fmtVol(ds.oi) + ' units' : ''}`; ev.classList.remove('hidden');
+      ev.textContent = `${hhmm(market.openMinute)}–${hhmm(market.closeMinute)} IST${ds?.oi != null ? ' · OI ' + fmtVol(ds.oi) + ' units' : ''}`; ev.classList.remove('hidden');
       this.renderStatus(); for (const c of this.charts) if (c.s.countdown !== false) c.invalidate();
       return;
     }
@@ -587,10 +588,12 @@ class App extends Emitter {
     const mins = et.getUTCHours() * 60 + et.getUTCMinutes() + et.getUTCSeconds() / 60, dow = et.getUTCDay();
     const weekend = dow === 6 || (dow === 0 && mins < 18 * 60) || (dow === 5 && mins >= 17 * 60);
     const maint = mins >= 17 * 60 && mins < 18 * 60;
-    this.marketOpen = !weekend && !maint;
+    const cme = chartMarketSession(this.active, hub, { now });
+    this.marketOpen = cme.open;
     const fmtD = m => { m = Math.max(0, Math.round(m)); return m >= 60 ? Math.floor(m / 60) + 'h' + (m % 60 && m < 600 ? ' ' + (m % 60) + 'm' : '') : m + 'm'; };
     let txt;
     if (weekend) txt = 'CME closed';
+    else if (cme.holiday) txt = 'CME holiday';
     else if (maint) txt = `CME opens ${fmtD(18 * 60 - mins)}`;
     else txt = `NY closes ${fmtD(mins < 17 * 60 ? 17 * 60 - mins : 17 * 60 + 1440 - mins)}`;
     const root = this.active ? this.active.s.root : 'NQ';
@@ -700,7 +703,7 @@ class App extends Emitter {
       item(col2, { label: 'Volume Footprint', ic: g('layers'), sel: ch.studyVis('footprint'), kbd: ['⌥', '⇧', 'F'], onClick: () => { ch.setStudy('footprint', !ch.studyVis('footprint')); this.renderTicker(); close(); } });
       sec(col2, 'Yours');
       item(col2, { label: 'Alerts', ic: g('bell'), sel: this.state.panels.includes('alerts'), kbd: ['⌥', 'A'], onClick: () => { this.togglePanel('alerts'); close(); } });
-      // A new dock panel (holidays is next) needs its entry here and its two entries in ui/panels.js.
+      item(col2, { label: 'Trading holidays', ic: g('clock'), sel: this.state.panels.includes('holidays'), onClick: () => { this.togglePanel('holidays'); close(); } });
       sep(el);
       item(el, { label: 'Hide panels', ic: g('panels-top-left'), disabled: !this.state.panels.length, onClick: () => { this.state.panels = []; this.save(); this.dock.sync([], ch.s.root); this.renderTicker(); this.resizeAll(); close(); } });
     }, { align: 'right' });

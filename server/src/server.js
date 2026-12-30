@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { CONFIG, META, TFS, rootOf, isContract, tickOf, niftyInstrument } from './config.js';
 import { stockInstruments, meta, isDhan, universeInfo } from './registry.js';
-import { holidaysPayload } from './holidays.js';
+import { cmeSession, holidaysPayload } from './holidays.js';
 import { openDb } from './db.js';
 import { HistoryReader } from './history.js';
 import { sessionStart } from './time.js';
@@ -273,6 +273,7 @@ function localStatusPayload() {
     },
     ws: { clients: clients.size },
     fnoList: universeInfo(),
+    cmeMarket: { equity: cmeSession(now), metals: cmeSession(now, 'metals') },
     backfill: backfillStatus,
   };
   eld.reset();

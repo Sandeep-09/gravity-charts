@@ -64,7 +64,7 @@ test('Nifty: REST/live/chart buckets align at 09:15 IST, including hourly and da
   for (const tf of [1, 60, 300, 3600, 7200, 86400]) assert.equal(bucketOf(t, tf, 'NIFTYV6'), barTime(t, tf, 'NIFTY'));
   assert.equal(bucketOf(t, 3600, 'NIFTYV6'), Date.parse('2026-10-23T10:15:00+05:30'));
   const range = sessionProfileRange(t, { root: 'NIFTY' });
-  assert.equal(range.start, open); assert.equal(range.end, Date.parse('2026-10-23T15:30:00+05:30'));
+  assert.equal(range.start, open); assert.equal(range.end, Date.parse('2026-10-23T15:40:00+05:30')); // F&O hours from 3 Aug 2026
   assert.equal(sessionStart(open - 1, 'NIFTYV6'), open - 86400000);
 });
 test('Nifty: historical OHLCV does not invent footprint, live volume or delta', () => {

@@ -1,16 +1,17 @@
 import { ObjectsPanel } from './objects-panel.js';
 import { WatchlistPanel } from './watchlist.js';
 import { AlertsPanel } from './alerts.js';
+import { HolidaysPanel } from './holidays.js';
 // Right-side panels (spec §11): Orderbook (Book + DOM ladder from the L3 book), Tape (time & sales), Big Trades.
 import { icon } from '../icons.js';
 import { hub } from '../data/hub.js';
 import { fmtPrice, fmtPriceComma, fmtPriceFixed, fmtVol, fmtHMS, pad2, localParts, store, escapeHTML } from '../util.js';
 import { T, isLightTheme, heatColor } from '../chart/theme.js';
 
-// To add a dock panel (holidays is the next one):
-//   1. an entry here: `holidays: { title: 'Market holidays', ic: 'clock' }`
+// To add a dock panel:
+//   1. an entry here
 //   2. its class in CLASSES below: constructor(dock), el, root, setRoot(root), render(), schedule(), destroy()
-//   3. a menu item in App.openPanelsMenu (main.js) calling togglePanel('holidays')
+//   3. a menu item in App.openPanelsMenu (main.js) calling togglePanel(id)
 export const PANEL_DEFS = {
   objects: { title: 'Objects', ic: 'layers' },
   watchlist: { title: 'F&O Watchlist', ic: 'list' },
@@ -18,6 +19,7 @@ export const PANEL_DEFS = {
   tape: { title: 'Tape', ic: 'scroll-text' },
   big: { title: 'Big Trades', ic: 'zap' },
   alerts: { title: 'Alerts', ic: 'bell' },
+  holidays: { title: 'Trading holidays', ic: 'clock' },
 };
 
 // Resolve shared theme tokens at paint time, including already-open canvas panels.
@@ -308,7 +310,7 @@ class BigPanel extends Panel {
   }
 }
 
-const CLASSES = { objects: ObjectsPanel, watchlist: WatchlistPanel, book: BookPanel, tape: TapePanel, big: BigPanel, alerts: AlertsPanel };
+const CLASSES = { objects: ObjectsPanel, watchlist: WatchlistPanel, book: BookPanel, tape: TapePanel, big: BigPanel, alerts: AlertsPanel, holidays: HolidaysPanel };
 
 export class Dock {
   constructor(app, el) {
