@@ -69,6 +69,11 @@ test('automatic row size follows the chart, then the symbol default, then one ti
   assert.deepEqual(counted(bar(fp),{},{symbol:'NQZ6',footprintRowTicks:2}),at(2));
   assert.deepEqual(counted(bar(fp),{rowTicks:5},{footprintRowTicks:2}),at(5));
 });
+test('a changed footprint or setting is counted again',()=>{
+  const b=bar([[100,0,9],[101,4,0]]);
+  assert.deepEqual(counted(b),[1,-1]);assert.deepEqual(counted(b,{minimum:5}),[1,0]);assert.deepEqual(counted(b),[1,-1]);
+  b.fp=[...b.fp,[105,0,9]];assert.deepEqual(counted(b),[2,-1]); // the live bar gets a new rows array
+});
 test('bars without recorded flow stay empty',()=>{
   for(const b of [bar([]),bar(undefined),bar(null),bar([[100,0,9]],{flowCoverage:'unavailable'})])assert.ok(counted(b).every(Number.isNaN));
   assert.equal(INDICATORS.imbalancecount.compute({bars:[],tick:1}).plots[0].values.length,0);

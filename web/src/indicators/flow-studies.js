@@ -31,6 +31,18 @@ function imbalanceRowTicks(own, chartRowTicks, symbol) {
   for (const v of [own, chartRowTicks, studyDefaults('footprint', root).rowTicks]) if (Number.isFinite(+v) && +v >= 1) return Math.round(+v);
   return 1;
 }
+// The host replaces a bar's footprint array when its rows change, so closed bars are counted once per setting.
+const counts = new WeakMap();
+function barImbalances(fp, step, ratio, minimum) {
+  const hit = counts.get(fp);
+  if (hit && hit.step === step && hit.ratio === ratio && hit.minimum === minimum) return hit.result;
+  const rows = new Map(groupPriceRows(fp, step).map(([key, s, a]) => [key, [s, a]]));
+  let buys = 0, sells = 0;
+  for (const key of rows.keys()) { const at = rowImbalance(rows, key, step, ratio, minimum); if (at.buy) buys++; if (at.sell) sells--; }
+  const result = [buys, sells];
+  counts.set(fp, { step, ratio, minimum, result });
+  return result;
+}
 export const footprintImbalances = {
   id:'imbalancecount',title:'Footprint Imbalance Count',group:'Order Flow',position:'pane',needs:['bars','footprint'],
   description:'Counts the diagonal buy and sell imbalances the footprint marks in each bar, by the same rule: an opposing price with no trades counts as 1. Use the same ratio, minimum volume and price row size as the footprint. No OHLCV reconstruction; Dhan sides are estimated.',
@@ -39,7 +51,6 @@ export const footprintImbalances = {
   compute({bars,inputs,symbol,footprintRowTicks}){const r=emptyResult(),buy=new Float64Array(bars.length).fill(NaN),sell=buy.slice();
     const step=imbalanceRowTicks(inputs.rowTicks,footprintRowTicks,symbol);
     bars.forEach((b,i)=>{if(b.flowCoverage==='unavailable'||!b.fp?.length)return;
-      const rows=new Map(groupPriceRows(b.fp,step).map(([key,s,a])=>[key,[s,a]]));buy[i]=sell[i]=0;
-      for(const key of rows.keys()){const hit=rowImbalance(rows,key,step,inputs.ratio,inputs.minimum);if(hit.buy)buy[i]++;if(hit.sell)sell[i]--;}});
+      [buy[i],sell[i]]=barImbalances(b.fp,step,inputs.ratio,inputs.minimum);});
     r.plots.push({id:'buy',title:'Buy imbalances',type:'histogram',values:buy,color:'#d97757'},{id:'sell',title:'Sell imbalances',type:'histogram',values:sell,color:'#cecece'});return r;}
 };
