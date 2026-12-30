@@ -4,9 +4,10 @@ import { hub } from '../../src/data/hub.js';
 import { applyTheme } from '../../src/chart/theme.js';
 import { ReplayEngine, ReplayPanel } from '../../src/ui/replay.js';
 import { FootprintPanel } from '../../src/ui/footprint-panel.js';
+import { StatsPanel } from '../../src/ui/stats.js';
 await import('../../src/main.js');
 
-const PANELS = { replay: ReplayPanel, footprint: FootprintPanel };
+const PANELS = { replay: ReplayPanel, footprint: FootprintPanel, stats: StatsPanel };
 const q = new URLSearchParams(location.search), ids = (q.get('panel') || 'replay').split(',');
 while (!window.gravity?.active?.series?.ready) await new Promise(r => setTimeout(r, 50));
 const app = window.gravity; if (q.get('theme')) { app.state.theme = applyTheme(q.get('theme')); app.active.legend.render(); app.active.invalidate(); }

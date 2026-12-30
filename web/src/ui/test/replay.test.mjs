@@ -125,6 +125,11 @@ test('panels get the replayed symbol, and everything is put back afterwards', as
   assert.equal(ch.heat, before.heat); assert.equal(ch.sessionProfile.store, before.store); assert.ok(!Object.hasOwn(ch.inds, 'compute')); assert.ok(!Object.hasOwn(ch.lvnLayer, 'zones')); assert.equal(ch.inds.sources.closed, false);
 });
 
+test('a panel opened during replay gets prints and book without another step', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 + 400 * MIN }); world = 1; const { ch, engine } = chart(t); engine.start(ch, 100); await settle(); assert.equal(engine.sym.tape.length, 0);
+  engine.sym.on('trades', () => {}); engine.sym.on('book', () => {}); await settle(); assert.ok(engine.sym.tape.length); assert.ok(engine.sym.book.ts < engine.cutoff);
+});
+
 test('play, end of data, jump and practice trades', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: T0 + 400 * MIN }); world = 1; const { ch, engine } = chart(t); engine.start(ch, 100); engine.setSpeed(2);
   engine.play(); t.mock.timers.tick(500); t.mock.timers.tick(500); assert.equal(ch.bars.length, 103); engine.pause(); t.mock.timers.tick(5000); assert.equal(ch.bars.length, 103);

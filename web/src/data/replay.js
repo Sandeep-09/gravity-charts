@@ -215,6 +215,8 @@ export class ReplaySymbol extends Emitter {
   /** 'ready' | 'loading' | 'missing': whether an order book was recorded for this moment. */
   get bookStatus() { return this.book ? 'ready' : this.cols.busy || !this.cols.covers(this.cutoff - BOOK_MAX_AGE, this.cutoff) ? 'loading' : 'missing'; }
 
+  /** A new listener for prints or the book may need data that nobody wanted at the last step. */
+  on(event, fn) { const off = super.on(event, fn); if ((event === 'trades' || event === 'book') && !this._wake) this._wake = Promise.resolve().then(() => { this._wake = null; this.wanted?.(); }); return off; }
   listeners(event) { return this._h.get(event)?.size || 0; }
   /** Move the clock. `step` is the usual step in ms, which decides how far ahead to fetch. */
   advance(cutoff, lastPrice, { step = MINUTE, book = false, tape = false, big = false } = {}) {

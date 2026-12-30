@@ -69,3 +69,21 @@
 .fpp-table td.imb { font-weight: 700; color: var(--text-hi); box-shadow: inset 0 0 0 1px currentColor; }
 .fpp-table td.up { color: var(--up); }
 .fpp-table td.down { color: var(--down); }
+
+/* market stats */
+.st-top { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; color: var(--text-muted); font-size: 11px; }
+.st-top input { width: 54px; }
+.st-now { padding: 2px 12px 12px; border-bottom: 1px solid var(--border); }
+.st-g { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; padding: 8px 0; align-items: baseline; font-variant-numeric: tabular-nums; }
+.st-g span { color: var(--text-warm-sub); }
+.st-g b { font-size: 14px; color: var(--text-hi); }
+.st-g em { grid-column: 1 / -1; font-style: normal; font-size: 11px; color: var(--text-muted); }
+.st-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+.st-bar i { display: block; height: 100%; background: var(--up); }
+.st-bar.two:has(i) { background: var(--down); }
+.st-day { display: flex; flex-direction: column; gap: 8px; padding: 13px 12px; border-bottom: 1px solid var(--border); }
+.st-sum { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 17px; color: var(--text-muted); font-size: 11.5px; }
+.st-sum b { color: var(--text-hi); }
+.st-sum b.up { color: var(--up); }
+.st-sum b.down { color: var(--down); }
+.st-chart { position: relative; height: 120px; }

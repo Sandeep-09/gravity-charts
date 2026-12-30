@@ -73,6 +73,7 @@ export class ReplayEngine extends Emitter {
     const wanted = store.get('replayResolution', null); if (this.resolutions(real.tf).includes(wanted)) this.series.res = wanted;
     this.cutoff = barEnd(real.bars, clamp(index, 0, n - 1), real.tf, real.root);
     this.account = new PracticeAccount({ balance: this.account.start, pointValue: +sym.meta.pointValue || 1 });
+    const replayed = this.sym; replayed.wanted = () => { if (this.active && this.sym === replayed) replayed.advance(this.cutoff, this.price, this.wants()); };
     this.enter(); this.active = true; this.apply(true); this.rebind();
     this.emit('change'); return true;
   }
