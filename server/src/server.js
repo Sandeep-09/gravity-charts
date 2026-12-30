@@ -17,6 +17,7 @@ import { CONFIG, META, TFS, rootOf, isContract, tickOf, niftyInstrument } from '
 import { stockInstruments, meta, isDhan, universeInfo } from './registry.js';
 import { cmeSession, holidaysPayload } from './holidays.js';
 import { openDb } from './db.js';
+import { FlowScanner } from './flow-scanner.js';
 import { HistoryReader } from './history.js';
 import { sessionStart } from './time.js';
 import { liveToRaw } from './heat.js';
@@ -41,6 +42,17 @@ process.on('unhandledRejection', (e) => log('[main] unhandled', e && e.stack ? e
 // ---------------- storage ----------------
 openDb().close(); // create schema before any reader/worker starts
 const history = new HistoryReader({ onError: log });
+const flowScanner = new FlowScanner({
+  describe(symbol) {
+    const root = rootOf(symbol);
+    return { root, tick: tickOf(symbol), estimated: isDhan(symbol), bigMin: root === 'GC' ? 30 : 50 };
+  },
+  async previous(sym, from, to) {
+    if (history.queue.length || history.active) throw new Error('History busy');
+    const body = await history.run('bars', {sym, tf:60, from, to, limit:60, fp:false});
+    return JSON.parse(body).bars;
+  }
+});
 
 // ---------------- live state ----------------
 let contracts = activeContracts();
@@ -90,6 +102,7 @@ function onWorkerMessage(m) {
         if (!b) tradeBuf.set(m.sym, (b = []));
         for (const r of m.rows) b.push(r);
         if (b.length > 200000) b.splice(0, b.length - 100000);
+        flowScanner.feed(m.sym, m.rows);
         if (isDhan(m.sym)) mbo.feed('trades', m.sym, { rows: m.rows });
         break;
       }
@@ -405,6 +418,8 @@ async function api(req, res, url) {
       return sendJson(req, res, 200, holidaysPayload());
     case '/api/watchlist':
       return sendJson(req, res, 200, ingestStatus.watchlist || []);
+    case '/api/flow-scanner':
+      return sendJson(req, res, 200, flowScanner.snapshot(now), { 'Cache-Control': 'no-store' });
     case '/api/status':
       return sendJson(req, res, 200, statusPayload());
     case '/api/bars': {
