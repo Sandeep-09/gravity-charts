@@ -82,7 +82,7 @@ Feed: **L3** = CME NQ/GC order-by-order. **L2** = NSE futures and stocks, sizes 
 | P17 | Market sessions strip and pop-up: New York, London, Tokyo, CME, with open or closed state and countdown | any | port | w4 sessions.js |
 | P18 | DOM ladder: chosen and ordered columns, presets, per-row or cumulative delta, recent trades, session volume with POC and value area, grouping, density, scroll lock | L2, L3 | extend | panels.js to new dom module |
 | P19 | Tape: size floor, group by time, big-print emphasis, millisecond clock | any | extend | panels.js |
-| P20 | Heatmap: threshold and ceiling handles, Low/Med/High, one-tone and two-tone themes, bead style, values, magnifier, latest-book profile and cross-section | L2, L3 | extend | heatmap.js, studies.js |
+| P20 | Heatmap: threshold and ceiling handles, Low/Med/High, one-tone and two-tone themes, bead style, values, magnifier, latest-book profile and cross-section, size histogram behind the handles, typed limits, saved templates | L2, L3 | extend | heatmap.js, studies.js |
 | P21 | Footprint: column mode with presets, cluster and ladder modes, second metric, big trades only, stacked and naked imbalances, unfinished auctions, stats rows, hover inspector, candle position | any with trades | extend | orderflow.js, studies.js |
 | P22 | TPO: week and month profiles, joined sessions, custom sessions, trading-hour presets, tails, prior-session levels, volume profile beside it | any | extend | market-profile.js |
 | P23 | Watchlist: several lists, sections, flags, notes, column picker with drag order and resizing, sort, filter, grouping (section, asset type, venue, market type, sector), summary row, quick-access bar, symbol details on click, import and export | any | extend | watchlist.js |
@@ -103,9 +103,8 @@ Feed: **L3** = CME NQ/GC order-by-order. **L2** = NSE futures and stocks, sizes 
 | P39 | Chart settings in tabs: appearance, scales and spacing, trading hours, on screen, trading, indicators; search and reset | any | extend | main.js |
 | P40 | List of orders placed by agents, inside limits or confirmed by the owner. Paper only | any | new | with P26 |
 | P41 | Market overview page: most active, gainers and losers, futures by sector, for the symbols we carry | L2 quotes | new | with P15, P33 |
-| P42 | Book heatmap controls: one- and two-colour themes, sensitivity bar with size histogram and high, medium, low presets, typed limits, latest-book profile, both, cross-section pane, printed values, magnifier, saved templates. Existing heatmap options to be compared first | L2, L3 | extend | heatmap.js |
-| P43 | Objects panel: symbols, feeds with their age, indicators and drawings in one list, with search and show or hide | any | extend | new ui module |
-| P44 | Earnings panel: week strip, list or month view, this chart or all, actual result, typical move | external | new | with P32; needs a free data source |
+| P42 | Objects panel: symbols, feeds with their age, indicators and drawings in one list, with search and show or hide | any | extend | new ui module |
+| P43 | Earnings panel: week strip, list or month view, this chart or all, actual result, typical move | external | new | with P32; needs a free data source |
 | P34 | Chat-app posts of charts and alerts | external | new | separate service; overlaps the live alert bots |
 
 ### Not possible or not advised (please confirm)
@@ -185,11 +184,11 @@ Each batch: separate worktrees, one owner per shared core file (`chart.js`, `mai
 |---|---|---|
 | 1 | I1 to I7, I8 to I11 | Wrong numbers first; settles the look before anything new is built |
 | 2 | M1, M2, M3, M8, M12, P18 | Your feed's real advantage |
-| 3 | M4 to M7, M9 to M11, M13, P19, P20, P21, P36, P42 | Rest of the order flow tools |
-| 4 | P1, P2, P3, P5 to P8, P27 to P31, P37, P39, P43 | Chart types, intervals, layouts, search |
+| 3 | M4 to M7, M9 to M11, M13, P19, P20, P21, P36 | Rest of the order flow tools |
+| 4 | P1, P2, P3, P5 to P8, P27 to P31, P37, P39, P42 | Chart types, intervals, layouts, search |
 | 5 | P9 to P17, P22 to P24, P26, P35, P40 | Panels and paper trading, mostly ports |
 | 6 | P25, I12 to I19, P4 | Options suite and new indicators |
-| 7 | P32 to P34, P38, P41, P44 | Needs outside data or a separate service |
+| 7 | P32 to P34, P38, P41, P43 | Needs outside data or a separate service |
 
 `gravity-chart-engine.ts` belongs to NSE Quant and is not part of this cycle.
 
