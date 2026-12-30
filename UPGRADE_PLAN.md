@@ -56,7 +56,7 @@ A row is done only after its tests, the full `npm test` and a browser check pass
 | Work | Branch | Owns | Status |
 |---|---|---|---|
 | I1, I2, I3, I5 | `c2/calc` | lib/math.js, parity-trend.js, market-profile.js, data/hub.js | in progress |
-| I4, I6, I7 | `c2/flow` | flow-studies.js, trades.js, parity-flow.js, chart/orderflow.js | in progress |
+| I4, I6, I7 | `c2/flow` | flow-studies.js, trades.js, parity-flow.js, chart/orderflow.js | merged, 874 tests pass; I6 dropdown label and the footprint row size link wait for `c2/settings`; browser check pending |
 | I10, I11, theme base for I8 | `c2/settings` | main.js, chart/indicators.js, chart/legend.js, chart/theme.js, app.css | in progress |
 | M1 with rules for M2, M3, M8, M12 | `c2/mbo` | new server modules, server.js | in progress |
 | I8 colour sweep, I9 | after the first three merge | indicator files | waiting |

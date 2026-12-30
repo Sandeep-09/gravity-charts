@@ -161,10 +161,10 @@ const ROWS = [
   ["show_poc", "POC price", false, "POC", "price", "none", 3],
 ];
 
-/** Highest-volume price of a bar's footprint ([[pt, sellVol, buyVol], ...]); NaN without one. */
+/** Highest-volume price of a bar's footprint ([[pt, sellVol, buyVol], ...]); NaN without recorded flow, as on the chart. */
 function barPoc(b, tick) {
-  if (!Array.isArray(b.fp) || !b.fp.length || !(tick > 0)) return NaN;
-  let best = -1, at = NaN;
+  if (b.flowCoverage === 'unavailable' || !Array.isArray(b.fp) || !(tick > 0)) return NaN;
+  let best = 0, at = NaN;
   for (const [pt, s, bu] of b.fp) {
     const v = s + bu;
     if (v > best) { best = v; at = pt; }

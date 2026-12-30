@@ -57,5 +57,6 @@ test('missing Greeks do not become zero GEX and missing chain explains unavailab
 test('footprint indicators use exact recorded rows, not candle volume',()=>{
   const b={...bar(0,100),fp:[[100,2,8],[101,1,12]]};
   const r=INDICATORS.footprintpoc.compute({bars:[b],tick:.5});assert.equal(r.plots[0].values[0],50.5);
-  const im=INDICATORS.imbalancecount.compute({bars:[b]});assert.equal(im.plots[0].values[0],1);
+  // 12 against 2 below, and 8 at the lowest price with nothing below it: both are marked on the footprint
+  const im=INDICATORS.imbalancecount.compute({bars:[b]});assert.equal(im.plots[0].values[0],2);
 });
