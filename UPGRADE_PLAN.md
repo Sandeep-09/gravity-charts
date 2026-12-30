@@ -9,13 +9,13 @@ The Stocks group alert services on Kira stay stopped.
 | A1 | Save live-only Kira code in git | done | baseline/kira-live | web/, server/ | Snapshot, 3-way merge with main |
 | A2 | Save NSE Quant engine in git | done | nse-quant feat/kira-upgrade | apps/web, packages | Snapshot |
 | A3 | Nifty tabs and F&O list empty on Kira | blocked | - | service config | Needs owner decision: depends on N2 |
-| A4 | Agents panel hangs | in progress | up/agents-oi | server/src/agent-proxy.js, agent/ | Custom fix |
+| A4 | Agents panel hangs | done (code) | up/agents-oi, merged | agent-proxy.js, agents.js, agent-connection.js | 4 s fast-fail and Retry. Cause: stale SSH session holding port 8874 on Kira (inferred from logs). Lasting server fix (sshd ClientAliveInterval) needs owner approval |
 | A5 | Kronos unreachable | in progress | up/kronos | see N3 | Resolved by removal |
 | A6 | 2027 NSE holidays | in progress | up/holidays | see N4 | Official source |
 | A7 | NSE Quant canvas font | in progress | up/engine (nse-quant) | gravity-chart-engine.ts | Custom fix |
 | A8 | NSE Quant engine gaps | in progress | up/engine (nse-quant) | gravity-chart-engine.ts, candle-chart.tsx | Custom fix |
 | A9 | MomenTrade test contract | in progress | up/tests | registry.test.mjs | Custom fix |
-| A10 | Open interest source | in progress | up/agents-oi | ext data, parity-ext.js | Existing public data, labelled honestly |
+| A10 | Open interest source | done (code) | up/agents-oi, merged | parity-ext.js, extdata/ | CFTC weekly Open_Interest_All, labelled weekly with as-of date. Browser check pending |
 | A11 | Missing tests | in progress | up/tests, up/engine | test files | node:test, vitest |
 | A12 | Unreliable speed test | in progress | up/tests | perf.test.mjs | Custom fix |
 | A13 | Engine rebuilds all bars per redraw | in progress | up/engine (nse-quant) | gravity-chart-engine.ts | Custom fix |
