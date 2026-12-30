@@ -8,9 +8,17 @@ import { T, font } from './theme.js';
 import { fpRows } from '../data/hub.js';
 import { fmtVol } from '../util.js';
 import { OF_INDICATORS } from './of-indicators.js';
+import { studyInputs } from './studies.js';
 import { IndicatorSources } from '../data/indicator-sources.js';
 import { drawMarketProfiles, drawOptionsProfile, profilePriceBounds, fitTPOView } from './market-profile-renderer.js';
 import { periodId } from '../indicators/lib/session.js';
+import { resolveColor, resolveShape, resolveInputColors, LINE_FALLBACK } from './theme-roles.js';
+import { SAVE_VERSION, chosenColors, mergeInputs, packInputs, applySnapshot } from './indicator-inputs.js';
+import { normalizeTfs, shownOn, supportsInterval } from './indicator-visibility.js';
+import { indicatorStatus } from './indicator-status.js';
+import { drawBox, drawPaneMessage, roundRectFill, TAG_RADIUS } from './canvas-ui.js';
+import { presets } from '../data/indicator-presets.js';
+import { hasFootprintRows } from './adaptive-footprint.js';
 
 let REG = null, regP = null;
 export function loadRegistry() { return regP || (regP = loadRegistry_()); }
@@ -35,7 +43,8 @@ export const MAX_INDICATORS = 10; // order-flow studies do not count toward this
 export const isOrderFlow = def => !!def && def.group === 'Order Flow';
 
 let uidSeq = 1;
-const PALETTE = ['#d97757', '#7aa2f7', '#9ece6a', '#e0af68', '#bb9af7', '#73daca'];
+const HEADER_H = 28; // a pane reduced to its header row
+const plotColor = (pl, k) => resolveColor(pl.color || LINE_FALLBACK[k % LINE_FALLBACK.length]);
 const finite = v => v != null && Number.isFinite(v);
 
 export class IndicatorSet {
@@ -44,14 +53,20 @@ export class IndicatorSet {
     this.list = [];
     this.lastRun = 0;
     this.timer = 0;
-    this.sourceTimer = setInterval(() => { if (this.list.some(x => x.visible && x.def.needs?.some(n => ['sessionBars', 'options', 'htfBars', 'entryMinutes', 'book', 'external'].includes(n)))) { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); } }, 15000);
+    this.sourceTimer = setInterval(() => { if (this.list.some(x => this.shown(x) && x.def.needs?.some(n => ['sessionBars', 'options', 'htfBars', 'entryMinutes', 'book', 'external'].includes(n)))) { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); } }, 15000);
     this.sources = new IndicatorSources(() => { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); });
-    for (const s of ch.s.indicators || []) this.add(s.id, s.inputs, s.visible, true);
+    for (const s of ch.s.indicators || []) this.add(s.id, s.inputs, s.visible, true, { tfs: s.tfs, legacy: !(s.v >= SAVE_VERSION) });
   }
-  add(id, inputs, visible = true, silent = false) {
+  // `saved` layouts are restored silently. A new indicator without given inputs starts from "my default", if there is one.
+  // Colours in `inputs` are the user's own; opts: { tfs, legacy } (see indicator-inputs.js).
+  add(id, inputs, visible = true, silent = false, opts = {}) {
     const def = registry()[id];
     if (!def || (!isOrderFlow(def) && this.counted() >= MAX_INDICATORS)) return null;
-    const ind = { uid: uidSeq++, id, def, inputs: { ...defaultInputsFor(id), ...(inputs || {}) }, visible: visible !== false, result: null, error: null };
+    const defaults = defaultInputsFor(id);
+    const mine = !silent && !inputs ? presets.defaultFor('ind:' + id) : null;
+    const own = mine ? applySnapshot(def, defaults, mine).own : chosenColors(def, inputs, { legacy: opts.legacy });
+    const merged = mine ? applySnapshot(def, defaults, mine).inputs : mergeInputs(def, defaults, inputs, own);
+    const ind = { uid: uidSeq++, id, def, inputs: merged, own, tfs: normalizeTfs(mine ? mine.tfs : opts.tfs), visible: visible !== false, result: null, error: null };
     if (def.needs?.includes('sessionBars')) {
       if(ind.inputs.display==='Letters')ind.inputs.display='Blocks + letters';
       if (ind.visible && ind.inputs.layout !== 'Compact overlay' && (!silent || ind.inputs._tpoViewVersion !== 2)) { this.profileFitPending = true; ind.inputs._tpoViewVersion = 2; }
@@ -60,20 +75,33 @@ export class IndicatorSet {
     if (!silent) { this.fitProfileView(); this.compute(ind); this.changed(true); }
     return ind;
   }
+  /** Switched on, and meant for the chart's current interval. */
+  shown(ind) { return ind.visible && this.onInterval(ind); }
+  onInterval(ind) { return supportsInterval(ind.def, this.ch.s.tf) && shownOn(ind.tfs, this.ch.s.tf); }
+  save() {
+    this.ch.s.indicators = this.list.map(x => ({ id: x.id, inputs: packInputs(x.def, x.inputs, x.own), visible: x.visible, v: SAVE_VERSION, ...(x.tfs ? { tfs: x.tfs } : {}) }));
+  }
   counted() { return this.list.filter(x => !isOrderFlow(x.def)).length; }
   close() { clearTimeout(this.timer);clearInterval(this.sourceTimer);this.sources.close(); }
   remove(uid) { this.list = this.list.filter(x => x.uid !== uid); this.changed(true); }
   toggle(uid) { const x = this.list.find(i => i.uid === uid); if (x) { x.visible = !x.visible; if(x.visible && x.def.needs?.includes('sessionBars') && x.inputs._tpoViewVersion!==2){this.profileFitPending=true;x.inputs._tpoViewVersion=2;this.fitProfileView();} this.changed(false); } }
-  setInputs(uid, inputs) { const x = this.list.find(i => i.uid === uid); if (x) { x.inputs = { ...x.inputs, ...inputs }; this.compute(x); this.changed(true); } }
+  /** settings: { inputs, own, tfs } from the settings dialog; `own` holds every colour the user chose. */
+  setSettings(uid, { inputs, own, tfs }) {
+    const x = this.list.find(i => i.uid === uid); if (!x) return;
+    x.own = own || {};
+    x.inputs = mergeInputs(x.def, defaultInputsFor(x.id), { ...x.inputs, ...inputs }, x.own);
+    x.tfs = normalizeTfs(tfs);
+    this.compute(x); this.changed(true);
+  }
   changed(layout) {
-    this.ch.s.indicators = this.list.map(x => ({ id: x.id, inputs: x.inputs, visible: x.visible }));
+    this.save();
     if (layout) this.ch.layout();
     this.ch.legend.render();
     this.ch.invalidate();
     this.ch.emit('settings');
   }
-  hidesPrice() { return this.list.some(x=>x.visible && x.def.needs?.includes('sessionBars') && x.inputs.showCandles !== true && x.inputs.layout !== 'Compact overlay' && x.result?.profiles?.length); }
-  hidesVolumeBars() { return this.list.some(x=>x.visible && x.result?.profiles?.length && x.result.profileOptions?.showVolumeBars===false); }
+  hidesPrice() { return this.list.some(x=>this.shown(x) && x.def.needs?.includes('sessionBars') && x.inputs.showCandles !== true && x.inputs.layout !== 'Compact overlay' && x.result?.profiles?.length); }
+  hidesVolumeBars() { return this.list.some(x=>this.shown(x) && x.result?.profiles?.length && x.result.profileOptions?.showVolumeBars===false); }
   fitProfileView() {
     const ch=this.ch;
     if (!this.profileFitPending || !ch.sym || ch.s.tf<60 || ch.s.tf>=86400) return;
@@ -81,12 +109,13 @@ export class IndicatorSet {
     if (!view) return;
     this.profileFitPending=false;ch.spacing=view.spacing;ch.s.spacing=view.spacing;ch.ro=view.rightOffset;
     for(const pane of ch.panes)pane.auto=true;
-    ch.s.indicators=this.list.map(x=>({id:x.id,inputs:x.inputs,visible:x.visible}));
+    this.save();
     ch.emit('settings');
   }
   compute(ind) {
     const ch = this.ch, bars = ch.bars;
-    if (!bars.length) { ind.result = null; return; }
+    ind.theme = T.name;
+    if (!bars.length || !this.onInterval(ind)) { ind.result = null; ind.error = null; return; }
     fpRows(bars[bars.length - 1]);
     try {
       let trades = ch.sym.tape;
@@ -102,7 +131,9 @@ export class IndicatorSet {
       const daily = ind.id === 'pivots' && ind.inputs.pivotSource === 'Recorded daily candles'
         ? this.sources.pivotHistory(symbol, bars.at(-1).t, ch.s.tf, ind.inputs) : null;
       const entryMinutes = ind.def.entryMinutes?.(this.sources, bars, ch.s.tf, symbol, a, b);
-      ind.result = ind.def.compute({ bars, entryMinutes, inputs: ind.inputs, tick: ch.tick, trades, symbol, chartTf: ch.s.tf, asOf: ch.sym.lastTs, htfBars: htf?.bars, dailyBars: daily?.value?.bars,
+      ind.result = ind.def.compute({ bars, entryMinutes, inputs: resolveInputColors(ind.def, ind.inputs), tick: ch.tick, trades, symbol, chartTf: ch.s.tf, asOf: ch.sym.lastTs,
+        footprintRowTicks: studyInputs(ch.s, 'footprint').rowTicks, // in ticks; 0 = auto, which regroups with zoom
+        htfBars: htf?.bars, dailyBars: daily?.value?.bars,
         sessionBars: session?.bars, sessionVolumeProfiles:sessionVolume?.profiles, options: options?.value }) || null;
       if (daily?.status === 'loading' && ind.result) ind.result.status = 'Loading recorded daily candles';
       if (session && ind.result) ind.result.status = [session.status,ind.result.sourceNote,sessionVolume?.status].filter(Boolean).join(' · ');
@@ -112,6 +143,18 @@ export class IndicatorSet {
       ind.error = null;
     } catch (e) { ind.error = String(e.message || e); ind.result = null; console.warn('indicator', ind.id, e); }
   }
+  /** Colours given to compute() belong to one theme; run again after a switch. */
+  syncTheme() { for (const x of this.list) if (x.result && x.theme !== T.name) this.compute(x); }
+  facts() {
+    const ch = this.ch, sym = ch.sym || {}, meta = sym.meta || {}, series = ch.series || {};
+    return {
+      tf: ch.s.tf, bars: ch.bars.length, seriesLoading: !series.ready, seriesError: series.error, historyLoading: !!series.loadingMore,
+      tapeLoading: !!sym.tapeLoading, hasTape: !!(sym.tape?.length || sym.tapeHist?.length), hasBook: !!sym.book,
+      hasVolume: meta.kind !== 'INDEX' && meta.volumeAvailable !== false, hasOrders: meta.provider !== 'Dhan',
+      hasFootprint: () => ch.bars.some(hasFootprintRows),
+    };
+  }
+  status(ind) { return indicatorStatus(ind, this.facts()); }
   recompute() {
     this.fitProfileView();
     const surfaceBefore=this.hidesPrice();
@@ -123,7 +166,7 @@ export class IndicatorSet {
     if (surfaceBefore !== this.hidesPrice()) this.ch.legend?.render();
   }
   viewChanged(a,b) {
-    if (!this.list.some(x=>x.visible && x.def.needs?.some(n=>n==='sessionBars'||n==='entryMinutes'))) return;
+    if (!this.list.some(x=>this.shown(x) && x.def.needs?.some(n=>n==='sessionBars'||n==='entryMinutes'))) return;
     const bars=this.ch.bars,symbol=this.ch.sym.meta.symbol||this.ch.s.root;
     if (!bars[a] || !bars[b]) return;
     const key=`${symbol}:${periodId(bars[a]?.t,'session',symbol)}:${periodId(bars[b]?.t,'session',symbol)}`;
@@ -136,6 +179,7 @@ export class IndicatorSet {
     if (!this.timer) this.timer = setTimeout(() => { this.timer = 0; this.recompute(); this.ch.invalidate(); }, 260);
   }
   paneHeight(ind) {
+    if (!this.onInterval(ind)) return HEADER_H;
     if (ind.def.display === 'table') { const n = ind.result && ind.result.rows ? ind.result.rows.length : 4; return 32 + n * 18; }
     return null;
   }
@@ -143,7 +187,7 @@ export class IndicatorSet {
   // ---- ranges for autoscale
   offOf(pl) { return this.ch.bars.length - pl.values.length; }
   range(ind, a, b, includeLevels) {
-    const r = ind.result; if (!r || !ind.visible) return null;
+    const r = ind.result; if (!r || !this.shown(ind)) return null;
     let lo = Infinity, hi = -Infinity;
     const take = v => { if (finite(v)) { if (v < lo) lo = v; if (v > hi) hi = v; } };
     for (const pl of r.plots || []) {
@@ -177,15 +221,17 @@ export class IndicatorSet {
 
   // ---- drawing
   drawOverlays(ctx, p, a, b) {
+    this.syncTheme();
     this.ch._shapeHits = [];
-    for (const x of this.list) if (x.def.position !== 'pane' && x.visible && x.result) this.drawResult(ctx, p, x, a, b);
+    for (const x of this.list) if (x.def.position !== 'pane' && this.shown(x) && x.result) this.drawResult(ctx, p, x, a, b);
   }
   drawPane(ctx, p, ind, a, b) {
-    if (!ind.visible || !ind.result) return;
+    const status = this.status(ind);
+    if (status?.blocking) return drawPaneMessage(ctx, p, this.ch.plotW, status.detail || status.text);
     if (ind.def.display === 'table' && ind.result.rows) return this.drawStatsTable(ctx, p, ind, a, b);
     for (const l of ind.result.levels || []) {
       const y = Math.round(this.ch.y(p, l.value)) + 0.5;
-      ctx.strokeStyle = l.color || 'rgba(152,154,164,0.45)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = resolveColor(l.color || 'theme:muted/45'); ctx.lineWidth = 1;
       ctx.setLineDash(l.style === 'dotted' ? [1, 3] : l.dash === false ? [] : [4, 4]);
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(this.ch.plotW, y); ctx.stroke(); ctx.setLineDash([]);
     }
@@ -197,14 +243,13 @@ export class IndicatorSet {
     if (r.profiles) drawMarketProfiles(ch,ctx,p,r,a,b);
     if (r.optionsProfile) drawOptionsProfile(ch,ctx,p,r);
     if (r.status && (ind.inputs.timeframe || ind.id === 'pivots' || (r.profiles && !r.profiles.length) || (ind.def.needs?.includes('options') && !r.optionsProfile))) {
-      const ordinal = this.list.filter(x=>x.visible && x.def.needs?.some(n=>n==='options'||n==='sessionBars')).indexOf(ind);
+      const ordinal = this.list.filter(x=>this.shown(x) && x.def.needs?.some(n=>n==='options'||n==='sessionBars')).indexOf(ind);
       ctx.font=font(11); ctx.fillStyle=T.text2; ctx.textBaseline='top';
       ctx.fillText(`${ind.def.title}: ${r.status}`,10,p.top+72+Math.max(0,ordinal)*15,Math.max(50,ch.plotW-20));
     }
     const plots = r.plots || [];
     const byId = new Map();
     plots.forEach((pl, k) => byId.set(pl.id, { pl, off: n - (pl.values ? pl.values.length : n), k }));
-    const colorOf = (pl, k) => pl.color || PALETTE[k % PALETTE.length];
     const lastVisible = Math.min(b, n - 1);
 
     // ---- fills
@@ -215,7 +260,7 @@ export class IndicatorSet {
         if (i >= n) { const e = P.pl.ext; return e ? e[i - n] : null; }
         return P.pl.values[i - P.off];
       };
-      const colAt = i => (i >= n ? (f.extColors && f.extColors[i - n]) : (f.colors && f.colors[i])) || f.color || 'rgba(217,119,87,0.10)';
+      const colAt = i => (i >= n ? (f.extColors && f.extColors[i - n]) : (f.colors && f.colors[i])) || f.color || 'theme:accent/10';
       const extLen = Math.max(...[f.from, f.to].map(ref => { const P = typeof ref === 'number' ? null : byId.get(ref); return P && P.pl.ext ? P.pl.ext.length : 0; }), 0);
       const end = Math.min(b, n - 1 + extLen);
       if (f.colors || f.extColors) {
@@ -223,14 +268,14 @@ export class IndicatorSet {
         for (let i = Math.max(a, 1); i <= end; i++) {
           const a0 = get(f.from, i - 1), b0 = get(f.to, i - 1), a1 = get(f.from, i), b1 = get(f.to, i);
           if (![a0, b0, a1, b1].every(finite)) continue;
-          const c = colAt(i); if (!c) continue;
+          const c = resolveColor(colAt(i)); if (!c) continue;
           const x0 = ch.xAt(i - 1), x1 = ch.xAt(i);
           ctx.fillStyle = c; ctx.beginPath();
           ctx.moveTo(x0, ch.y(p, a0)); ctx.lineTo(x1, ch.y(p, a1)); ctx.lineTo(x1, ch.y(p, b1)); ctx.lineTo(x0, ch.y(p, b0)); ctx.closePath(); ctx.fill();
         }
         continue;
       }
-      ctx.fillStyle = f.color || 'rgba(217,119,87,0.10)';
+      ctx.fillStyle = resolveColor(f.color || 'theme:accent/10');
       let seg = [];
       const flush = () => {
         if (seg.length > 1) {
@@ -253,11 +298,11 @@ export class IndicatorSet {
     plots.forEach((pl, k) => {
       if (pl.visible === false || !pl.values) return;
       const off = n - pl.values.length;
-      const c = colorOf(pl, k);
+      const c = plotColor(pl, k);
       const w = pl.width || 1.5;
       const extLen = pl.ext ? pl.ext.length : 0;
       const val = i => { const v = i >= n ? (pl.ext ? pl.ext[i - n] : null) : pl.values[i - off]; return finite(v) ? v : null; };
-      const colAt = i => (i >= n ? (pl.extColors && pl.extColors[i - n]) : (pl.colors && pl.colors[i - off])) || c;
+      const colAt = i => resolveColor(i >= n ? (pl.extColors && pl.extColors[i - n]) : (pl.colors && pl.colors[i - off])) || c;
       const breaks = pl.breaks ? (pl._bs || (pl._bs = new Set(pl.breaks))) : null;
       const i0 = Math.max(0, a - 1), i1 = Math.min(n - 1 + extLen, b + 1);
       if (pl.type === 'histogram') {
@@ -278,7 +323,7 @@ export class IndicatorSet {
           if (!finite(o) || !finite(cl)) continue;
           const hi = finite(pl.high && pl.high[i - off]) ? pl.high[i - off] : Math.max(o, cl);
           const lo = finite(pl.low && pl.low[i - off]) ? pl.low[i - off] : Math.min(o, cl);
-          ctx.fillStyle = (pl.colors && pl.colors[i - off]) || (cl >= o ? T.up : T.down);
+          ctx.fillStyle = resolveColor(pl.colors && pl.colors[i - off]) || (cl >= o ? T.up : T.down);
           const xc = ch.snap(ch.xAt(i));
           const yh = ch.y(p, hi), yl = ch.y(p, lo), yo = ch.y(p, o), yc = ch.y(p, cl);
           ctx.fillRect(xc - 0.5, yh, 1, Math.max(1, yl - yh));
@@ -356,6 +401,7 @@ export class IndicatorSet {
   }
   drawShape(ctx, p, s, a, b, hits) {
     const ch = this.ch;
+    s = resolveShape(s);
     const i = finite(s.i) ? s.i : null;
     const i2 = finite(s.i2) ? s.i2 : null;
     if (s.kind === 'rect') { this.drawRect(ctx, p, s, hits); return; }
@@ -444,9 +490,9 @@ export class IndicatorSet {
     const W = w1 + w2 + 30, H = rows.length * 18 + 10;
     const pos = table.position || 'top_right';
     const x = pos.includes('left') ? 12 : ch.plotW - W - 12;
-    const y = pos.includes('bottom') ? p.top + p.h - H - 12 : p.top + (p.kind === 'main' ? 110 : 8);
-    ctx.fillStyle = T.tooltip; roundRectFill(ctx, x, y, W, H, 6);
-    ctx.strokeStyle = T.border; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, W - 1, H - 1);
+    // in a pane, the left corner belongs to the header row
+    const y = pos.includes('bottom') ? p.top + p.h - H - 12 : p.top + (p.kind === 'main' ? 110 : pos.includes('left') ? HEADER_H : 8);
+    drawBox(ctx, x + 0.5, y + 0.5, W - 1, H - 1);
     rows.forEach((r, j) => {
       const yy = y + 5 + j * 18 + 9;
       ctx.textBaseline = 'middle';
@@ -488,11 +534,11 @@ export class IndicatorSet {
     });
   }
   drawTags(ctx, p) {
-    const ind = p.ind; if (!ind || !ind.visible || !ind.result || ind.def.display === 'table') return;
+    const ind = p.ind; if (!ind || !this.shown(ind) || !ind.result || ind.def.display === 'table') return;
     this.tagsFor(ctx, p, ind);
   }
   drawOverlayTags(ctx, p) {
-    for (const ind of this.list) if (ind.def.position !== 'pane' && ind.visible && ind.result) this.tagsFor(ctx, p, ind);
+    for (const ind of this.list) if (ind.def.position !== 'pane' && this.shown(ind) && ind.result) this.tagsFor(ctx, p, ind);
   }
   tagsFor(ctx, p, ind) {
     const ch = this.ch;
@@ -500,8 +546,8 @@ export class IndicatorSet {
       if (pl.visible === false || pl.priceLabel === false || !pl.values || !pl.values.length) return;
       const v = pl.values[pl.values.length - 1]; if (!finite(v)) return;
       const y = ch.y(p, v); if (y < p.top + 6 || y > p.top + p.h - 6) return;
-      const c = (pl.colors && pl.colors[pl.colors.length - 1]) || pl.color || PALETTE[k % PALETTE.length];
-      ctx.fillStyle = c; roundRectFill(ctx, ch.plotW + 3, Math.round(y - 9), 74, 18, 3);
+      const c = resolveColor(pl.colors && pl.colors[pl.colors.length - 1]) || plotColor(pl, k);
+      ctx.fillStyle = c; roundRectFill(ctx, ch.plotW + 3, Math.round(y - 9), 74, 18, TAG_RADIUS);
       ctx.fillStyle = textOn(c); ctx.font = font(11, 600); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillText(p.kind === 'main' ? v.toFixed(ch.decimals) : ch.fmtAxis(p, v), ch.plotW + 9, y);
     });
@@ -511,19 +557,11 @@ export class IndicatorSet {
     const n = this.ch.bars.length;
     return (r.plots || []).filter(pl => pl.visible !== false && pl.values).map((pl, k) => {
       const off = n - pl.values.length;
-      return { title: pl.title || pl.id, v: pl.values[i - off], color: (pl.colors && pl.colors[i - off]) || pl.color || PALETTE[k % PALETTE.length] };
+      return { title: pl.title || pl.id, v: pl.values[i - off], color: resolveColor(pl.colors && pl.colors[i - off]) || plotColor(pl, k) };
     });
   }
 }
 
-function roundRectFill(ctx, x, y, w, h, r) {
-  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); ctx.fill();
-}
-function hexA(c, a) {
-  const m = /^#([0-9a-f]{6})$/i.exec(c); if (!m) return c;
-  const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
-}
 function textOn(c) {
   let r = 200, g = 200, b = 200;
   const m = /^#([0-9a-f]{6})/i.exec(c);

@@ -14,6 +14,8 @@ import { DrawToolbar } from './chart/drawings/toolbar.js';
 import { TOOL_GROUPS, toolDef } from './chart/drawings.js';
 import { Agents } from './ui/agents.js';
 import { loadRegistry, registry, registrySource, defaultInputsFor, MAX_INDICATORS, isOrderFlow } from './chart/indicators.js';
+import { mountSettings, openSettings } from './ui/indicator-settings.js';
+import { packInputs } from './chart/indicator-inputs.js';
 import { STUDIES, STUDY, studyDefaults, studyTitle, studyDescription } from './chart/studies.js';
 import { Dock } from './ui/panels.js';
 import { hhmm } from './data/nse-hours.js';
@@ -735,7 +737,7 @@ class App extends Emitter {
     this.state.theme = applyTheme(theme);
     this.save();
     for (const panel of this.dock?.panels?.values?.() || []) panel.render?.();
-    for (const chart of this.charts) { chart.invalidate(); chart.legend.render(); }
+    for (const chart of this.charts) { chart.inds.syncTheme(); chart.invalidate(); chart.legend.render(); }
   }
   setColorPreset(value) {
     this.state.colorPreset=applyColorPreset(value);
@@ -814,10 +816,10 @@ class App extends Emitter {
     x.strokeStyle = v[v.length - 1] >= v[0] ? T.up : T.down; x.lineWidth = 3; x.lineJoin = 'round';
     x.beginPath(); v.forEach((p, i) => { const xx = i / (v.length - 1) * (W - 4) + 2, yy = H - 4 - (p - lo) / (hi - lo || 1) * (H - 8); i ? x.lineTo(xx, yy) : x.moveTo(xx, yy); }); x.stroke();
   }
-  async openIndicatorsDialog(opts = {}) {
+  async openIndicatorsDialog() {
     if (registrySource() === 'loading') await loadRegistry();
     const ch = this.active;
-    let tab = 'All', detail = opts.detail || null;
+    let tab = 'All', detail = null;
     openDialog((d, close) => {
       const defs = Object.values(registry());
       const groups = ['Order Flow', ...[...new Set(defs.map(x => x.group || 'Other'))].filter(g => g !== 'Order Flow')];
@@ -862,60 +864,52 @@ class App extends Emitter {
         card.querySelectorAll('[data-srm]').forEach(b => b.onclick = e => { e.stopPropagation(); ch.setStudy(b.dataset.srm, false); this.renderTicker(); render(); });
         card.querySelectorAll('.ind-row').forEach(r => { r.onclick = e => { if (e.target.closest('button')) return; detail = r.dataset.sid ? { study: r.dataset.sid } : { id: r.dataset.id }; render(); }; r.onkeydown = e => { if (e.key === 'Enter') r.click(); }; });
       };
-      const renderStudyDetail = id => {
-        const st = STUDY[id], on = ch.studyOn(id);
-        const vals = ch.studyIn(id);
-        if (id === 'bubbles') vals.min = ch.studyIn('bubbles').min;
-        card.innerHTML = `<button class="back-pill">${icon('chevron-left', 16, 2)} Back</button>
-          ${indicatorArtwork(st, { detail: true })}
-          <div class="detail-title">${escapeHTML(studyTitle(st, ch.s.root))}</div>
-          <div class="detail-meta">Order Flow · built in · ${st.position === 'pane' ? 'Own pane' : 'On price'} · ${on ? 'on this chart' : 'not on this chart'}</div>
-          <div class="detail-desc">${escapeHTML(studyDescription(st, ch.s.root))}</div>
-          <div class="form">${inputsForm({ id, inputs: st.inputs }, vals)}</div>
-          <div class="dlg-foot"><button class="btn" data-a="def">Defaults</button><span style="flex:1"></span>${on ? '<button class="btn" data-a="rm">Remove</button><button class="btn primary" data-a="apply">Apply</button>' : '<button class="btn primary" data-a="add">+ Add to chart</button>'}</div>`;
-        card.querySelector('.back-pill').onclick = () => { if (opts.detail) return close(); detail = null; render(); };
-        card.querySelector('[data-a=def]').onclick = () => { const dv = studyDefaults(id, ch.s.root); if (id === 'bubbles') dv.min = ch.s.root === 'GC' ? 30 : 50; card.querySelector('.form').innerHTML = inputsForm({ id, inputs: st.inputs }, dv); };
-        const read = () => readForm(card, { inputs: st.inputs });
-        const a1 = card.querySelector('[data-a=apply]'), a2 = card.querySelector('[data-a=add]'), a3 = card.querySelector('[data-a=rm]');
-        if (a1) a1.onclick = () => { ch.setStudy(id, null, read()); close(); };
-        if (a2) a2.onclick = () => { ch.setStudy(id, null, read()); ch.setStudy(id, true); this.renderTicker(); close(); };
-        if (a3) a3.onclick = () => { ch.setStudy(id, false); this.renderTicker(); close(); };
-      };
+      // One page for a library indicator or a built-in study; settings use the shared layout.
       const renderDetail = det => {
-        const def = registry()[det.id];
-        const ind = det.uid ? ch.inds.list.find(x => x.uid === det.uid) : null;
-        const vals = { ...defaultInputsFor(det.id), ...(ind ? ind.inputs : {}) };
+        const st = det.study && STUDY[det.study], def = st || registry()[det.id], on = st && ch.studyOn(st.id);
+        const title = st ? studyTitle(st, ch.s.root) : def.title, text = st ? studyDescription(st, ch.s.root) : def.description;
+        const meta = [st ? 'Order Flow · built in' : def.group || '', def.position === 'pane' ? 'Own pane' : 'On price', ...(st ? [on ? 'on this chart' : 'not on this chart'] : [])].join(' · ');
         card.innerHTML = `<button class="back-pill">${icon('chevron-left', 16, 2)} Back</button>
           ${indicatorArtwork(def, { detail: true })}
-          <div class="detail-title">${escapeHTML(def.title)}</div>
-          <div class="detail-meta">${escapeHTML(def.group || '')} · ${def.position === 'pane' ? 'Own pane' : 'On price'}</div>
-          ${def.description ? `<div class="detail-desc">${escapeHTML(def.description)}</div>` : ''}
-          <div class="form">${inputsForm(def, vals)}</div>
-          <div class="dlg-foot"><button class="btn" data-a="def">Defaults</button><span style="flex:1"></span>${ind ? '<button class="btn primary" data-a="apply">Apply</button>' : `<button class="btn primary" data-a="add" ${!isOrderFlow(def) && ch.inds.counted() >= MAX_INDICATORS ? 'disabled' : ''}>+ Add to chart</button>`}</div>`;
-        card.querySelector('.back-pill').onclick = () => { if (opts.detail) return close(); detail = null; render(); };
-        card.querySelector('[data-a=def]').onclick = () => { card.querySelector('.form').innerHTML = inputsForm(def, defaultInputsFor(det.id)); };
-        const btnA = card.querySelector('[data-a=apply]'), btnAdd = card.querySelector('[data-a=add]');
-        if (btnA) btnA.onclick = () => { ch.inds.setInputs(ind.uid, readForm(card, def)); close(); };
-        if (btnAdd) btnAdd.onclick = () => { ch.inds.add(det.id, readForm(card, def)); this.renderTicker(); close(); };
+          <div class="detail-title">${escapeHTML(title)}</div>
+          <div class="detail-meta">${escapeHTML(meta)}</div>
+          ${text ? `<div class="detail-desc">${escapeHTML(text)}</div>` : ''}<div class="set-host"></div>`;
+        card.querySelector('.back-pill').onclick = () => { detail = null; render(); };
+        const host = card.querySelector('.set-host');
+        const done = () => { this.renderTicker(); close(); };
+        if (st) mountSettings(host, { ...this.studyOptions(ch, st.id), actions: on
+          ? [{ id: 'rm', label: 'Remove', run: () => { ch.setStudy(st.id, false); done(); } }, { id: 'apply', label: 'Apply', primary: true, run: v => { this.applyStudy(ch, st.id, v); close(); } }]
+          : [{ id: 'add', label: 'Add to chart', primary: true, run: v => { this.applyStudy(ch, st.id, v, true); done(); } }] });
+        else mountSettings(host, { key: 'ind:' + det.id, def, defaults: () => defaultInputsFor(det.id), settings: null, actions: [
+          { id: 'add', label: 'Add to chart', primary: true, disabled: !isOrderFlow(def) && full(), run: v => { ch.inds.add(det.id, packInputs(def, v.inputs, v.own), true, false, { tfs: v.tfs }); done(); } }] });
       };
       const render = () => {
         renderSeg();
         cnt.innerHTML = `<b>${ch.inds.counted()}</b> / ${MAX_INDICATORS}`;
-        if (detail && detail.study) renderStudyDetail(detail.study); else if (detail) renderDetail(detail); else renderList();
+        if (detail) renderDetail(detail); else renderList();
       };
       inp.oninput = () => { detail = null; render(); };
       render();
       if (registrySource() === 'missing') toast('The indicator library failed to load. See the console.', 4000);
     });
   }
+  // what the shared settings layout needs to know about a built-in study
+  studyOptions(ch, id) {
+    const st = STUDY[id], used = ch.studyOn(id) || !!ch.s.studyInputs?.[id];
+    const defaults = () => ({ ...studyDefaults(id, ch.s.root), ...(id === 'bubbles' ? { min: ch.s.root === 'GC' ? 30 : 50 } : {}) });
+    return { key: 'study:' + id, def: { ...st, title: studyTitle(st, ch.s.root) }, defaults, settings: used ? { ...ch.studySettings(id), tfs: ch.s.studyTfs?.[id] } : null };
+  }
+  applyStudy(ch, id, { inputs, own, tfs }, on = null) { ch.setStudy(id, on, packInputs(STUDY[id], inputs, own), tfs); }
   openStudySettings(ch, id) {
     this.setActive(ch);
-    this.openIndicatorsDialog({ detail: { study: id } });
+    const options = this.studyOptions(ch, id);
+    openSettings({ ...options, title: options.def.title, meta: 'Built in', returnFocus: () => legendButton(ch, `data-sid="${id}"`), apply: v => this.applyStudy(ch, id, v) });
   }
   openIndicatorSettings(ch, ind) {
     if (!ind) return;
     this.setActive(ch);
-    this.openIndicatorsDialog({ detail: { id: ind.id, uid: ind.uid } });
+    openSettings({ key: 'ind:' + ind.id, def: ind.def, title: ind.def.title, meta: ind.def.group, defaults: () => defaultInputsFor(ind.id), settings: ind,
+      returnFocus: () => legendButton(ch, `data-uid="${ind.uid}"`), apply: v => ch.inds.setSettings(ind.uid, v) });
   }
   async openStatusDialog() {
     let data = hub.status;
@@ -1008,38 +1002,8 @@ class App extends Emitter {
   }
 }
 
-// ---------------------------------------------------------------- indicator inputs form
-function inputsForm(def, val) {
-  let lastGroup = null;
-  return (def.inputs || []).map(i => {
-    let head = '';
-    if (i.group && i.group !== lastGroup) { head = `<div class="fgroup">${escapeHTML(String(i.group).replace(/^\d+\.\s*/, ''))}</div>`; lastGroup = i.group; }
-    const v = val[i.name], id = 'in-' + def.id + '-' + i.name, lab = escapeHTML(i.label || i.name);
-    if (i.type === 'boolean') return head + `<label for="${id}">${lab}</label><span><input id="${id}" type="checkbox" data-n="${i.name}" ${v ? 'checked' : ''}></span>`;
-    if (i.type === 'select' || i.type === 'source') return head + `<label for="${id}">${lab}</label><select id="${id}" data-n="${i.name}">${(i.options || []).map(o => `<option ${o === v ? 'selected' : ''}>${escapeHTML(o)}</option>`).join('')}</select>`;
-    if (i.type === 'color') return head + `<label for="${id}">${lab}</label><span><input id="${id}" type="color" data-n="${i.name}" value="${toHex(v)}"></span>`;
-    if (i.type === 'color[]') return head + `<label>${lab}</label><span class="colors">${(v || []).map((c, k) => `<input type="color" data-n="${i.name}" data-k="${k}" value="${toHex(c)}" aria-label="${lab} ${k + 1}">`).join('')}</span>`;
-    return head + `<label for="${id}">${lab}</label><input id="${id}" type="number" data-n="${i.name}" value="${v}" ${i.min != null ? `min="${i.min}"` : ''} ${i.max != null ? `max="${i.max}"` : ''} step="${i.step || 'any'}">`;
-  }).join('') || '<span style="color:var(--text-muted)">This indicator has no settings.</span>';
-}
-function readForm(root, def) {
-  const out = {};
-  for (const i of def.inputs || []) {
-    if (i.type === 'color[]') { out[i.name] = [...root.querySelectorAll(`[data-n="${i.name}"]`)].map(x => x.value); continue; }
-    const e = root.querySelector(`[data-n="${i.name}"]`); if (!e) continue;
-    out[i.name] = i.type === 'boolean' ? e.checked : i.type === 'number' ? +e.value : e.value;
-  }
-  return out;
-}
-function toHex(c) {
-  if (!c) return '#d97757';
-  if (/^#[0-9a-f]{6}$/i.test(c)) return c;
-  if (/^#[0-9a-f]{8}$/i.test(c)) return c.slice(0, 7);
-  if (/^#[0-9a-f]{3}$/i.test(c)) return '#' + c.slice(1).split('').map(x => x + x).join('');
-  const m = String(c).match(/\d+(\.\d+)?/g);
-  if (m && m.length >= 3) return '#' + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join('');
-  return '#d97757';
-}
+// the legend is drawn again after a change, so find the row's button anew
+const legendButton = (ch, row) => ch.el.querySelector(`[${row}] .lg-ind-name`) || ch.el;
 
 const app = new App();
 app.start().catch(e => { console.error(e); document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;left:50%;top:40%;transform:translateX(-50%);color:#e6e7ec;font:13px Inter,sans-serif">Gravity failed to start: ${escapeHTML(e.message)}</div>`); });

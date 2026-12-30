@@ -223,12 +223,17 @@ input, select { font: inherit; color: var(--text); }
 .lg-ind { display: flex; align-items: center; gap: 6px; height: 20px; font-size: 11px; color: var(--text-warm-soft); width: max-content; border-radius: 4px; padding: 0 4px; background: var(--legend-bg); }
 .lg-ind .lg-ind-args { color: var(--text-warm-muted); }
 .lg-ind .lg-ind-vals b { font-weight: 500; margin-right: 6px; font-variant-numeric: tabular-nums; }
-.lg-ind.off { opacity: .5; }
+.lg-ind.off .lg-ind-name, .lg-ind.off .lg-ind-vals { opacity: .55; }
 .lg-ind-btns { display: none; gap: 1px; }
 .lg-ind:hover .lg-ind-btns { display: flex; }
 .lg-ind-btns button { width: 20px; height: 18px; display: grid; place-items: center; color: var(--text-warm-muted); border-radius: 4px; }
 .lg-ind-btns button:hover { background: var(--hover); color: var(--text); }
-.lg-ind-err { color: var(--danger); font-size: 10px; }
+.lg-status:empty { display: none; }
+.lg-status { max-width: min(420px, 60vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+.lg-status[data-kind="error"] { color: var(--danger); }
+.lg-status[data-kind^="needs-"], .lg-status[data-kind="history"] { color: var(--amber); }
+.lg-missing:empty { display: none; }
+.lg-missing { color: var(--amber); }
 .pane-legends { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 2; }
 .pane-legend { position: absolute; left: 12px; pointer-events: auto; }
 
@@ -442,3 +447,35 @@ pre.status { margin: 0 16px 16px; padding: 12px; background: var(--field); borde
 .lg-stock-source{font-size:10px;color:var(--text-muted);margin:5px 0;max-width:100%;white-space:normal;line-height:1.5}.lg-stock-source span{white-space:nowrap}
 
 :root[data-theme="light"] .btn.primary, :root[data-theme="light"] .pill-btn:not(.outline) {background:var(--up);color:#fff;}
+
+/* Indicator settings: one layout for every indicator (src/ui/indicator-settings.js) */
+.settings { display: flex; flex-direction: column; min-height: 0; }
+.settings [hidden] { display: none; }
+.set-dialog .dlg-head { gap: 8px; }
+.set-dialog .dlg-head small { color: var(--text-muted); font-size: 12px; font-weight: 400; }
+.set-dialog .set-host { display: flex; flex-direction: column; min-height: 0; padding: 4px 12px 14px; }
+.set-dialog .settings { flex: 1; }
+.set-dialog .set-body { overflow-y: auto; min-height: min(300px, 40vh); scrollbar-width: thin; }
+.set-tabs { align-self: stretch; flex: none; margin: 0 8px 8px; }
+.set-tabs button { flex: 1; justify-content: center; }
+.set-form { grid-template-columns: minmax(0, 1fr) minmax(130px, 200px); }
+.set-form .fgroup:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.set-empty, .set-note, .set-error { margin: 10px 8px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.set-error { color: var(--danger); }
+.color-field { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+.color-state { font-size: 12px; color: var(--text-muted); }
+.link-btn { font-size: 12px; font-weight: 600; color: var(--text-warm-sub); text-decoration: underline; text-underline-offset: 2px; padding: 2px 4px; border-radius: 4px; }
+.link-btn:hover { color: var(--text-hi); }
+.set-intervals { padding: 2px 8px; }
+.set-intervals fieldset { border: 0; margin: 0 0 8px; padding: 0; min-width: 0; }
+.set-intervals legend { padding: 0; font-size: 12px; color: var(--text-muted); }
+.tf-chip.unusable { opacity: .45; }
+.set-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 8px 0; padding-top: 12px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-warm-sub); }
+.set-presets select, .set-presets input { height: 32px; min-width: 0; padding: 0 10px; background: var(--field); border: 1px solid var(--border-3); border-radius: 8px; color: var(--text); font-size: 13px; }
+.set-presets select { flex: 1 1 120px; }
+.set-name { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.set-name input { flex: 1 1 140px; }
+.set-foot { flex-wrap: wrap; flex: none; }
+.set-foot .sp { flex: 1; }
+.settings .btn:disabled { opacity: .45; cursor: default; }
+.settings :is(button, input, select):focus-visible { outline: 2px solid var(--up); outline-offset: 1px; }

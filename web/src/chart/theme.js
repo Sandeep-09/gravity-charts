@@ -69,6 +69,10 @@ const LIGHT = {
 // chosen for legibility on the existing dark background (not dark-reference parity).
 Object.assign(DARK, {blockExtrapolate:false,blockBase:[18,18,20,.1],blockPositive:[16,121,45,1],blockNegative:[186,38,57,1],blockText:'#f2f4f8',blockHighlight:'#a5bcff',profileText:'#ffffff',tooltip:'#17171c',tableLabel:'rgba(18,18,20,.85)',neutralCell:'rgba(255,255,255,.03)',profilePoc:'rgba(245,245,245,.9)',statsBase:[18,18,20,1],statsBlue:[66,80,195,1],statsPositive:[16,121,45,1],statsNegative:[186,38,57,1]});
 Object.assign(LIGHT, {blockExtrapolate:true,blockBase:[255,255,255,.1],blockPositive:[5,179,0,1],blockNegative:[244,0,25,1],blockText:'#000000',blockHighlight:'#0000ff',profileText:'#25292e',tooltip:'#ffffff',tableLabel:'rgba(255,255,255,.92)',neutralCell:'#f3f5f7',profilePoc:'#515b68',statsBase:[255,255,255,1],statsBlue:[28,47,253,1],statsPositive:[23,163,18,1],statsNegative:[248,5,29,1]});
+// Named roles for indicators (theme-roles.js): a warning tone and eight line hues that stay apart from each
+// other and readable (4.5:1 or better) on the chart background of their own theme.
+Object.assign(DARK, {name:'dark',warn:'#f2b01e',line1:'#7aa2f7',line2:'#e0af68',line3:'#9ece6a',line4:'#bb9af7',line5:'#73daca',line6:'#f38ba8',line7:'#d97757',line8:'#a3b1c6'});
+Object.assign(LIGHT, {name:'light',warn:'#9c6b00',line1:'#2864dc',line2:'#94620a',line3:'#3f7a1e',line4:'#7c3fd0',line5:'#0b7a86',line6:'#c02c74',line7:'#b5522a',line8:'#566579'});
 export const T = {...DARK};
 export const THEMES = {dark:DARK,light:LIGHT};
 export function applyTheme(value, root = globalThis.document?.documentElement) {
