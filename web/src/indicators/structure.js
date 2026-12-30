@@ -2,6 +2,7 @@
 
 import { pick } from "./lib/color.js";
 import { emptyResult, inp } from "./lib/common.js";
+import { colorList } from "./tone.js";
 import { fmtPrice, fmtSi, tickDecimals } from "./lib/format.js";
 import { barInterval, DAY, periodEnd } from "./lib/session.js";
 import { anchoredPeriods, barStep } from "./lib/coverage.js";
@@ -23,7 +24,7 @@ function isPivot(bars, j, half, high) {
 export const zigzag = {
   id: "zigzag", title: "Zig Zag", group: "Structure", position: "overlay", needs: ["bars"], titleInputs: ["deviation", "depth"],
   inputs: [
-    inp.colors(["#2962FF"], "Color"),
+    colorList(["theme:line1", "Zig zag"]),
     inp.num("deviation", "Price Deviation for Reversals (%)", 5, { min: 0.00001, max: 100, step: 0.01 }),
     inp.num("depth", "Pivot Legs", 10, { min: 2, step: 1 }),
     inp.width(1, "Line Width"),
@@ -177,7 +178,7 @@ const LEVEL_ORDER = ["P", "R1", "S1", "R2", "S2", "R3", "S3", "R4", "S4", "R5", 
 export const pivots = {
   id: "pivots", title: "Pivot Points Standard", group: "Structure", position: "overlay", needs: ["bars"], titleInputs: ["pivotType", "pivotTimeframe"],
   inputs: [
-    inp.colors(["#FB8C00", "#EF5350", "#26A69A"], "Color"),
+    colorList(["theme:line2", "Pivot"], ["theme:down", "Resistance"], ["theme:up", "Support"]),
     inp.select("pivotSource", "Price history", "Chart bars", ["Chart bars", "Recorded daily candles"]),
     inp.select("pivotType", "Type", "Traditional", ["Traditional", "Fibonacci", "Woodie", "Classic", "DeMark", "Camarilla"]),
     inp.select("pivotTimeframe", "Pivots Timeframe", "Auto", ["Auto", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly"]),
