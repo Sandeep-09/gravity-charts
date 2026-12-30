@@ -50,7 +50,7 @@ export class LayoutChart extends Chart {
     const from = Math.floor(this.idxAtX(0)) - 1, to = Math.ceil(this.idxAtX(this.plotW)), times = [];
     for (let i = from; i <= to; i++) times.push(this.timeAtIdx(i));
     ctx.fillStyle = T.grid;
-    for (const k of verticalMarks(times, this.timeStep(), this.app.tz)) ctx.fillRect(Math.round(this.xAt(from + k) - this.spacing / 2), 0, 1, this.plotH);
+    for (const k of verticalMarks(times, this.timeStep(), this.app.tz)) ctx.fillRect(Math.round(this.xAt(from + k)), 0, 1, this.plotH);
   }
   drawSessionMarks(ctx, a, b) {
     if (this.s.shadeEth && !this.regular && !hoursBlocked(this.s.root, this.s.tf)) {

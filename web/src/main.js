@@ -177,7 +177,7 @@ class App extends Emitter {
     const host = $('#charts');
     delete this.ws.closed;
     const n = parseLayout(this.ws.layout).n;
-    host.className = 'charts' + (n === 1 ? ' l1' : n > 8 ? ' dense' : '');
+    host.className = 'charts' + (n === 1 ? ' l1' : n > 8 ? ' small dense' : n > 4 ? ' small' : '');
     host.style.gridTemplate = gridTemplate(this.ws.layout);
     while (this.ws.charts.length < n) this.ws.charts.push(createChartSettings(CHART_DEFAULT,EXTRA_CHARTS[(this.ws.charts.length - 1) % EXTRA_CHARTS.length]));
     for (let i = 0; i < n; i++) {

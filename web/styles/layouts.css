@@ -8,6 +8,7 @@
 
 /* small panes: with nine charts or more only the active one keeps its extra controls */
 .charts.dense .chart-cell:not(.active) :is(.axis-ctrls, .nav-bar, .lg-rows) { display: none; }
+.charts.small .legend { max-width: calc(100% - 96px); overflow: hidden; }
 .chart-cell.no-legend .legend, .chart-cell.no-nav .nav-bar, .chart-cell.no-axis-buttons .axis-ctrls { display: none; }
 
 /* dock */
@@ -108,8 +109,9 @@
 .cs-row label, .cs-row .grow { flex: 1; min-width: 0; font-size: 13.5px; color: var(--text); }
 .cs-row label small { display: block; margin-top: 3px; font-size: 12px; line-height: 1.4; color: var(--text-muted); }
 .cs-row label i { margin-left: 8px; font-style: normal; font-size: 11px; color: var(--text-muted); }
-.cs-row select { width: 210px; flex: none; }
-.cs-switch { padding: 9px 4px; border-radius: 8px; }
+.cs-row select { width: 230px; flex: none; }
+.cs-switch { flex: none; padding: 9px 2px; border-radius: 8px; }
+.cs-switch .switch { display: block; }
 :is(.cs-switch, .cs-row select):disabled { opacity: .4; cursor: default; }
 .cs-tool { gap: 2px; }
 .cs-tool button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 6px; color: var(--text-muted); }
@@ -126,7 +128,7 @@
 /* read-only view */
 .view-note { display: flex; align-items: center; gap: 10px; align-self: center; margin-left: 16px; font-size: 12px; color: var(--text-muted); }
 .view-note a { color: var(--up); font-weight: 600; }
-.read-only :is(#drawbar, .tk-right, .tb-layouts, .tab-add, .tab-sep, .lg-acts, .lg-ind-btns, .pane-legend button, .sb-btn[data-k=undo], .sb-btn[data-k=redo], [data-open-agents], .tk-drop[data-k=layout], [data-act=settings], [data-act=menu]) { display: none !important; }
+.read-only :is(#drawbar, .tk-right, .tb-layouts, .tab-add, .tab-sep, .lg-acts, .lg-ind-btns, .pane-legend button, .sb-btn[data-k=undo], .sb-btn[data-k=redo], [data-open-agents], .tk-drop[data-k=layout], [data-act=settings], [data-act=menu], .tb-vsep) { display: none !important; }
 .read-only .legend button { pointer-events: none; }
 
 /* light mode for slow computers */
