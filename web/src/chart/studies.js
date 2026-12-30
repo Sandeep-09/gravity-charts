@@ -1,4 +1,4 @@
-import { isDhanSymbol } from '../util.js';
+import { isDhanSymbol, symbolMeta } from '../util.js';
 import { isColorInput, resolveInputColors } from './theme-roles.js';
 import { chosenColors, mergeInputs } from './indicator-inputs.js';
 import { shownOn } from './indicator-visibility.js';
@@ -15,9 +15,44 @@ const sel = (name, label, def, options, group) => ({ name, label, type: 'select'
 export const STUDIES = [
   {
     id: 'footprint', flag: 'type:footprint', title: 'Volume Footprint', position: 'overlay',
-    desc: 'Bid × ask volume at every price inside each bar. Profile retains outward histograms; Full blocks fills each whole price row using Bid × Ask cross-side extrema and interpolated RGB/opacity (independent of the viewport), with diagonal imbalances, the bar POC, value area and delta/volume under the bar. Auto candles shows candlesticks when zoomed out and readable footprints when zoomed in. Always footprint retains compact coloured cells at wider views.',
-    inputs: [sel('style', 'Footprint style', 'Profile', ['Profile', 'Full blocks']), sel('mode', 'Display', 'Bid x Ask', ['Bid x Ask', 'Delta', 'Volume']), sel('zoomBehavior', 'Zoom behavior', 'Auto candles', ['Auto candles', 'Always footprint']), num('rowTicks', 'Price row size (ticks, 0 = auto)', 0, 0, 1000, 1), num('va', 'Value area %', 70, 1, 100, 1), num('imbRatio', 'Imbalance ratio', 3, 1.5, 10, 0.5), num('imbMin', 'Imbalance min volume', 2, 1, 500, 1),
-      bool('showPoc', 'Show POC', true), bool('showVA', 'Show value area', true), bool('showFooter', 'Delta / volume rows', true)],
+    desc: 'Explore recorded bid × ask volume by price. Auto candles switches to footprints when rows fit. Hold Shift over a row for the lens when enabled. Session shading needs the session open. Naked levels extend until touched.',
+    inputs: [
+      sel('style', 'Footprint style', 'Profile', ['Profile', 'Full blocks', 'Columns', 'Cluster', 'Ladder']),
+      sel('mode', 'Display', 'Bid x Ask', ['Bid x Ask', 'Delta', 'Volume']),
+      sel('columnPreset', 'Columns preset', 'Display', ['Display', 'Bid / Ask', 'Volume / Delta', 'Bid / Ask / Delta', 'Bid / Ask / Volume']),
+      sel('secondMetric', 'Additional metric', 'None', ['None', 'Volume', 'Delta', 'Delta %', 'Bid', 'Ask']),
+      sel('candle', 'Candle position', 'Left', ['Left', 'Right', 'Hidden']),
+      sel('scale', 'Colour scale', 'Default', ['Default', 'Bar', 'Session', 'Screen']),
+      num('steps', 'Shading steps (0 = smooth)', 0, 0, 12, 1),
+      sel('zoomBehavior', 'Zoom behavior', 'Auto candles', ['Auto candles', 'Always footprint']),
+      num('rowTicks', 'Price row size (ticks, 0 = auto)', 0, 0, 1000, 1),
+      num('va', 'Value area %', 70, 1, 100, 1),
+      bool('showPoc', 'Show POC', true), bool('showVA', 'Show value area', true),
+      sel('imbRule', 'Comparison', 'Diagonal', ['Diagonal', 'Same price'], 'Imbalances'),
+      num('imbRatio', 'Imbalance ratio', 3, 1.5, 10, 0.5, 'Imbalances'),
+      num('imbMin', 'Imbalance min volume', 2, 1, 1e9, 1, 'Imbalances'),
+      bool('skipEmpty', 'Skip empty opposing prices', false, 'Imbalances'),
+      num('stack', 'Stack length (0 = off)', 0, 0, 50, 1, 'Imbalances'),
+      bool('unfinished', 'Mark unfinished auctions', false, 'Levels'),
+      bool('highBox', 'Box highest row', false, 'Levels'),
+      bool('lowBox', 'Box lowest row', false, 'Levels'),
+      bool('nakedPoc', 'Extend naked POCs', false, 'Levels'),
+      bool('nakedImb', 'Extend naked imbalances', false, 'Levels'),
+      bool('nakedAuction', 'Extend unfinished auctions', false, 'Levels'),
+      num('levelLimit', 'Maximum active levels', 10, 1, 100, 1, 'Levels'),
+      bool('levelTags', 'Price-scale tags', true, 'Levels'),
+      bool('bigOnly', 'Big trades only (active feed minimum)', false, 'Cell filter'),
+      sel('filter', 'Matching cells', 'Off', ['Off', 'Highlight', 'Show only'], 'Cell filter'),
+      sel('filterMetric', 'Minimum applies to', 'Volume', ['Volume', 'Absolute delta', 'Bid', 'Ask'], 'Cell filter'),
+      num('filterMin', 'Minimum', 100, 0, 1e9, 1, 'Cell filter'),
+      sel('search', 'Mark clusters', 'Off', ['Off', 'Any', 'Buy imbalance', 'Sell imbalance', 'Stack', 'Unfinished auction'], 'Cluster search'),
+      num('searchVolume', 'Minimum volume', 0, 0, 1e9, 1, 'Cluster search'),
+      num('searchDelta', 'Minimum absolute delta', 0, 0, 1e9, 1, 'Cluster search'),
+      bool('showFooter', 'Delta / volume rows', true, 'Details'),
+      bool('stats', 'Bid, ask and delta % rows', false, 'Details'),
+      bool('inspector', 'Inspect on hover', false, 'Details'),
+      bool('lens', 'Zoom lens (hold Shift)', false, 'Details'),
+    ],
   },
   {
     id: 'heatmap', flag: 'heat', title: 'Order Book Heatmap', position: 'overlay',
@@ -78,7 +113,10 @@ export function studyOn(s, id) {
   if (st.flag === 'type:footprint') return s.type === 'footprint';
   return !!s[st.flag];
 }
-export function studyVisible(s, id) { return studyOn(s, id) && !(s.studyHidden && s.studyHidden[id]) && shownOn(s.studyTfs?.[id], s.tf); }
+export function studyVisible(s, id) {
+  if (id === 'footprint' && footprintUnavailable(s.root)) return false;
+  return studyOn(s, id) && !s.studyHidden?.[id] && shownOn(s.studyTfs?.[id], s.tf);
+}
 /** Settings as the dialog edits them: `own` holds the colours the user chose (indicator-inputs.js). */
 export function studySettings(s, id) {
   const saved = (s.studyInputs || {})[id], own = chosenColors(STUDY[id], saved);
@@ -91,7 +129,26 @@ export function studyInputs(s, id) {
 }
 const hasColors = study => study.inputs.some(isColorInput);
 
+export function footprintUnavailable(root) {
+  const meta = symbolMeta(root);
+  return meta?.kind === 'INDEX' || meta?.orderFlow === 'unavailable' ? 'Price only. No recorded trade volume.' : '';
+}
+
+// Accepts the button returned by either item() or toggleItem() in the chart menus.
+export function guardFootprint(button, root) {
+  const reason = footprintUnavailable(root);
+  if (button && reason) {
+    button.disabled = true;
+    button.title = reason;
+    const label = button.querySelector('.grow');
+    if (label) label.textContent = 'Footprint · Price only';
+  }
+  return button;
+}
+
 export function footprintDisplay(s, view, hint = false) {
+  const reason = footprintUnavailable(s.root);
+  if (reason) return { text: 'Price only', tip: reason, hint: true };
   if (studyInputs(s, 'footprint').zoomBehavior === 'Always footprint') {
     return { text: 'Footprint', tip: 'Volume Footprint is on. Zoomed-out views use compact coloured cells.', hint: !!hint };
   }
@@ -106,9 +163,10 @@ export function footprintDisplay(s, view, hint = false) {
 
 export function studyTitle(study, root) { return isDhanSymbol(root) && study.id === 'cvd' ? 'CVD (captured)' : study.title; }
 export function studyDescription(study, root) {
+  if (study.id === 'footprint' && footprintUnavailable(root)) return footprintUnavailable(root);
   if (!isDhanSymbol(root)) return study.desc;
   return ({
-    footprint: 'Estimated bid × ask volume from recorded quote-volume increments. Profile uses outward histograms; Full blocks fills each price row with Bid × Ask cross-side extrema with RGB/opacity interpolation across the whole bar. Auto candles shows candlesticks when zoomed out and readable footprints when zoomed in. Broker OHLCV never supplies footprints.',
+    footprint: 'Bid × ask and large increments are an estimate from recorded quote-volume changes. Broker candles supply no order flow. Hold Shift for the optional lens.',
     heatmap: 'Observed aggregated MBP liquidity, recorded only while 20- or 200-level depth is active. Five-level quotes do not supply heat history.',
     svp: 'Estimated recorded volume at price for the NSE regular session, 09:15–15:30 IST. Capture gaps and broker candles do not create profile volume.',
     bubbles: 'Large estimated quote-volume increments grouped by price and side. These are not individual exchange orders.',

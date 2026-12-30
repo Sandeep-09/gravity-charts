@@ -12,9 +12,12 @@ const beats = (volume, opposing, ratio, minimum) => volume >= minimum && volume 
  * Imbalances of the row starting at tick `key`.
  * `rows` is Map(key -> [sell, buy]) and `step` is the row height in ticks, so grouped rows compare with their neighbours.
  */
-export function rowImbalance(rows, key, step = 1, ratio = IMB_RATIO, minimum = IMB_MIN) {
+export function rowImbalance(rows, key, step = 1, ratio = IMB_RATIO, minimum = IMB_MIN, samePrice = false, skipEmpty = false) {
   const row = rows.get(key);
   if (!row) return { buy: false, sell: false };
   const r = +ratio || IMB_RATIO, m = +minimum || IMB_MIN;
-  return { buy: beats(row[1], rows.get(key - step)?.[0], r, m), sell: beats(row[0], rows.get(key + step)?.[1], r, m) };
+  const offset = samePrice ? 0 : step;
+  const bid = rows.get(key - offset)?.[0], ask = rows.get(key + offset)?.[1];
+  return { buy: (!skipEmpty || bid > 0) && beats(row[1], bid, r, m),
+    sell: (!skipEmpty || ask > 0) && beats(row[0], ask, r, m) };
 }
