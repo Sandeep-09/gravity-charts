@@ -25,7 +25,7 @@ WEB_ONLY=0
 ssh "$HOST" "mkdir -p $DEST/server/data $DEST/web && chown $DEPLOY_USER:$DEPLOY_USER $DEST $DEST/server $DEST/server/data $DEST/web"
 
 if [ -d "$REPO/web" ]; then
-  rsync -az --delete --exclude .DS_Store --exclude node_modules/ "$REPO/web/" "$HOST:$DEST/web/"
+  rsync -az --delete --exclude '*.bak-*' --exclude .DS_Store --exclude node_modules/ "$REPO/web/" "$HOST:$DEST/web/"
   ssh "$HOST" "chown -R $DEPLOY_USER:$DEPLOY_USER $DEST/web"
   echo "web deployed"
 fi
@@ -37,7 +37,7 @@ if [ -f "$REPO/CONTRACT.md" ]; then
 fi
 
 OLD_LOCK=$(ssh "$HOST" "sha256sum $DEST/server/package-lock.json 2>/dev/null | cut -d' ' -f1" || true)
-rsync -az --delete --exclude data/ --exclude node_modules/ --exclude .DS_Store "$HERE/" "$HOST:$DEST/server/"
+rsync -az --delete --exclude '*.bak-*' --exclude data/ --exclude node_modules/ --exclude .DS_Store "$HERE/" "$HOST:$DEST/server/"
 # The maintained holiday calendar is source-controlled metadata, even though data/ is excluded.
 rsync -az "$HERE/data/nse-holidays.json" "$HOST:$DEST/server/data/nse-holidays.json"
 rsync -az "$HERE/data/cme-holidays.json" "$HOST:$DEST/server/data/cme-holidays.json"
