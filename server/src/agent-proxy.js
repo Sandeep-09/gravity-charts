@@ -1,9 +1,14 @@
 // Agent work is isolated from the feed process. Only this same-origin proxy knows its token.
 import http from 'node:http';
 
-export function createAgentProxy({ port = Number(process.env.GC_AGENT_PORT || 8794), token = process.env.GC_AGENT_TOKEN, maxBody = 65536, allowedHosts = (process.env.GC_AGENT_ALLOWED_HOSTS || '').split(',').filter(Boolean) } = {}) {
+// Reads must answer quickly: a dead SSH tunnel still accepts connections but never replies.
+const FIRST_BYTE_MS = 4000;
+// Starting or activating a build may take longer, and giving up early would hide its outcome.
+const WRITE_MS = 30000;
+
+export function createAgentProxy({ port = Number(process.env.GC_AGENT_PORT || 8794), token = process.env.GC_AGENT_TOKEN, maxBody = 65536, allowedHosts = (process.env.GC_AGENT_ALLOWED_HOSTS || '').split(',').filter(Boolean), firstByteMs = FIRST_BYTE_MS, writeMs = WRITE_MS } = {}) {
   return async function proxyAgents(req, res, url) {
-    const fail = (status, error) => { if (!res.headersSent && !res.destroyed) { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error })); } };
+    const fail = (status, error, extra = {}) => { if (!res.headersSent && !res.destroyed) { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify({ error, ...extra })); } };
     if (!token) return fail(503, 'The agent service is not configured. Your charts are still available.');
     if (!['GET', 'POST', 'HEAD'].includes(req.method)) return fail(405, 'Method not allowed');
     if (req.headers['sec-fetch-site'] === 'cross-site') return fail(403, 'Use the Agents panel on this chart.');
@@ -30,16 +35,27 @@ export function createAgentProxy({ port = Number(process.env.GC_AGENT_PORT || 87
       } catch { return fail(400, 'Incomplete request'); }
       body = Buffer.concat(chunks);
     }
+    const write = req.method === 'POST';
+    let timer, timedOut = false;
     const upstream = http.request({ host: '127.0.0.1', port, path: url.pathname + url.search, method: req.method,
       headers: { 'X-Gravity-Agent-Token': token, Accept: req.headers.accept || 'application/json', ...(body ? { 'Content-Type': 'application/json', 'Content-Length': body.length } : {}) } }, remote => {
+      clearTimeout(timer);
+      if (!url.pathname.endsWith('/events')) upstream.setTimeout(30000, () => upstream.destroy(new Error('timeout')));
       const headers = { 'Content-Type': remote.headers['content-type'] || 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
       if (headers['Content-Type'].startsWith('text/event-stream')) headers['X-Accel-Buffering'] = 'no';
       res.writeHead(remote.statusCode || 502, headers);
       remote.on('error', () => res.destroy()); remote.pipe(res);
     });
-    upstream.setTimeout(url.pathname.endsWith('/events') ? 0 : 30000, () => upstream.destroy(new Error('timeout')));
-    upstream.on('error', () => { if (res.headersSent) res.destroy(); else fail(503, 'The agent service is offline. Your charts are still available.'); });
-    res.on('close', () => upstream.destroy());
+    // Covers connecting and waiting for the response headers. An open event stream may then idle.
+    timer = setTimeout(() => { timedOut = true; upstream.destroy(new Error('timeout')); }, write ? writeMs : firstByteMs);
+    upstream.on('error', () => {
+      clearTimeout(timer);
+      if (res.headersSent) res.destroy();
+      else if (timedOut && write) fail(503, 'The agent service did not confirm this request. Check Build history before you try again.', { offline: true, reason: 'timeout' });
+      else if (timedOut) fail(503, 'The agent service is not responding. Your charts are still available.', { offline: true, reason: 'timeout' });
+      else fail(503, 'The agent service is offline. Your charts are still available.', { offline: true, reason: 'unreachable' });
+    });
+    res.on('close', () => { clearTimeout(timer); upstream.destroy(); });
     upstream.end(body);
   };
 }
