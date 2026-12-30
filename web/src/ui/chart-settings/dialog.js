@@ -36,7 +36,7 @@ export function openChartSettings(app, zones, tab = 'appearance') {
         return html && (q ? `<h3>${name}</h3>` : '') + html;
       }).join('') || `<div class="empty">${q ? 'No setting matches.' : 'This chart has no indicators or order-flow studies.'}</div>`;
       if (!q && tab === 'indicators') rows.insertAdjacentHTML('beforeend', '<button class="btn cs-add" data-add>Add an indicator</button>');
-      const r = d.querySelector('[data-reset]'); r.classList.toggle('hidden', !!q || tab === 'indicators'); r.textContent = `Reset ${TABS.find(t => t[0] === tab)[1].toLowerCase()}`;
+      const r = d.querySelector('[data-reset]'); r.classList.toggle('hidden', !!q || tab === 'indicators'); all.classList.toggle('hidden', app.charts.length < 2 || (!q && tab === 'indicators')); r.textContent = `Reset ${TABS.find(t => t[0] === tab)[1].toLowerCase()}`;
     };
     const apply = (id, v) => { change(list.find(s => s.id === id), app, charts(), v); app.refreshCharts(); render(); rows.querySelector('#cs-' + id)?.focus(); };
     rows.addEventListener('change', e => { if (e.target.matches('select')) apply(e.target.dataset.s, e.target.value); });
