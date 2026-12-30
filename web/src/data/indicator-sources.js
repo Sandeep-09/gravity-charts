@@ -1,5 +1,5 @@
 import { periodId } from '../indicators/lib/session.js';
-import { symbolMeta } from '../util.js';
+import { sessionStart, symbolMeta } from '../util.js';
 import { sessionProfileRange } from './session-profile.js';
 import { projectResponse } from './volume-display.js';
 import { attachLiveSources } from '../indicators/parity-live.js';
@@ -53,6 +53,17 @@ export class IndicatorSources {
       profiles[range.start]=value?{...value,status:'ready'}:{status:entry.status,rows:[]};
     }
     return {profiles,status:entries.some(e=>e.status==='unavailable')?'Captured VP unavailable':entries.some(e=>e.status==='loading')?'Loading captured VP':'Captured estimated flow only'};
+  }
+  pivotHistory(symbol, lastBarTime, chartTf, inputs) {
+    const anchor = inputs.pivotTimeframe === 'Auto'
+      ? (chartTf <= 900 ? 'Daily' : chartTf < 86400 ? 'Weekly' : 'Monthly') : inputs.pivotTimeframe;
+    const daysPerPeriod = { Daily: 1, Weekly: 7, Monthly: 31, Quarterly: 92, Yearly: 366 };
+    const limit = Math.min(5000, ((inputs.pivotsBack || 15) + 2) * daysPerPeriod[anchor]);
+    const day = sessionStart(lastBarTime, symbol);
+    // Fetch through the last visible chart bar. The current period only contributes its open.
+    const end = Math.min(this.now(), lastBarTime + chartTf * 1000 - 1);
+    const q = new URLSearchParams({symbol, tf: 86400, to: end, limit});
+    return this.get(`pivot:${symbol}:${day}:${limit}`, '/api/bars?' + q, 300000, 20000);
   }
   // Closed higher-timeframe candles for zone indicators: one /api/bars request per timeframe.
   htfBars(symbol, frames = []) {

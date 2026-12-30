@@ -12,7 +12,7 @@ export const STUDIES = [
   {
     id: 'footprint', flag: 'type:footprint', title: 'Volume Footprint', position: 'overlay',
     desc: 'Bid × ask volume at every price inside each bar. Profile retains outward histograms; Full blocks fills each whole price row using Bid × Ask cross-side extrema and interpolated RGB/opacity (independent of the viewport), with diagonal imbalances, the bar POC, value area and delta/volume under the bar. Auto candles shows candlesticks when zoomed out and readable footprints when zoomed in. Always footprint retains compact coloured cells at wider views.',
-    inputs: [sel('style', 'Footprint style', 'Profile', ['Profile', 'Full blocks']), sel('mode', 'Display', 'Bid x Ask', ['Bid x Ask', 'Delta', 'Volume']), sel('zoomBehavior', 'Zoom behavior', 'Auto candles', ['Auto candles', 'Always footprint']), num('rowTicks', 'Price row size (ticks, 0 = auto)', 0, 0, 1000, 1), num('imbRatio', 'Imbalance ratio', 3, 1.5, 10, 0.5), num('imbMin', 'Imbalance min volume', 2, 1, 500, 1),
+    inputs: [sel('style', 'Footprint style', 'Profile', ['Profile', 'Full blocks']), sel('mode', 'Display', 'Bid x Ask', ['Bid x Ask', 'Delta', 'Volume']), sel('zoomBehavior', 'Zoom behavior', 'Auto candles', ['Auto candles', 'Always footprint']), num('rowTicks', 'Price row size (ticks, 0 = auto)', 0, 0, 1000, 1), num('va', 'Value area %', 70, 1, 100, 1), num('imbRatio', 'Imbalance ratio', 3, 1.5, 10, 0.5), num('imbMin', 'Imbalance min volume', 2, 1, 500, 1),
       bool('showPoc', 'Show POC', true), bool('showVA', 'Show value area', true), bool('showFooter', 'Delta / volume rows', true)],
   },
   {

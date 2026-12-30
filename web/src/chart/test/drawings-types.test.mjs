@@ -245,3 +245,13 @@ test('pattern tools label their pivots', () => {
   const hs = TOOLS.headShoulders.build(samplePts(5), ctx(), {});
   assert.deepEqual(hs.filter(s => s.k === 'text').map(s => s.text), ['LS', 'T', 'H', 'T', 'RS']);
 });
+
+test('short position labels quote target and stop at their own edges and preserve fractional cash', () => {
+  const chart = { ...ctx(), tick: 0.25, priceAt: y => 110 - y / 4, pointValue: 50, decimals: 2 };
+  const shapes = TOOLS.shortPosition.build([[0, 40], [200, 41], [200, 38]], chart, { qty: 1 });
+  const [target, stop] = shapes.filter(s => s.k === 'text');
+  assert.match(target.text, /\+1t · \$12\.5 · 99\.75/);
+  assert.equal(target.baseline, 'bottom');
+  assert.match(stop.text, /-2t · \$25 · 100\.50/);
+  assert.equal(stop.baseline, 'top');
+});

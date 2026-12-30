@@ -209,7 +209,7 @@ export class DhanConnectionManager {
     else for(const id of c.ids)this.states.get(id)?.books.delete(kind==='depth20'?20:200);
   }
   ensureSockets() {
-    if(this.stopped||this.budgetBlocked)return;
+    if(this.stopped||!this.budgetAvailable())return;
     this.openSocket('quote',[...this.states.keys()]);
     if(CONFIG.dhanMaxSockets>=2 && this.nifty)this.openSocket('nifty200',[this.nifty.symbol]);
     const pool=this.allocator.pool().filter(id=>this.states.has(id));
@@ -232,7 +232,7 @@ export class DhanConnectionManager {
     ws.on('ping',()=>{entry.lastMessage=Date.now();});
     ws.on('open',()=>{
       if(this.sockets.get(kind)!==entry||this.stopped)return ws.terminate();
-      entry.openedAt=Date.now();entry.lastMessage=Date.now();this.connections[kind]='open';
+      entry.openedAt=Date.now();entry.lastMessage=Date.now();this.connections[kind]='open';this.budgetStrikes=0;
       if(kind==='quote')for(const s of this.states.values())s.resetConnection();
       this.sendSubscriptions(kind,entry.ids,kind==='quote'?21:23);
     });
@@ -246,7 +246,7 @@ export class DhanConnectionManager {
         if(kind==='quote')this.auth='valid';
       } catch(e) {
         if(e.code){this.lastDisconnectCode=e.code;if([807,808,809,810].includes(e.code))this.expired(e.code);
-          if(e.code===805){this.budgetBlocked=true;this.error('Dhan socket budget exceeded (805); reconnects stopped');for(const [k] of this.sockets)this.closeSocket(k);}}
+          if(e.code===805)this.budgetExceeded();}
         else this.error('Dhan market packet rejected');
         ws.terminate();
       }
@@ -292,6 +292,20 @@ export class DhanConnectionManager {
     if(!id){this.closeSocket(kind);return;}
     this.replaceSubscriptions(kind,[id]);
   }
+  // Dhan 805 = too many connections on the account. Back off instead of latching off forever,
+  // so the feed recovers once other clients release sockets or the token is renewed.
+  budgetExceeded(now=Date.now()) {
+    this.budgetStrikes=(this.budgetStrikes||0)+1;
+    const waitMs=Math.min(60,5*2**(this.budgetStrikes-1))*60000;
+    this.budgetBlocked=true;this.budgetRetryAt=now+waitMs;
+    this.error(`Dhan socket budget exceeded (805); retrying in ${Math.round(waitMs/60000)} min`);
+    for(const [k] of this.sockets)this.closeSocket(k);
+  }
+  budgetAvailable(now=Date.now()) {
+    if(!this.budgetBlocked)return true;
+    if(now<(this.budgetRetryAt||0))return false;
+    this.budgetBlocked=false;return true;
+  }
   expired(code) { this.auth='expired';this.lastAuthErrorCode=code;this.authRetryAt=Date.now()+60000;this.historyQueue.pause(60000);for(const [kind] of this.sockets)this.closeSocket(kind); }
   quotes(data,now) {
     for(const q of parseQuotes(data,this.map)) {
@@ -331,7 +345,7 @@ export class DhanConnectionManager {
   tick() {
     const now=Date.now();
     let mtime=null;try{mtime=fs.statSync(CONFIG.dhanCredentials).mtimeMs;}catch{}
-    if(mtime!==this.tokenFileMtime){this.tokenFileMtime=mtime;if(this.auth==='expired'){this.authRetryAt=0;this.retryAt={};this.historyQueue.notBefore=0;if(this.historyQueue.timer)this.historyQueue.cancel(this.historyQueue.timer);this.historyQueue.timer=null;this.historyQueue.pump();}}
+    if(mtime!==this.tokenFileMtime){this.tokenFileMtime=mtime;this.budgetBlocked=false;this.budgetRetryAt=0;this.budgetStrikes=0;if(this.auth==='expired'){this.authRetryAt=0;this.retryAt={};this.historyQueue.notBefore=0;if(this.historyQueue.timer)this.historyQueue.cancel(this.historyQueue.timer);this.historyQueue.timer=null;this.historyQueue.pump();}}
     const focused=this.allocator.focused(now),e=this.sockets.get('focus200');
     if(e)this.syncSingleDepth('focus200',focused);
     // Backoff applies per slot, including the periodic ensure pass.

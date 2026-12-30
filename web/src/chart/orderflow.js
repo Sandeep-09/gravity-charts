@@ -44,16 +44,16 @@ export function footprintGeometry(ch) {
   return null;
 }
 
-function grouped(bar, g) {
+function grouped(bar, g, fraction) {
   const src = fpRows(bar);
   const c = bar._fpg;
-  if (c && c.g === g && c.src === src) return c;
+  if (c && c.g === g && c.fraction === fraction && c.src === src) return c;
   const rows = groupPriceRows(src, g);
   const m = new Map(rows.map(([key, sell, buy]) => [key, [sell, buy]]));
   let maxCell = 0;
   for (const r of rows) maxCell = Math.max(maxCell, r[1], r[2]);
-  const va = valueArea(rows);
-  return (bar._fpg = { g, src, m, rows, maxCell, blockRange: blockRange(rows), maxDelta: previousBlockMaximum(rows), va });
+  const va = valueArea(rows, fraction);
+  return (bar._fpg = { g, fraction, src, m, rows, maxCell, blockRange: blockRange(rows), maxDelta: previousBlockMaximum(rows), va });
 }
 
 export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
@@ -66,7 +66,7 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
   const mode = opt.mode, ratio = +opt.imbRatio || IMB_RATIO, imbMin = +opt.imbMin || IMB_MIN;
   const one = 1 / ch.dpr;
   let maxCell = 1;
-  for (let i = a; i <= b; i++) if (hasFootprintRows(bars[i])) maxCell = Math.max(maxCell, grouped(bars[i], g).maxCell);
+  for (let i = a; i <= b; i++) if (hasFootprintRows(bars[i])) maxCell = Math.max(maxCell, grouped(bars[i], g, opt.va / 100).maxCell);
   const yTopPane = p.top, yBotPane = p.top + p.h;
   ctx.textBaseline = 'middle';
   for (let i = a; i <= b; i++) {
@@ -172,13 +172,14 @@ export function drawFootprintCompact(ch, ctx, p, a, b) {
   const bars = ch.bars, tick = ch.tick;
   const mid = ch.inv(p, (p.lo + p.hi) / 2);
   const pxPerTick = Math.abs(ch.y(p, mid) - ch.y(p, mid + tick)) || 1;
-  const g = rowGroup(pxPerTick, studyInputs(ch.s, 'footprint').rowTicks, 2);
-  const blocks = studyInputs(ch.s, 'footprint').style === 'Full blocks';
+  const opt = studyInputs(ch.s, 'footprint');
+  const g = rowGroup(pxPerTick, opt.rowTicks, 2);
+  const blocks = opt.style === 'Full blocks';
   const w = Math.max(1, ch.barWidth());
   let max = 1;
   const rowsOf = [];
   for (let i = a; i <= b; i++) {
-    const fr = hasFootprintRows(bars[i]) ? grouped(bars[i], g) : null;
+    const fr = hasFootprintRows(bars[i]) ? grouped(bars[i], g, opt.va / 100) : null;
     rowsOf.push(fr);
     if (fr) for (const r of fr.rows) max = Math.max(max, r[1] + r[2]);
   }
@@ -197,7 +198,7 @@ export function drawFootprintCompact(ch, ctx, p, a, b) {
       if (blocks) { const top=snapEdge(yT,ch.dpr),bottom=snapEdge(yB,ch.dpr),left=snapEdge(x0,ch.dpr);ctx.fillRect(left,top,snapEdge(x0+w,ch.dpr)-left,Math.max(1/ch.dpr,bottom-top)); }
       else ctx.fillRect(x0, yT, w, Math.max(1, yB - yT - (pxPerTick * g > 4 ? 1 : 0)));
     }
-    if (fr.va && w >= 3) {
+    if (opt.showPoc && fr.va && w >= 3) {
       ctx.fillStyle = T.fpPoc;
       ctx.fillRect(x0, Math.round(ch.py(fr.va.poc * tick)), w, 1);
     }

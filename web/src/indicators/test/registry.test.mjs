@@ -9,8 +9,8 @@ const TYPES = new Set(["number", "boolean", "select", "color", "color[]", "sourc
 
 test("registry retains the original indicators and adds market profile / options studies", () => {
   const ids = Object.keys(INDICATORS);
-  assert.equal(ids.length, 62);
-  for (const id of ["cvd", "delta", "vwap", "bigtrades", "volumebubbles", "barstats", "ichimoku", "zigzag", "pivots"]) assert.ok(INDICATORS[id], id);
+  assert.equal(ids.length, 76);
+  for (const id of ["sun", "sunmain", "sunguide", "cvd", "delta", "vwap", "bigtrades", "volumebubbles", "barstats", "ichimoku", "zigzag", "pivots", "cloud1020", "cloudv1", "cloudv2", "cloudt5"]) assert.ok(INDICATORS[id], id);
 });
 
 for (const [id, def] of Object.entries(INDICATORS)) {

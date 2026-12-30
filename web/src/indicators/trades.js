@@ -91,7 +91,7 @@ export const bigTrades = {
   id: "bigtrades", title: "Big Trades", group: "Order Flow", position: "overlay", needs: ["bars", "trades"],
   inputs: [
     inp.num("min_size", "Min size", 10, { min: 1, max: 1e9, step: 1, group: "Detection" }),
-    inp.select("combine", "Combine fills", "One order + icebergs", ["Off", "One order", "One order + icebergs"], "Detection"),
+    inp.select("combine", "Combine fills", "One order + icebergs", ["Off", "One order", "One order + icebergs", "Same price · 1 ms", "Same price · 1000 ms"], "Detection"),
     inp.num("iceberg_ms", "Iceberg window (ms)", 100, { min: 0, max: 5000, step: 10, group: "Detection" }),
     inp.num("max_per_bar", "Biggest per candle", 5, { min: 1, max: 200, step: 1, group: "Detection" }),
     inp.select("look", "Look", "Bubble", ["Bubble", "Soft dot", "Ring", "Square"], "Style"),
@@ -106,10 +106,11 @@ export const bigTrades = {
     const r = emptyResult();
     if (!bars.length || !Array.isArray(trades) || !trades.length) return r;
     const minSize = inputs.min_size;
+    const windowMs = { "Same price · 1 ms": 1, "Same price · 1000 ms": 1000 }[inputs.combine];
     const merged = mergeBigTrades(trades, {
       minSize,
-      byOrder: inputs.combine !== "Off",
-      periodMs: inputs.combine === "One order + icebergs" ? inputs.iceberg_ms : 0,
+      byOrder: !windowMs && inputs.combine !== "Off",
+      periodMs: windowMs ?? (inputs.combine === "One order + icebergs" ? inputs.iceberg_ms : 0),
     });
     // Group by bar, keep each bar's biggest (a tie keeps the earlier trade), biggest first.
     const indexOf = barIndexer(bars);

@@ -44,7 +44,7 @@ export class IndicatorSet {
     this.list = [];
     this.lastRun = 0;
     this.timer = 0;
-    this.sourceTimer = setInterval(() => { if (this.list.some(x => x.visible && x.def.needs?.some(n => ['sessionBars', 'options', 'htfBars', 'book', 'external'].includes(n)))) { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); } }, 15000);
+    this.sourceTimer = setInterval(() => { if (this.list.some(x => x.visible && x.def.needs?.some(n => ['sessionBars', 'options', 'htfBars', 'entryMinutes', 'book', 'external'].includes(n)))) { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); } }, 15000);
     this.sources = new IndicatorSources(() => { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); });
     for (const s of ch.s.indicators || []) this.add(s.id, s.inputs, s.visible, true);
   }
@@ -99,8 +99,12 @@ export class IndicatorSet {
       const sessionVolume=supported && ind.def.needs?.includes('sessionVolume') && session?this.sources.sessionVolumeProfiles(bars.slice(a,b+1),symbol,ind.inputs):null;
       const options = ind.def.needs?.includes('options') ? this.sources.options(symbol) : null;
       const htf = supported && ind.def.needs?.includes('htfBars') && ind.def.zoneFrames ? this.sources.htfBars(symbol, [...new Set(ind.def.zoneFrames(ind.inputs, ch.s.tf).map(ind.def.zoneSourceTf || (x => x)))]) : null;
-      ind.result = ind.def.compute({ bars, inputs: ind.inputs, tick: ch.tick, trades, symbol, chartTf: ch.s.tf, htfBars: htf?.bars,
+      const daily = ind.id === 'pivots' && ind.inputs.pivotSource === 'Recorded daily candles'
+        ? this.sources.pivotHistory(symbol, bars.at(-1).t, ch.s.tf, ind.inputs) : null;
+      const entryMinutes = ind.def.entryMinutes?.(this.sources, bars, ch.s.tf, symbol, a, b);
+      ind.result = ind.def.compute({ bars, entryMinutes, inputs: ind.inputs, tick: ch.tick, trades, symbol, chartTf: ch.s.tf, asOf: ch.sym.lastTs, htfBars: htf?.bars, dailyBars: daily?.value?.bars,
         sessionBars: session?.bars, sessionVolumeProfiles:sessionVolume?.profiles, options: options?.value }) || null;
+      if (daily?.status === 'loading' && ind.result) ind.result.status = 'Loading recorded daily candles';
       if (session && ind.result) ind.result.status = [session.status,ind.result.sourceNote,sessionVolume?.status].filter(Boolean).join(' · ');
       if (ind.def.needs?.includes('sessionBars') && (ch.s.tf<60 || ch.s.tf>=86400) && ind.result) { ind.result.profiles = []; ind.result.status = 'Use a minute-based intraday chart for TPO'; }
       if (options?.status === 'unavailable' && options.value && ind.result) ind.result.status = 'Stale option snapshot · refresh unavailable';
@@ -119,7 +123,7 @@ export class IndicatorSet {
     if (surfaceBefore !== this.hidesPrice()) this.ch.legend?.render();
   }
   viewChanged(a,b) {
-    if (!this.list.some(x=>x.visible && x.def.needs?.includes('sessionBars'))) return;
+    if (!this.list.some(x=>x.visible && x.def.needs?.some(n=>n==='sessionBars'||n==='entryMinutes'))) return;
     const bars=this.ch.bars,symbol=this.ch.sym.meta.symbol||this.ch.s.root;
     if (!bars[a] || !bars[b]) return;
     const key=`${symbol}:${periodId(bars[a]?.t,'session',symbol)}:${periodId(bars[b]?.t,'session',symbol)}`;
@@ -199,7 +203,7 @@ export class IndicatorSet {
     const ch = this.ch, bars = ch.bars, r = ind.result, n = bars.length;
     if (r.profiles) drawMarketProfiles(ch,ctx,p,r,a,b);
     if (r.optionsProfile) drawOptionsProfile(ch,ctx,p,r);
-    if (r.status && ((r.profiles && !r.profiles.length) || (ind.def.needs?.includes('options') && !r.optionsProfile))) {
+    if (r.status && (ind.inputs.timeframe || ind.id === 'pivots' || (r.profiles && !r.profiles.length) || (ind.def.needs?.includes('options') && !r.optionsProfile))) {
       const ordinal = this.list.filter(x=>x.visible && x.def.needs?.some(n=>n==='options'||n==='sessionBars')).indexOf(ind);
       ctx.font=font(11); ctx.fillStyle=T.text2; ctx.textBaseline='top';
       ctx.fillText(`${ind.def.title}: ${r.status}`,10,p.top+72+Math.max(0,ordinal)*15,Math.max(50,ch.plotW-20));
@@ -366,6 +370,9 @@ export class IndicatorSet {
     if (s.kind === 'line' && i != null && Math.max(i, i2 != null ? i2 : i) < a - 2 && !s.extend) return;
     const x = this.shapeX(s); if (x == null || !finite(s.price)) return;
     const y = ch.y(p, s.price);
+    if (s.compactText && ch.spacing * s.nearestBars < 36) {
+      s = { ...s, kind: s.position === 'below' ? 'triangle-up' : 'triangle-down', color: s.background, size: 9 };
+    }
     const col = s.color || T.drawing;
     ctx.save();
     if (s.kind === 'line') {
@@ -378,7 +385,8 @@ export class IndicatorSet {
     } else if (s.kind === 'label') {
       const fs = s.textSize || s.size || 11;
       ctx.font = font(fs, 600);
-      const txt = String(s.text || '');
+      const compact = s.compactText && ch.spacing * s.nearestBars < 94;
+      const txt = String(compact ? s.compactText : s.text || '');
       const lines = txt.split('\n');
       const tw = Math.max(...lines.map(l => ctx.measureText(l).width));
       const lh = fs + 3, th = lines.length * lh;
@@ -389,7 +397,7 @@ export class IndicatorSet {
       if (s.background) { ctx.fillStyle = s.background; roundRectFill(ctx, cx - tw / 2 - 5, cy - th / 2 - 2, tw + 10, th + 4, 4); }
       ctx.fillStyle = s.textColor || col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       lines.forEach((l, j) => ctx.fillText(l, cx, cy - th / 2 + lh * (j + 0.5)));
-      if (s.tooltip) hits.push({ x: cx, y: cy, r: Math.max(tw, th) / 2 + 4, text: s.tooltip });
+      if (s.tooltip) hits.push({ x: cx, y: cy, w: tw + 14, h: th + 8, r: Math.max(tw, th) / 2 + 4, text: s.tooltip, accent: s.accent || s.color });
     } else if (s.kind === 'circle' || s.kind === 'square') {
       const d = s.size || 8, r0 = d / 2;
       if (s.glow) { ctx.shadowColor = s.stroke || col; ctx.shadowBlur = s.glow; }
@@ -409,7 +417,7 @@ export class IndicatorSet {
       if (up) { ctx.moveTo(x, ty - d / 2); ctx.lineTo(x + d / 2, ty + d / 2); ctx.lineTo(x - d / 2, ty + d / 2); }
       else { ctx.moveTo(x, ty + d / 2); ctx.lineTo(x + d / 2, ty - d / 2); ctx.lineTo(x - d / 2, ty - d / 2); }
       ctx.closePath(); ctx.fill();
-      if (s.tooltip) hits.push({ x, y: ty, r: d, text: s.tooltip });
+      if (s.tooltip) hits.push({ x, y: ty, r: d + 4, text: s.tooltip, accent: s.accent || s.color });
     }
     ctx.restore();
   }
