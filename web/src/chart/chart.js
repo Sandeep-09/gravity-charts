@@ -236,6 +236,7 @@ export class Chart extends Emitter {
       s.studyInputs = { ...(s.studyInputs || {}), [id]: inputs };
       if (id === 'bubbles' && inputs.min) this.app.setBigMin(s.root, Math.max(1, +inputs.min),this);
       if (id === 'heatmap') this.heat.reset();
+      if (id === 'footprint') this.inds.recompute(); // the imbalance count follows its row size
       this._vp = null; this._dsp = null;
     }
     if (on != null) {

@@ -8,6 +8,7 @@ import { T, font } from './theme.js';
 import { fpRows } from '../data/hub.js';
 import { fmtVol } from '../util.js';
 import { OF_INDICATORS } from './of-indicators.js';
+import { studyInputs } from './studies.js';
 import { IndicatorSources } from '../data/indicator-sources.js';
 import { drawMarketProfiles, drawOptionsProfile, profilePriceBounds, fitTPOView } from './market-profile-renderer.js';
 import { periodId } from '../indicators/lib/session.js';
@@ -130,7 +131,9 @@ export class IndicatorSet {
       const daily = ind.id === 'pivots' && ind.inputs.pivotSource === 'Recorded daily candles'
         ? this.sources.pivotHistory(symbol, bars.at(-1).t, ch.s.tf, ind.inputs) : null;
       const entryMinutes = ind.def.entryMinutes?.(this.sources, bars, ch.s.tf, symbol, a, b);
-      ind.result = ind.def.compute({ bars, entryMinutes, inputs: resolveInputColors(ind.def, ind.inputs), tick: ch.tick, trades, symbol, chartTf: ch.s.tf, asOf: ch.sym.lastTs, htfBars: htf?.bars, dailyBars: daily?.value?.bars,
+      ind.result = ind.def.compute({ bars, entryMinutes, inputs: resolveInputColors(ind.def, ind.inputs), tick: ch.tick, trades, symbol, chartTf: ch.s.tf, asOf: ch.sym.lastTs,
+        footprintRowTicks: studyInputs(ch.s, 'footprint').rowTicks, // in ticks; 0 = auto, which regroups with zoom
+        htfBars: htf?.bars, dailyBars: daily?.value?.bars,
         sessionBars: session?.bars, sessionVolumeProfiles:sessionVolume?.profiles, options: options?.value }) || null;
       if (daily?.status === 'loading' && ind.result) ind.result.status = 'Loading recorded daily candles';
       if (session && ind.result) ind.result.status = [session.status,ind.result.sourceNote,sessionVolume?.status].filter(Boolean).join(' · ');
