@@ -11,15 +11,16 @@
 
 import { atr } from "./lib/math.js";
 import { alpha } from "./lib/color.js";
+import { fade } from "./tone.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { cloud1020Series } from "./cloud-1020.js";
 
-const COL_LONG = "#00E676";
-const COL_SHORT = "#FF5252";
-const COL_TRAP_L = "#38BDF8";
-const COL_TRAP_S = "#FB923C";
-const COL_FADE_L = "#A78BFA";
-const COL_FADE_S = "#F472B6";
+const COL_LONG = "theme:up";
+const COL_SHORT = "theme:down";
+const COL_TRAP_L = "theme:line1";
+const COL_TRAP_S = "theme:line2";
+const COL_FADE_L = "theme:line4";
+const COL_FADE_S = "theme:line6";
 
 function decimalsForTick(tick) {
   if (!(tick > 0)) return 2;
@@ -577,16 +578,16 @@ export const cloudV1 = {
     // EMAs & Cloud (same defaults as Cloud 10/20, with bold 20 EMA)
     inp.num("ema10Period", "EMA 10 Length", 10, { min: 1, max: 500, step: 1, group: "EMAs" }),
     inp.num("ema20Period", "EMA 20 Length", 20, { min: 1, max: 500, step: 1, group: "EMAs" }),
-    inp.color("ema10Color", "#089981", "EMA 10 Color", "EMAs"),
-    inp.color("ema20Color", "#F23645", "EMA 20 Color", "EMAs"),
+    inp.color("ema10Color", "theme:line1", "EMA 10 Color", "EMAs"),
+    inp.color("ema20Color", "theme:line2", "EMA 20 Color", "EMAs"),
     inp.bool("showEmas", "Show EMA 10 / 20", true, "EMAs"),
 
     inp.num("cloudFastPeriod", "Cloud Fast EMA (3x)", 30, { min: 1, max: 500, step: 1, group: "Cloud" }),
     inp.num("cloudSlowPeriod", "Cloud Slow EMA (3x)", 60, { min: 1, max: 500, step: 1, group: "Cloud" }),
     inp.num("smoothPeriod", "Cloud Smoothing EMA", 2, { min: 1, max: 50, step: 1, group: "Cloud" }),
-    inp.color("cloudLineColor", "#888888", "Cloud Line Color", "Cloud"),
-    inp.color("bullColor", "#00FF8F", "Bullish Cloud Color", "Cloud"),
-    inp.color("bearColor", "#FF4C4C", "Bearish Cloud Color", "Cloud"),
+    inp.color("cloudLineColor", "theme:muted", "Cloud Line Color", "Cloud"),
+    inp.color("bullColor", "theme:up", "Bullish Cloud Color", "Cloud"),
+    inp.color("bearColor", "theme:down", "Bearish Cloud Color", "Cloud"),
     inp.num("cloudOpacity", "Cloud Opacity %", 20, { min: 0, max: 100, step: 1, group: "Cloud" }),
     inp.bool("showCloud", "Show Cloud Fill", true, "Cloud"),
     inp.bool("showCloudLines", "Show Cloud Border Lines", false, "Cloud"),
@@ -594,7 +595,7 @@ export const cloudV1 = {
     inp.bool("showVwap", "Show Session VWAP", true, "VWAP"),
     inp.bool("useVwapFilter", "Use VWAP Alignment Filter", true, "VWAP"),
     inp.select("vwapAnchor", "VWAP Anchor", "Session", ["Session", "Week", "Month"], "VWAP"),
-    inp.color("vwapColor", "#989AA4", "VWAP Color", "VWAP"),
+    inp.color("vwapColor", "theme:line8", "VWAP Color", "VWAP"),
     inp.num("vwapOpacity", "VWAP Opacity %", 80, { min: 0, max: 100, step: 1, group: "VWAP" }),
 
     // Entry Setups
@@ -679,8 +680,8 @@ export const cloudV1 = {
             position: s.dir > 0 ? "below" : "above",
             text: s.badge,
             textSize: 10,
-            textColor: "#FFFFFF",
-            background: alpha(s.color, 88),
+            textColor: "theme:bg",
+            background: fade(s.color, 88),
             color: s.color,
             tooltip: s.tooltip,
             accent: s.color,

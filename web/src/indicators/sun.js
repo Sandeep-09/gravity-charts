@@ -345,8 +345,8 @@ function cloud(r,study,n,tf,guide,inputs) {
   const up=alpha(inputs.buy,16),down=alpha(inputs.sell,16);
   r.fills.push({from:'bandFast',to:'bandSlow',color:up,colors:colors.map(c=>c===inputs.buy?up:down)});
   if (guide) {
-    r.plots.push(line('fast','5m EMA 10',project(state.fast),'#74a4fa',1,{priceLabel:false}),
-      line('slow','5m EMA 20',project(state.slow),'#f5b64b',1,{priceLabel:false}));
+    r.plots.push(line('fast','5m EMA 10',project(state.fast),'theme:line1',1,{priceLabel:false}),
+      line('slow','5m EMA 20',project(state.slow),'theme:line2',1,{priceLabel:false}));
   }
 }
 
@@ -365,8 +365,8 @@ function define(version,title,kinds,description) {
       ...(guide?[inp.num('trail','Start trailing after (price points, 0 disables)',90,
         {min:0,max:100000,step:.01,group:'Strategy'})]:[]),
       inp.bool('showPrice','Show setup and entry price',true,'Display'),
-      inp.color('buy','#00bb88','Buy','Display'),
-      inp.color('sell','#f05263','Sell','Display'),
+      inp.color('buy','theme:up','Buy','Display'),
+      inp.color('sell','theme:down','Sell','Display'),
     ],
     compute({bars,inputs,chartTf,entryMinutes=[],symbol,tick}) {
       const r=emptyResult(),venue=market(symbol);
@@ -385,13 +385,13 @@ function define(version,title,kinds,description) {
         const tooltip=title+' · '+e.kind+' · '+(buy?'Buy':'Sell')+' '+price+' · '+timing+
           ' · setup '+venue.clock(e.signal)+(full?' · SL '+e.stop.toFixed(places)+' · 3R '+e.target.toFixed(places):'');
         const position=buy?'below':'above';
-        r.shapes.push({kind:'circle',i:e.i,price:e.price,size:7,stroke:'#fff',strokeWidth:1.25,color,tooltip});
+        r.shapes.push({kind:'circle',i:e.i,price:e.price,size:7,stroke:'theme:text',strokeWidth:1.25,color,tooltip});
         const edge=buy?bars[e.i].l:bars[e.i].h;
         if (inputs.showPrice) {
           const nearestBars=Math.min(e.i-(entries[j-1]?.i ?? -Infinity),(entries[j+1]?.i ?? Infinity)-e.i);
           const compactText=(buy?'↑ ':'↓ ')+labels[e.kind];
           r.shapes.push({kind:'label',i:e.i,compactText,nearestBars,price:edge,position,background:color,
-            textColor:'#091723',textSize:11,text:compactText+' '+price,tooltip});
+            textColor:'theme:bg',textSize:11,text:compactText+' '+price,tooltip});
         } else {
           r.shapes.push({kind:buy?'triangle-up':'triangle-down',i:e.i,price:edge,position,size:10,color,tooltip});
         }
