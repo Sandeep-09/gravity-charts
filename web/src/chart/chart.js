@@ -326,7 +326,7 @@ export class Chart extends Emitter {
     this.s[k] = v;
     if (k === 'axisSide') this.applyAxisSide();
     if (k === 'invertScale' && this.panes[0]) this.panes[0].auto = true;
-    this.invalidate(); this.legend.render(); this.emit('settings');
+    this.layout(); this.invalidate(); this.legend.render(); this.emit('settings');
   }
   // ---- compared symbols
   addCompare(root) {

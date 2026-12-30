@@ -3,7 +3,7 @@ import { Emitter, LOCAL_TZ, fmtDate, fmtHM, isDhanSymbol, sessionStart, tradeInt
 import { sessionDelta } from './bars.js';
 import { TradeBarBuilder, joinOlder, unseen } from './trade-bars.js';
 
-export const TRADE_LIMITS = { page: 50000, trades: 200000, bars: 20000 };
+export const TRADE_LIMITS = { first: 10000, page: 50000, trades: 200000, bars: 20000 };
 
 export class TradeSeries extends Emitter {
   constructor(hub, root, tf, api, limits = TRADE_LIMITS) {
@@ -50,7 +50,7 @@ export class TradeSeries extends Emitter {
   }
   // Older trades up to and including the first loaded instant, so that trades sharing it are not lost.
   async page() {
-    const first = this.rows[0]?.[0], limit = this.limits.page;
+    const first = this.rows[0]?.[0], limit = first == null && this.limits.first || this.limits.page; // a small first page draws sooner
     const page = (await this.api('trades', { symbol: this.root, to: first, limit })).trades || [];
     const gained = page.length && (first == null || page[0][0] < first);
     if (gained) this.rows = joinOlder(page, this.rows);
