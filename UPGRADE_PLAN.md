@@ -61,6 +61,34 @@ A row is done only after its tests, the full `npm test` and a browser check pass
 | M1 with rules for M2, M3, M8, M12 | `c2/mbo` | new server modules, server.js | merged, 1017 tests pass; synthetic data only, thresholds need real NQ and GC sessions; engine is on by default (`GC_MBO=0` turns it off), so decide per server before a deploy |
 | I8 colour sweep, I9 | after the first three merge | indicator files | waiting |
 
+### Outside sessions (Devin)
+Briefs: `docs/tasks/D01` to `D20` in the private snapshot repo `gravity-charts-devin`, base commit made from `cc00028`. Strategies, server code and recorded data were left out. Plan limit: 10 sessions at once. Each task returns one pull request; review, test and port it here by hand. Never merge the snapshot over this repo: files were removed from it.
+
+| Task | Rows | State |
+|---|---|---|
+| D01 | P18, M8, P36 | started, session 2371fb4231964475b9ed36d5ed2ccf7f |
+| D02 | P19 | started, session 4cef07c78da6446ea8d0d7916c0d7866 |
+| D03 | P20 | started, session 886a7e2be7824bb2945d0078d5167542 |
+| D04 | P21 | started, session 3954399aa8dc4c4b826c2cac1e59a8b8 |
+| D05 | M2, M3, M9, M12 (browser), M13 helpers | started, session 77fd3cea49b94a2d9b72643f30b403eb |
+| D06 | P22 | started, session cbca43d336e843c2bc2a7da759ae61e0 |
+| D07 | P23 | started, session bea9e78abc0d4e52ac197b4601000691 |
+| D08 | P24 | started, session 871011bab6f145eea533fd60b5a33da1 |
+| D09 | P1, P4, P37, P45, P50 | started, session aa68c97af05e4a1ebf40b3eddfc40cee |
+| D10 | P2, P3, P44, live CVD total | started, session c878782080484cc89fdda2a2c5737b94 |
+| D11 | P7, P27, P47 guides | queued: start when a slot frees |
+| D12 | P5, P6, P8, P29, P30, P39, P48 | queued: start when a slot frees |
+| D13 | P28 | queued: start when a slot frees |
+| D14 | P31 | queued: start when a slot frees |
+| D15 | I15, I19 | queued: start when a slot frees |
+| D16 | I16, I17 | queued: start when a slot frees |
+| D17 | I18 | queued: start when a slot frees |
+| D18 | I8, I9, I12 | queued: start when a slot frees |
+| D19 | P15, P33, P38, P41 | queued: start when a slot frees |
+| D20 | P17, P42 | queued: start when a slot frees |
+
+Stays here: M4 to M7, M10, M11 and the rest of M13 (server work), P9 to P14, P16, P25, P26, P35, P40, P46, P49 (older builds on this Mac or server work), I13, I14 (private strategies, recorded data), P32, P34, P43 (outside data or service).
+
 "Reference app" is the charting site the owner asked us to match. Site notes stay outside Git. We rebuild behaviour with original code, names and artwork.
 
 Reuse: **port** = an earlier unmerged build exists and needs moving to the current code. **new** = write it. **extend** = add to something already here.
