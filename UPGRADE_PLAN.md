@@ -65,35 +65,35 @@ A row is done only after its tests, the full `npm test` and a browser check pass
 | I10, I11, theme base for I8 | `c2/settings` | main.js, chart/indicators.js, chart/legend.js, chart/theme.js, app.css | merged, 971 tests and the browser check pass |
 | M1 with rules for M2, M3, M8, M12 | `c2/mbo` | new server modules, server.js | merged, 1017 tests pass; synthetic data only, thresholds need real NQ and GC sessions; engine is on by default (`GC_MBO=0` turns it off), so decide per server before a deploy |
 | I8 colour sweep, I9 | after the first three merge | indicator files | waiting |
-| M4, M5, M6, M7, M10, M11, M13 server side | `c2/mbo2` | server/*, CONTRACT.md | in progress |
+| M4, M5, M6, M7, M10, M11, M13 server side | `c2/mbo2` | server/*, CONTRACT.md | merged, 1045 tests pass; synthetic data only; stop runs off until checked on a recording |
 | P9 to P14, P16, P35 | `c2/panels` | new panel modules | in progress |
 | P25, P26, P40 | `c2/trade` | new paper and options modules | in progress |
 
-### Outside sessions (Devin)
-Briefs: `docs/tasks/D01` to `D20` in the private snapshot repo `gravity-charts-devin`, base commit made from `cc00028`. Strategies, server code and recorded data were left out. Plan limit: 10 sessions at once. On 2026-12-30 all ten paused because the linked ChatGPT plan reached its limit for other apps; the account's cloud credit does not pay for models. Waiting for the owner to choose a plan. Each task returns one pull request; review, test and port it here by hand. Never merge the snapshot over this repo: files were removed from it.
+### Split of D01 to D20 (reassigned 2026-12-30)
+Briefs: `docs/tasks/D01` to `D20` in the private snapshot repo `gravity-charts-devin`, base commit made from `cc00028`. Strategies, server code and recorded data were left out. Plan limit: 10 sessions at once. On 2026-12-30 all ten paused because the linked ChatGPT plan reached its limit for other apps; the account's cloud credit does not pay for models. The owner then moved the 20 tasks: 6 to Astra, 6 to Neon, 8 here. The Devin sessions stay paused. Each task returns one pull request; review, test and port it here by hand. Never merge the snapshot over this repo: files were removed from it.
 
 | Task | Rows | State |
 |---|---|---|
-| D01 | P18, M8, P36 | paused about 4 min in, no pull request, session 2371fb4231964475b9ed36d5ed2ccf7f |
-| D02 | P19 | paused about 4 min in, no pull request, session 4cef07c78da6446ea8d0d7916c0d7866 |
-| D03 | P20 | paused about 4 min in, no pull request, session 886a7e2be7824bb2945d0078d5167542 |
-| D04 | P21 | paused about 4 min in, no pull request, session 3954399aa8dc4c4b826c2cac1e59a8b8 |
-| D05 | M2, M3, M9, M12 (browser), M13 helpers | paused about 4 min in, no pull request, session 77fd3cea49b94a2d9b72643f30b403eb |
-| D06 | P22 | paused about 4 min in, no pull request, session cbca43d336e843c2bc2a7da759ae61e0 |
-| D07 | P23 | paused about 4 min in, no pull request, session bea9e78abc0d4e52ac197b4601000691 |
-| D08 | P24 | paused about 4 min in, no pull request, session 871011bab6f145eea533fd60b5a33da1 |
-| D09 | P1, P4, P37, P45, P50 | paused about 4 min in, no pull request, session aa68c97af05e4a1ebf40b3eddfc40cee |
-| D10 | P2, P3, P44, live CVD total | paused about 4 min in, no pull request, session c878782080484cc89fdda2a2c5737b94 |
-| D11 | P7, P27, P47 guides | queued: start when a slot frees |
-| D12 | P5, P6, P8, P29, P30, P39, P48 | queued: start when a slot frees |
-| D13 | P28 | queued: start when a slot frees |
-| D14 | P31 | queued: start when a slot frees |
-| D15 | I15, I19 | queued: start when a slot frees |
-| D16 | I16, I17 | queued: start when a slot frees |
-| D17 | I18 | queued: start when a slot frees |
-| D18 | I8, I9, I12 | queued: start when a slot frees |
-| D19 | P15, P33, P38, P41 | queued: start when a slot frees |
-| D20 | P17, P42 | queued: start when a slot frees |
+| D01 | P18, M8, P36 | GPT-6.3 Astra medium on kira, started |
+| D02 | P19 | GPT-6.3 Astra medium on kira, started |
+| D03 | P20 | GPT-6.3 Astra medium on kira, started |
+| D04 | P21 | GPT-6.3 Astra medium on kira, started |
+| D05 | M2, M3, M9, M12 (browser), M13 helpers | GPT-6.3 Astra medium on kira, started |
+| D06 | P22 | GPT-6.3 Astra medium on kira, started |
+| D07 | P23 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
+| D08 | P24 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
+| D09 | P1, P4, P37, P45, P50 | here, `c2/types` |
+| D10 | P2, P3, P44, live CVD total | here, `c2/intervals` |
+| D11 | P7, P27, P47 guides | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
+| D12 | P5, P6, P8, P29, P30, P39, P48 | here, `c2/layouts` |
+| D13 | P28 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
+| D14 | P31 | here, `c2/drawings` |
+| D15 | I15, I19 | here, `c2/volstats` |
+| D16 | I16, I17 | here, `c2/trend` |
+| D17 | I18 | here, `c2/flow2` |
+| D18 | I8, I9, I12 | here, `c2/indtheme` |
+| D19 | P15, P33, P38, P41 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
+| D20 | P17, P42 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
 
 Stays here: M4 to M7, M10, M11 and the rest of M13 (server work), P9 to P14, P16, P25, P26, P35, P40, P46, P49 (older builds on this Mac or server work), I13, I14 (private strategies, recorded data), P32, P34, P43 (outside data or service).
 
