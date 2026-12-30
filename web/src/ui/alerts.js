@@ -599,6 +599,15 @@ export class AlertsPanel {
   }
 
   onClick(e) {
+    const share = e.target.closest('[data-share-alert]');
+    if (share) {
+      const text = share.dataset.shareAlert;
+      const send = navigator.share ? navigator.share({ text }) : navigator.clipboard?.writeText(text);
+      if (!send) return toast('Sharing and clipboard access are unavailable.');
+      send.then(() => { if (!navigator.share) toast('Alert copied for chat.'); })
+        .catch(err => { if (err.name !== 'AbortError') toast('Could not share this alert.'); });
+      return;
+    }
     const hitRow = e.target.closest('.al-hit[data-t]');
     if (hitRow && !e.target.closest('button')) {
       const t = Number(hitRow.dataset.t), r = hitRow.dataset.root;
@@ -1448,6 +1457,7 @@ export class AlertsPanel {
         <time datetime="${new Date(e.at).toISOString()}">${fmtHMS(e.at, this.app.tz)}</time>
         <span class="grow"><b>${escapeHTML(symbolName(e.root))}</b> ${escapeHTML(desc)} ${badge}</span>
         <span class="num">${price(e.price, e.decimals)}</span>
+        <button type="button" data-share-alert="${escapeHTML([symbolName(e.root), desc, price(e.price,e.decimals), new Date(e.at).toISOString()].join(' · '))}" aria-label="Share alert">${navigator.share ? 'Share…' : 'Copy'}</button>
       </div>`;
     }).join('') || `<div class="al-empty">${allLog.length ? 'No history entries match your search.' : 'Nothing has triggered yet.'}</div>`;
   }

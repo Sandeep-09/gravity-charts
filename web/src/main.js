@@ -1,3 +1,4 @@
+import './ui/flow-scanner.js';
 import { installStudyPanels } from './ui/study-panels.js';
 import { setupUpgrade } from './ui/upgrade.js';
 import { EXTRA_TYPES, EXTRA_TYPE_ICONS } from './chart/types/index.js';
@@ -849,7 +850,7 @@ class App extends Emitter {
       const defs = Object.values(registry());
       const groups = ['Order Flow', ...[...new Set(defs.map(x => x.group || 'Other'))].filter(g => g !== 'Order Flow')];
       d.innerHTML = `<div class="seg" role="tablist"></div>
-        <label class="search-card">${icon('search', 20, 1.8)}<input type="text" placeholder="Search indicators" aria-label="Search indicators"><span class="kbdh">⌘ K</span><span class="slots">${icon('layers', 14, 1.6)}<span class="cnt"></span></span></label>
+        <label class="search-card">${icon('search', 20, 1.8)}<input type="text" placeholder="Search indicators" aria-label="Search indicators"><span class="kbdh">⌘ I</span><span class="slots">${icon('layers', 14, 1.6)}<span class="cnt"></span></span></label>
         <div class="list-card"></div>`;
       const seg = d.querySelector('.seg'), inp = d.querySelector('input'), card = d.querySelector('.list-card'), cnt = d.querySelector('.cnt');
       const added = id => ch.inds.list.filter(i => i.id === id);
@@ -949,7 +950,7 @@ class App extends Emitter {
   openAbout() {
     openDialog((d, close) => {
       d.classList.add('card'); d.style.width = 'min(560px, calc(100vw - 32px))';
-      const rows = [['Symbol search', '/ or type a letter'], ['Indicators', '⌘ K'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Price alert', 'Right-click a price, or ⌥A'], ['Go to date', '⌥G'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
+      const rows = [['Symbol search', '/ or type a letter'], ['Command search', '⌘ K'], ['Indicators', '⌘ I'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Price alert', 'Right-click a price, or ⌥A'], ['Go to date', '⌥G'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
       d.innerHTML = `<div class="dlg-head">Keyboard shortcuts<span class="sp"></span><button aria-label="Close">${icon('x', 16, 1.8)}</button></div>
         <div class="form" style="grid-template-columns:1fr auto;padding:4px 20px 12px">${rows.map(([a, b]) => `<label>${a}</label><span class="kbdh">${b}</span>`).join('')}</div>
         <div style="padding:0 20px 18px;color:var(--text-faint);font-size:11.5px">Gravity Chart · live CME order flow from the Rithmic MBO recorder. Icons: Lucide (ISC). Fonts: Inter, Barlow Semi Condensed (OFL).</div>`;
@@ -981,8 +982,13 @@ class App extends Emitter {
       if (this.readOnly && !e.key.startsWith('Arrow')) return;
       if (e.key === 'Escape') { closePopover(); ch.drawings.cancel(); ch.drawings.select(null); this.setTool('cursor'); return; }
       if (e.key === 'Enter' && ch.drawings.creating) { e.preventDefault(); ch.drawings.finishCreate(); return; }
-      if (mod && e.code === 'KeyK') { e.preventDefault(); this.openIndicatorsDialog(); return; }
-      if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? this.redoDrawing() : this.undoDrawing(); return; }
+      if (this.shortcuts && !this.readOnly) {
+        // Only non-configurable keys belong here. A remapped command must release its old key.
+        if (e.key === 'Backspace' && ch.drawings.sel) { ch.drawings.deleteSelected(); e.preventDefault(); }
+        else if (e.altKey && !mod && !e.shiftKey && e.code === 'KeyG') { openGoTo(this, $('#statusbar [data-go]')); e.preventDefault(); }
+        else if (!mod && !e.altKey && /^[a-zA-Z0-9]$/.test(e.key)) { e.preventDefault(); this.openSymbolDialog(e.key.toUpperCase()); }
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && ch.drawings.sel) { ch.drawings.deleteSelected(); e.preventDefault(); return; }
       if (e.altKey && !mod) {
         if (e.shiftKey && e.code === 'KeyH') { ch.setStudy('heatmap', !ch.studyVis('heatmap')); this.renderTicker(); e.preventDefault(); return; }

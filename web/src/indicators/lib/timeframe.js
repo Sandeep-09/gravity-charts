@@ -16,6 +16,11 @@ export function withTimeframe(def) {
       inp.bool('waitForClose', 'Wait for timeframe close', true, 'Calculation')],
     compute(ctx) {
       const tf = frames[ctx.inputs.timeframe];
+      // Keep wrapper settings out of the study's own renderer options.
+      if (def.needs?.includes('sessionBars')) {
+        const { timeframe, waitForClose, ...inputs } = ctx.inputs;
+        ctx = { ...ctx, inputs };
+      }
       if (!tf || tf === ctx.chartTf || !ctx.bars.length) return def.compute(ctx);
       if (!ctx.chartTf || tf < ctx.chartTf || tf % ctx.chartTf !== 0) {
         return { ...emptyResult(), status: 'Choose a timeframe that is a multiple of the chart interval' };
@@ -50,13 +55,18 @@ function computeHigherTimeframe(def, ctx, tf) {
     if (index >= 0 && firstVisible[index] == null) firstVisible[index] = i;
   }
   // Do not let a forming candle influence confirmed shapes, pivots or last-value tables.
-  if (source.length && firstVisible[source.length - 1] == null) source.pop();
+  // The cloud family projects into the margin relative to the last source slot.
+  // Keep its trailing slot for offset math; indices still mask all forming values.
+  const projected = ['ichimoku','cloud1020','cloudv1','cloudv2','cloudt5'].includes(def.id);
+  if (!projected && source.length && firstVisible[source.length - 1] == null) source.pop();
   if (!source.length) return { ...emptyResult(), status: 'Waiting for a complete calculation interval' };
   for (let i = 0; i < source.length; i++) {
     const parts = source[i], bar = new MergedBar(barTime(parts[0].t, tf, symbol)).set(parts);
     bar.cvo = parts[0].cvo;
     bar.cvd = parts.at(-1).cvd;
-    source[i] = bar;
+    // Existing Cloud strategies were calibrated on aggregated OHLCV alone.
+    const { t, o, h, l, c, v } = bar;
+    source[i] = projected ? { t, o, h, l, c, v } : bar;
   }
   bucket = source.at(-1).t;
   const result = def.compute({ ...ctx, bars: source, chartTf: tf });
@@ -94,7 +104,9 @@ function computeHigherTimeframe(def, ctx, tf) {
     const out = { ...s, t: bars[i].t };
     if (s.i != null) out.i = i;
     if (s.i2 != null || s.t2 != null) {
-      const end = s.i2 == null ? byTime.get(s.t2) : firstVisible[s.i2];
+      // A confirmed line can extend through the current, still-forming source bar.
+      const end = s.i2 === source.length - 1 && firstVisible[s.i2] == null ? bars.length - 1
+        : s.i2 == null ? byTime.get(s.t2) : firstVisible[s.i2];
       if (end == null) return [];
       out.t2 = bars[end].t;
       if (s.i2 != null) out.i2 = end;

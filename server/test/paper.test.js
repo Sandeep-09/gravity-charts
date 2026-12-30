@@ -79,7 +79,7 @@ const repo = path.resolve(import.meta.dirname, '../..');
 const filesIn = d => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? (e.name === 'test' ? [] : filesIn(path.join(d, e.name))) : [path.join(d, e.name)])) : []);
 const own = () => [...filesIn(path.join(repo, 'server/src/paper')), ...filesIn(path.join(repo, 'web/src/ui/paper'))].filter(f => /\.m?js$/.test(f));
 // Every file a paper module can load, directly or through another module, must be one of these.
-const HELPERS = ['web/src/util.js', 'web/src/icons.js', 'web/src/ui/popover.js', 'web/src/chart/theme.js'];
+const HELPERS = ['web/src/util.js', 'web/src/icons.js', 'web/src/ui/popover.js', 'web/src/chart/theme.js', 'web/src/ui/themes/store.js', 'web/src/ui/themes/color-math.js', 'web/src/ui/themes/palettes.js', 'web/src/indicators/lib/color.js'];
 
 test('paper code cannot reach a broker: every import is on a short list', () => {
   const seen = new Set(), queue = own(); assert.ok(queue.length >= 2);

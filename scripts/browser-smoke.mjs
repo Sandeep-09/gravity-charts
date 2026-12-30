@@ -112,6 +112,39 @@ try {
     assert.equal(await evaluate("gravity.active.inds.list.some(i=>i.id==='browser_ema')"),false);
     await click('[data-close]');
   });
+  await check('upgrade panels open and close on fixture data', async()=>{
+    const ids = await evaluate("(async()=> (await import('/src/ui/layouts/panel-registry.js')).panelEntries().filter(d=>!d.run).map(d=>d.id))()");
+    for(const id of ['footprint','replay','stats','journal','editor','options','paper','events','news','book','tape','earnings','world-calendar','flow-scanner']) assert.ok(ids.includes(id),id);
+    for (const id of ids) {
+      const key=JSON.stringify(id);
+      await evaluate('gravity.openPanel('+key+')');
+      await waitFor(()=>evaluate("(()=>{const p=gravity.dock.get("+key+");return !!p?.el?.isConnected && !Object.hasOwn(p,'say') && p.el.textContent.trim().length>0})()"),'Panel failed to open: '+id,5000);
+      await sleep(90);
+      await evaluate('gravity.togglePanel('+key+',false)');
+      console.log('  opened '+id);
+    }
+  });
+  await check('chart type picker, custom interval, replay and formula search',async()=>{
+    await click('[data-k=type]');
+    assert.ok(await evaluate("[...document.querySelectorAll('.ctype')].some(e=>e.textContent.includes('Kagi'))"));
+    await evaluate("document.querySelector('.ctype').querySelectorAll('button').forEach(b=>{if(b.textContent.trim()==='Kagi')b.click()})");
+    await sleep(120);
+    assert.equal(await evaluate('gravity.active.s.type'),'kagi');
+    await evaluate("gravity.active.setType('candles')");
+    await click('[aria-label="All intervals"]');
+    await evaluate("document.querySelector('.custom-interval input').value='45m';document.querySelector('.custom-interval').requestSubmit()");
+    assert.equal(await evaluate('gravity.active.s.tf'),2700);
+    await evaluate("gravity.active.setTf(300)");
+    await chartReady();
+    assert.equal(await evaluate('gravity.replay.start(gravity.active,10)'),true);
+    await evaluate("gravity.replay.stop()");
+    await chartReady();
+    await evaluate("gravity.openSymbolDialog('=NQ/GC')");
+    await click('.sym-row');
+    assert.equal(await evaluate('gravity.active.s.root'),'=NQ/GC');
+    await evaluate("gravity.active.setSymbol('NQ')");
+    await chartReady();
+  });
   await check('Agents remains usable at a narrow viewport',async()=>{
     await send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false});
     assert.equal(await evaluate('document.querySelector("#statusbar [data-open-agents]").checkVisibility()'),true);

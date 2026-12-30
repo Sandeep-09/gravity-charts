@@ -175,3 +175,13 @@ test('all built-in studies accept calculation frames and return chart-aligned ar
   assert.equal(delta[4], 10);
   assert.equal(delta[5], 10);
 });
+
+test('higher timeframe lines use chart coordinates at both ends', async () => {
+  const {withTimeframe} = await import('../lib/timeframe.js');
+  const study = withTimeframe({ inputs: [], compute: () => ({
+    plots: [], fills: [], shapes: [{kind:'line', i:0, i2:1}, {kind:'line', i:1, i2:2}],
+  }) });
+  const bars = Array.from({length:12}, (_, i) => bar(i*M, 100+i));
+  const r = study.compute({bars, chartTf:60, inputs:{timeframe:'5m',waitForClose:true}});
+  assert.deepEqual(r.shapes.map(s=>[s.i,s.i2,s.t2]), [[4,9,9*M]]);
+});

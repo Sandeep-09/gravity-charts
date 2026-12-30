@@ -48,6 +48,15 @@ export async function copyScreenshot(app, opts = shotOptions(app.state)) {
   } catch (e) { console.warn('screenshot', e); toast('This browser did not allow copying a picture. Save it as a file instead.', 4000); }
 }
 
+export async function shareScreenshot(app, opts = shotOptions(app.state)) {
+  try {
+    const image = await toBlob(paint(app, opts), opts.type);
+    const files = [new File([image], shotName(app.active.s.root, opts.type, Date.now()), { type: image.type })];
+    if (!navigator.canShare?.({ files })) return toast('File sharing unavailable. Use Copy picture to paste into chat.');
+    await navigator.share({ files, title: 'Gravity chart' });
+  } catch (e) { if (e.name !== 'AbortError') toast('Could not share. Try Copy picture.'); }
+}
+
 export function openScreenshotMenu(app, anchor) {
   openPopover(anchor, (el, close) => {
     el.style.width = '230px';
@@ -55,6 +64,7 @@ export function openScreenshotMenu(app, anchor) {
     const draw = () => {
       const o = shotOptions(app.state); el.replaceChildren();
       item(el, { label: 'Save picture', onClick: () => { close(); saveScreenshot(app); } });
+      if (navigator.share) item(el, { label: 'Share picture…', onClick: () => { close(); shareScreenshot(app); } });
       item(el, { label: 'Copy picture', onClick: () => { close(); copyScreenshot(app); } });
       if (app.charts.length > 1) { sep(el); sec(el, 'Charts'); for (const [v, label] of [['all', 'Whole layout'], ['one', 'Active chart only']]) item(el, { label, sel: o.area === v, check: o.area === v, onClick: () => set('area', v) }); }
       sep(el); sec(el, 'Size');
