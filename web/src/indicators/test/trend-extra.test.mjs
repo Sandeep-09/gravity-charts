@@ -132,7 +132,7 @@ test("trend states: close against slow, fast against slow", () => {
 
 test("timeframe matrix: names what it cannot show", () => {
   const r = run(timeframeMatrix, bars, { inputs: { frame1: "1m", frame2: "5m", frame3: "4h", frame4: "Off" } });
-  assert.deepEqual(r.table.rows.map(x => x[0]), ["Closed candles", "1m", "5m"]);
+  assert.deepEqual(r.shapes.map(s => [s.text, s.price]), [["5m", 0.5], ["1m", 1.5]]); // shortest on top
   assert.equal(r.fills.length, 2);
   assert.match(r.status, /4h: not enough history/);
   const five = run(timeframeMatrix, bars, { tf: 300, inputs: { frame1: "1m", frame2: "Off", frame3: "Off", frame4: "Off" } });
