@@ -23,11 +23,12 @@ export function createMboClient({ symbol, contract = symbol, load = loadEvents, 
   }
   function notify() { onChange(snapshot()); }
 
-  function trim(map) {
-    if (map.size <= limit) return;
-    state.truncated = true;
+  function trim(map, mark = true) {
+    if (map.size <= limit) return false;
+    if (mark) state.truncated = true;
     const oldest = [...map.values()].sort(byTime).slice(0, map.size - limit);
     for (const e of oldest) map.delete(e.id);
+    return true;
   }
 
   function cancel() {
@@ -37,7 +38,7 @@ export function createMboClient({ symbol, contract = symbol, load = loadEvents, 
     state.loading = false;
   }
 
-  async function reload(delay = retryMs, revisions = new Map()) {
+  async function reload(delay = retryMs, revisions = { updates: new Map(), removed: new Set(), truncated: false }) {
     cancel();
     if (!range || disposed) return;
     request = new AbortController();
@@ -55,11 +56,10 @@ export function createMboClient({ symbol, contract = symbol, load = loadEvents, 
       events = new Map();
       if (data.mode !== 'unavailable') {
         for (const e of data.events) if (touches(e, range)) events.set(e.id, e);
-        // Include tombstones for revisions which moved outside the viewport.
-        for (const [id, e] of pending) {
-          if (touches(e, range)) events.set(id, e);
-          else events.delete(id);
-        }
+        // Apply tombstones and live revisions that arrived during the load.
+        for (const id of pending.removed) events.delete(id);
+        for (const [id, e] of pending.updates) events.set(id, e);
+        if (pending.truncated) state.truncated = true;
         trim(events);
       }
     } catch (error) {
@@ -92,13 +92,22 @@ export function createMboClient({ symbol, contract = symbol, load = loadEvents, 
     let changed = false;
     for (const e of frame.events || []) {
       if (!kinds.includes(e.k) || e.id == null) continue;
-      if (pending && (touches(e, range) || events.has(e.id) || pending.has(e.id))) pending.set(e.id, e);
       if (touches(e, range)) {
+        if (pending) {
+          pending.removed.delete(e.id);
+          pending.updates.set(e.id, e);
+        }
         events.set(e.id, e);
         changed = true;
-      } else if (events.delete(e.id)) changed = true;
+      } else {
+        if (pending && (events.has(e.id) || pending.updates.has(e.id) || pending.removed.has(e.id))) {
+          pending.updates.delete(e.id);
+          pending.removed.add(e.id);
+        }
+        if (events.delete(e.id)) changed = true;
+      }
     }
-    if (pending) trim(pending);
+    if (pending && trim(pending.updates, false)) pending.truncated = true;
     if (changed) { trim(events); notify(); }
   }
 

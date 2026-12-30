@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchesAlert, absorptionZones } from '../rules.js';
 import { zoneHistory } from '../index.js';
-import { defaults, visible, capability, describe, drawMarks } from '../marks.js';
+import { defaults, visible, capability, describe, drawMarks, drawTooltip } from '../marks.js';
 import { applyTheme, T } from '../../theme.js';
 
 const bar = { t: 0, h: 25.5, l: 25, fp: [[100, 100, 25], [102, 30, 120]] };
@@ -86,5 +86,17 @@ test('theme-aware strokes, tick endpoints, badges and 1/4 iceberg sector', () =>
     assert.ok(calls.some(([op,text,x]) => op === 'fillText' && text === '100' && x === 505));
     const wedge = calls.filter(c => c[0] === 'arc').at(-1);
     assert.deepEqual(wedge.slice(4), [-Math.PI / 2, 0, T.line4]);
+  }
+});
+
+test('tooltip ignores pointer coordinates outside the plot bounds', () => {
+  const hits = [{ left: -5, right: 50, low: -5, high: 30, event: { k: 'sweep', side: 1, size: 10, prices: 2 } }];
+  for (const mouse of [{ x: -2, y: 15 }, { x: 201, y: 15 }, { x: 10, y: -1 }, { x: 10, y: 201 }]) {
+    const calls = [];
+    const ctx = new Proxy({ measureText: () => ({ width: 22 }) }, {
+      get: (obj, key) => obj[key] ?? ((...args) => calls.push([key, ...args])),
+    });
+    drawTooltip(ctx, hits, mouse, 200, 200);
+    assert.equal(calls.length, 0);
   }
 });

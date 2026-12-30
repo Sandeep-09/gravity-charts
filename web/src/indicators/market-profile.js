@@ -211,7 +211,7 @@ function calculate(parts, o, prior) {
   const priceAt = (i,size)=>+(i*size).toPrecision(12);
   const bin=v=>priceAt(indexOf(v,step),step);
   const cells=new Map(), periods=[], developing=[];
-  const area = rows=>o.nifty ? o.nifty.area(rows,o.va) : profileValueArea(rows,o.va/100,o.vaMethod);
+  const area = (rows, rowStep=step)=>o.nifty ? o.nifty.area(rows,o.va,rowStep) : profileValueArea(rows,o.va/100,o.vaMethod);
   const sorted = ()=>[...cells.values()].sort((a,b)=>a.price-b.price);
   const ms=o.bracket*minute;
   let base=0;
@@ -251,17 +251,17 @@ function calculate(parts, o, prior) {
     addPeriod(period,size);
     if (!o.showDeveloping) continue;
     let levels;
-    if (!byVolume) levels=area(sorted());
+    if (!byVolume) levels=area(sorted(),size);
     else if (footprints) {
       const prefix=bins.size ? period.bars : periods.slice(0,i+1).flatMap(b=>b.bars);
       const values=volumeRows([{bars:prefix,sliced:true}],o,v=>priceAt(indexOf(v,size),size),bins);
       footprints=values.length>0;
-      if (footprints) levels=area(values);
+      if (footprints) levels=area(values,size);
     }
     if (levels) developing.push({t:period.bars.at(-1).t,...levels});
   }
   const rows=sorted(), volume=o.showSessionVolumeProfile===false && !byVolume ? [] : volumeRows(parts,o,bin);
-  const va=area(o.vaBasis==='Volume'?volume:rows);
+  const va=area(o.vaBasis==='Volume'?volume:rows,step);
   const firstMulti=rows.findIndex(r=>r.count>1), lastMulti=rows.findLastIndex(r=>r.count>1);
   const singles=rows.filter((r,i)=>r.count===1 && i>firstMulti && i<lastMulti);
   const ibEnd=first.start+(o.ibMinutes||60)*minute;

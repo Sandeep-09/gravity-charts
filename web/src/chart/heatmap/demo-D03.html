@@ -3,6 +3,10 @@
 <title>Order book heatmap · Synthetic demo</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="../../../styles/app.css">
+<style>
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); gap: 24px; margin-top: 20px; }
+  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } aside { width: 100%; max-width: 440px; } }
+</style>
 <script type="importmap">
 {"imports":{"../../data/hub.js":"data:text/javascript,export const timing={},API=()=>Promise.reject(Error('Unexpected request'))"}}
 </script>
@@ -11,7 +15,7 @@
   <h2>Order book heatmap</h2> Synthetic data · UTC
   <button class="btn" id="theme">Switch theme</button>
 </header>
-<main style="display:grid;grid-template-columns:minmax(500px,1fr) 440px;gap:24px;margin-top:20px">
+<main>
   <section>
     <canvas id="chart" width="1020" height="598" style="width:100%;cursor:crosshair"></canvas>
     <p>Hover to inspect peak sizes. The blank interval has no snapshots. The final profile shows the latest book.</p>

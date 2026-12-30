@@ -74,8 +74,8 @@ export function mountHeatScale(form, layer) {
   plot.onpointermove = e => { if (drag) move(e); };
   plot.onlostpointercapture = () => { drag = null; paint(); };
   low.onchange = high.onchange = e => {
-    if (+low.value < 0) low.value = -1;
-    if (+high.value <= 0) high.value = -1;
+    if (low.value.trim() === '' || +low.value < 0) low.value = -1;
+    if (high.value.trim() === '' || +high.value <= 0) high.value = -1;
     if (+high.value > 0 && +low.value >= +high.value) {
       if (e.target === low) high.value = +low.value + 1;
       else low.value = Math.max(0, +high.value - 1);
