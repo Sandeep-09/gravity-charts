@@ -66,8 +66,23 @@ export function loadUniverse(file, now = Date.now()) {
 export function saveUniverse(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(data) + '\n', { mode: 0o644 });
-  fs.renameSync(temp, file);
+  try {
+    fs.writeFileSync(temp, JSON.stringify(data) + '\n', { mode: 0o644 });
+    fs.renameSync(temp, file);
+  } catch (e) { fs.rmSync(temp, { force: true }); throw e; }
+}
+const underlyings = data => new Set((data?.instruments || []).filter(i => i.kind === 'EQ').map(i => i.underlying));
+// Reject a list that parses but is implausible next to the last good copy: a cut-off or
+// partly published master must not replace it. Returns the membership change when accepted.
+export function checkUniverse(data, previous, { minStocks = 150, maxDrop = .1, now = Date.now() } = {}) {
+  const bad = data.instruments.filter(i => !validInstrument(i, now));
+  if (bad.length) throw new Error(`${bad.length} instruments lack required fields`);
+  const next = underlyings(data), before = underlyings(previous);
+  if (next.size < minStocks) throw new Error(`only ${next.size} stocks, expected at least ${minStocks}`);
+  if (data.unmatched.length > next.size * .05) throw new Error(`${data.unmatched.length} futures have no cash instrument`);
+  const removed = [...before].filter(s => !next.has(s)), added = before.size ? [...next].filter(s => !before.has(s)) : [];
+  if (removed.length > before.size * maxDrop) throw new Error(`${removed.length} of ${before.size} stocks disappeared, limit ${Math.round(maxDrop * 100)}%`);
+  return { stocks: next.size, added, removed };
 }
 export function nextUniverseRefresh(now = Date.now()) {
   const local = now + 19800000;
