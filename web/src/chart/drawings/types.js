@@ -35,6 +35,17 @@ function clipped(a, b, ctx) {
   return r ? r : [a, b];
 }
 
+// price change, ticks and bars between two anchors
+export function statsText(a, b, ctx) {
+  const dp = ctx.priceAt ? ctx.priceAt(b[1]) - ctx.priceAt(a[1]) : 0;
+  const ticks = ctx.tick ? Math.round(dp / ctx.tick) || 0 : 0;
+  const bars = ctx.barW ? Math.round((b[0] - a[0]) / ctx.barW) || 0 : 0;
+  return `${dp >= 0 ? '+' : ''}${dp.toFixed(ctx.decimals)} · ${ticks > 0 ? '+' : ''}${ticks}t · ${bars} bars`;
+}
+// tools that can show that label when a drawing has `stats` on
+export const STATS_TOOLS = new Set(['trend', 'ray', 'extendedLine', 'trendAngle', 'rect', 'ellipse']);
+export const statsShape = (p, ctx) => B([(p[0][0] + p[1][0]) / 2, Math.min(p[0][1], p[1][1]) - 14], statsText(p[0], p[1], ctx), { align: 'center' });
+
 function fibLevels(item, toolId) {
   return normalizeLevels(item.levels, toolId).filter(l => l.on !== false);
 }
@@ -77,9 +88,7 @@ const lines = [
   def({ id: 'infoLine', name: 'Info Line', icon: 'arrow-right', anchors: 2, build: (p, ctx) => {
     const [a, b] = clipped(p[0], p[1], ctx);
     const mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2;
-    const dp = ctx.priceAt ? ctx.priceAt(p[1][1]) - ctx.priceAt(p[0][1]) : 0;
-    const bars = ctx.barW ? Math.round((p[1][0] - p[0][0]) / ctx.barW) : 0;
-    return [L(a, b), B([mx, my - 14], `${dp >= 0 ? '+' : ''}${dp.toFixed(ctx.decimals)} · ${bars} bars`)];
+    return [L(a, b), B([mx, my - 14], statsText(p[0], p[1], ctx))];
   } }),
   def({ id: 'extendedLine', name: 'Extended Line', icon: 'move-horizontal', anchors: 2,
     build: (p, ctx) => { const [a, b] = clipped(p[0], p[1], ctx); return [L(a, b)]; } }),
