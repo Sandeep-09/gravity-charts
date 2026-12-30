@@ -6,9 +6,10 @@ import { ReplayEngine, ReplayPanel } from '../../src/ui/replay.js';
 import { FootprintPanel } from '../../src/ui/footprint-panel.js';
 import { StatsPanel } from '../../src/ui/stats.js';
 import { JournalPanel } from '../../src/ui/journal.js';
+import { EditorPanel } from '../../src/ui/editor.js';
 await import('../../src/main.js');
 
-const PANELS = { replay: ReplayPanel, footprint: FootprintPanel, stats: StatsPanel, journal: JournalPanel };
+const PANELS = { replay: ReplayPanel, footprint: FootprintPanel, stats: StatsPanel, journal: JournalPanel, editor: EditorPanel };
 const q = new URLSearchParams(location.search), ids = (q.get('panel') || 'replay').split(',');
 while (!window.gravity?.active?.series?.ready) await new Promise(r => setTimeout(r, 50));
 const app = window.gravity; if (q.get('theme')) { app.state.theme = applyTheme(q.get('theme')); app.active.legend.render(); app.active.invalidate(); }
