@@ -1,5 +1,8 @@
 import { inp, emptyResult, line } from './lib/common.js';
 import { periodId } from './lib/session.js';
+import { rowImbalance, IMB_RATIO, IMB_MIN } from '../chart/footprint-imbalance.js';
+import { groupPriceRows } from '../chart/footprint-grid.js';
+import { studyDefaults } from '../chart/studies.js';
 
 const captured = b => b.flowCoverage !== 'unavailable' && Number.isFinite(b.bv) && Number.isFinite(b.sv);
 export const deltaPercent = {
@@ -22,14 +25,21 @@ export const footprintPoc = {
     bars.forEach((b,i)=>{if(b.flowCoverage==='unavailable')return;let max=0;for(const [price,sell,buy] of b.fp||[]){if(sell+buy>max){max=sell+buy;v[i]=price*tick;}}});
     r.plots.push(line('poc','Bar POC',v,'#d6a45c',2));return r;}
 };
+/** Row height in ticks: the indicator's own setting, then the chart's footprint setting, then the symbol default. */
+function imbalanceRowTicks(own, chartRowTicks, symbol) {
+  const root = /^NIFTY(?:[FGHJKMNQUVXZ]\d{1,2})?$/.test(symbol || '') ? 'NIFTY' : symbol;
+  for (const v of [own, chartRowTicks, studyDefaults('footprint', root).rowTicks]) if (Number.isFinite(+v) && +v >= 1) return Math.round(+v);
+  return 1;
+}
 export const footprintImbalances = {
   id:'imbalancecount',title:'Footprint Imbalance Count',group:'Order Flow',position:'pane',needs:['bars','footprint'],
-  description:'Diagonal buy/sell imbalances across adjacent tick rows. A zero opposing row needs the minimum volume. No OHLCV reconstruction; Dhan sides are estimated.',
-  inputs:[inp.num('ratio','Imbalance ratio',3,{min:1.5,max:10,step:.5}),inp.num('minimum','Minimum side volume',2,{min:1,max:100000,step:1})],
-  compute({bars,inputs}){const r=emptyResult(),buy=new Float64Array(bars.length).fill(NaN),sell=buy.slice();
-    bars.forEach((b,i)=>{if(b.flowCoverage==='unavailable'||!b.fp?.length)return;const map=new Map(b.fp.map(row=>[row[0],row]));buy[i]=sell[i]=0;
-      for(const [price,s,a]of b.fp){const below=map.get(price-1),above=map.get(price+1);
-        if(below&&a>=inputs.minimum&&a>=inputs.ratio*below[1])buy[i]++;
-        if(above&&s>=inputs.minimum&&s>=inputs.ratio*above[2])sell[i]--;}});
+  description:'Counts the diagonal buy and sell imbalances the footprint marks in each bar, by the same rule: an opposing price with no trades counts as 1. Use the same ratio, minimum volume and price row size as the footprint. No OHLCV reconstruction; Dhan sides are estimated.',
+  inputs:[inp.num('ratio','Imbalance ratio',IMB_RATIO,{min:1.5,max:10,step:.5}),inp.num('minimum','Minimum side volume',IMB_MIN,{min:1,max:100000,step:1}),
+    inp.num('rowTicks','Price row size (ticks, 0 = auto)',0,{min:0,max:1000,step:1})],
+  compute({bars,inputs,symbol,footprintRowTicks}){const r=emptyResult(),buy=new Float64Array(bars.length).fill(NaN),sell=buy.slice();
+    const step=imbalanceRowTicks(inputs.rowTicks,footprintRowTicks,symbol);
+    bars.forEach((b,i)=>{if(b.flowCoverage==='unavailable'||!b.fp?.length)return;
+      const rows=new Map(groupPriceRows(b.fp,step).map(([key,s,a])=>[key,[s,a]]));buy[i]=sell[i]=0;
+      for(const key of rows.keys()){const hit=rowImbalance(rows,key,step,inputs.ratio,inputs.minimum);if(hit.buy)buy[i]++;if(hit.sell)sell[i]--;}});
     r.plots.push({id:'buy',title:'Buy imbalances',type:'histogram',values:buy,color:'#d97757'},{id:'sell',title:'Sell imbalances',type:'histogram',values:sell,color:'#cecece'});return r;}
 };
