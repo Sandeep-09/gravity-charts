@@ -1,10 +1,12 @@
 // The user's scripts: where they are kept, the templates, and how one becomes an indicator on the chart.
 import { loadRegistry, registry, registrySource } from '../../chart/indicators.js';
-import { lowerBound, store } from '../../util.js';
+import { lowerBound, store, symbolMeta } from '../../util.js';
 import { Sandbox, cleanResult, plainBars } from './sandbox.js';
+import { createBroker } from './broker.js';
 
 const KEY = 'userScripts', MAX_CODE = 100000, MAX_SCRIPTS = 100, MAX_BARS = 20000;
-export const KINDS = ['indicator'];
+export const KINDS = ['indicator', 'strategy'];
+export const newSandbox = () => new Sandbox({ broker: String(createBroker) });
 
 export const TEMPLATES = [
   { name: 'Average line', kind: 'indicator', pane: 'price', code: `// One line on the price: the average close.
@@ -38,17 +40,49 @@ for (let i = 0; i < bars.length; i++) {
   if (down[i]) mark(i, 'Down', { color: 'down' });
 }
 ` },
+  { name: 'Crossing strategy', kind: 'strategy', pane: 'price', code: `// Buys when the fast average crosses above the slow one, sells short on the way down.
+// onBar runs after each finished bar. Its orders fill on the next bar.
+const fast = ema(close, input('Fast', 9, { min: 1, max: 200, step: 1 }));
+const slow = ema(close, input('Slow', 21, { min: 2, max: 500, step: 1 }));
+const up = crossOver(fast, slow), down = crossUnder(fast, slow);
+plot('Fast', fast, { color: 'line1' });
+plot('Slow', slow, { color: 'line2' });
+onBar(i => {
+  if (up[i] && account.position <= 0) { exit(); buy(); }
+  if (down[i] && account.position >= 0) { exit(); sell(); }
+});
+` },
+  { name: 'Breakout strategy', kind: 'strategy', pane: 'price', code: `// Buys above the highest high, with a stop loss and a target measured in average ranges.
+const length = input('Length', 20, { min: 2, max: 500, step: 1 });
+const risk = input('Stop in ranges', 2, { min: 0.1, max: 20, step: 0.1 });
+const reward = input('Target in ranges', 3, { min: 0.1, max: 50, step: 0.1 });
+const top = highest(high, length), range = atr(length);
+plot('Highest high', top, { color: 'line2' });
+onBar(i => {
+  if (account.position || !(range[i] > 0)) return;
+  const entry = top[i] + tick;
+  buy({ stop: entry, stopLoss: entry - risk * range[i], takeProfit: entry + reward * range[i] });
+});
+` },
   { name: 'Empty script', kind: 'indicator', pane: 'price', code: `// bars, open, high, low, close, volume, buyVolume, sellVolume and time hold one entry a bar.
 plot('Close', close);
 ` },
 ];
 
 const makeId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const between = (v, d, lo, hi) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, +v)) : d);
+/** Account settings of a strategy test. */
+export function cleanTest(t = {}) {
+  t = t && typeof t === 'object' ? t : {}; const type = ['fixed', 'percent', 'cash'].includes(t.sizeType) ? t.sizeType : 'fixed';
+  return { equity: between(t.equity, 100000, 1, 1e12), sizeType: type, size: between(t.size, type === 'percent' ? 10 : type === 'cash' ? 10000 : 1, 1e-6, 1e12), commission: between(t.commission, 0, 0, 1e6), commissionPct: between(t.commissionPct, 0, 0, 100), slippage: between(t.slippage, 1, 0, 10000) };
+}
+/** What the simulator needs to know about the account and the symbol. */
+export const brokerOptions = (test, meta, tick) => ({ equity: test.equity, sizing: { type: test.sizeType, value: test.size }, commission: test.commission, commissionPct: test.commissionPct, slippage: test.slippage, tick, pointValue: +meta?.pointValue || 1 });
 /** A script as stored, or null. Everything read from a file or from storage passes here. */
 export function cleanScript(s) {
   if (!s || typeof s !== 'object' || typeof s.code !== 'string' || s.code.length > MAX_CODE) return null;
   return { id: typeof s.id === 'string' && /^[a-z0-9]{4,24}$/.test(s.id) ? s.id : makeId(), name: (typeof s.name === 'string' && s.name.trim().slice(0, 60)) || 'My script', kind: KINDS.includes(s.kind) ? s.kind : 'indicator', pane: s.pane === 'own' ? 'own' : 'price', code: s.code,
-    inputs: cleanResult({ inputs: s.inputs, plots: [], logs: [] }, []).inputs, updated: Number.isFinite(s.updated) ? s.updated : 0 };
+    inputs: cleanResult({ inputs: s.inputs, plots: [], logs: [] }, []).inputs, updated: Number.isFinite(s.updated) ? s.updated : 0, ...(s.kind === 'strategy' ? { test: cleanTest(s.test) } : {}) };
 }
 export const exportScripts = scripts => JSON.stringify({ kind: 'gravity-scripts', version: 1, scripts }, null, 2);
 export function parseScripts(text) {
@@ -67,7 +101,7 @@ export function fitResult(run, bars) {
 const signature = bars => { const b = bars[bars.length - 1]; return [bars.length, bars[0].t, b.t, b.o, b.h, b.l, b.c, b.v].join(); };
 
 export class Scripts {
-  constructor({ storage = store, sandbox = () => new Sandbox() } = {}) { this.storage = storage; this.sandbox = sandbox; this.live = new Map(); this.list = this.read(); }
+  constructor({ storage = store, sandbox = newSandbox } = {}) { this.storage = storage; this.sandbox = sandbox; this.live = new Map(); this.list = this.read(); }
   read() { const v = this.storage.get(KEY, []); return (Array.isArray(v) ? v : []).map(cleanScript).filter(Boolean).slice(0, MAX_SCRIPTS); }
   write() { if (this.storage.set(KEY, this.list) === false) throw new Error('This browser could not store the script. Export it to keep it.'); }
   get(id) { return this.list.find(s => s.id === id); }
@@ -98,7 +132,7 @@ export class Scripts {
       if (wait > 0) { if (!e.timer) e.timer = setTimeout(() => { e.timer = 0; this.refresh(id); }, wait); }
       else {
         e.busy = true; const own = plainBars(bars);
-        live.box.run({ code: s.code, kind: s.kind, inputs: ctx.inputs, bars: own, tick: ctx.tick, symbol: ctx.symbol, tf: ctx.chartTf }).then(({ result, ms }) => {
+        live.box.run({ code: s.code, kind: s.kind, inputs: ctx.inputs, bars: own, tick: ctx.tick, symbol: ctx.symbol, tf: ctx.chartTf, broker: s.test && brokerOptions(s.test, symbolMeta(ctx.symbol), ctx.tick) }).then(({ result, ms }) => {
           const last = own[own.length - 1]; e.run = { result: cleanResult(result, own).result, count: own.length, firstT: own[0].t, lastT: last.t, lastV: last.v ?? 0 }; e.sig = sig; e.error = null; e.next = Date.now() + Math.max(250, ms * 4);
         }, err => { e.error = err.message; e.stopped = /^Stopped/.test(err.message); e.errorAt = `${own.length},${own[0].t}`; }).then(() => { e.busy = false; if (live.runs.get(key) === e) this.refresh(id); });
       }

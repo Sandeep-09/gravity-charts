@@ -3,6 +3,7 @@
 //   - a content policy that allows no connection of any kind, so there is no way to send or load anything.
 // Nothing in the page compiles script text. When a script runs too long the whole frame is thrown away.
 import { runtime } from './runtime.js';
+import { cleanAccount, tradeMarks } from './report.js';
 
 export const POLICY = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'";
 export const LIMITS = { run: 2000, check: 6000, profile: 5000, start: 5000 };
@@ -70,8 +71,9 @@ export function cleanResult(r, bars) {
     return { id: 'p' + k, title, type: p.type === 'histogram' ? 'histogram' : 'line', color: color(p.color, `theme:line${k % 8 + 1}`), width: Math.min(6, Math.max(.5, num(p.width) || 1.5)), values };
   });
   const shapes = list(r.marks, 2000).flatMap(m => { const b = m && Number.isInteger(m.i) ? bars[m.i] : null; return b ? [{ kind: 'label', i: m.i, t: b.t, price: m.above ? b.h : b.l, position: m.above ? 'above' : 'below', text: words(m.text, 40), color: color(m.color, 'theme:text') }] : []; });
-  if (!plots.length && !shapes.length && !r.account) warn.push('Nothing is drawn. Use plot() or mark().');
+  const account = cleanAccount(r.account, bars); if (account) { shapes.push(...tradeMarks(account, bars)); if (!account.fills.length) warn.push('The strategy made no trades on these bars.'); }
+  if (!plots.length && !shapes.length && !account) warn.push('Nothing is drawn. Use plot() or mark().');
   const levels = list(r.levels, 50).filter(l => l && Number.isFinite(l.value)).map(l => ({ value: l.value, color: color(l.color, 'theme:muted/45') }));
-  return { inputs, logs: list(r.logs, 200).map(l => words(l, 1000)), dropped: Math.max(0, num(r.dropped) || 0), result: { plots, shapes, levels }, warnings: warn, account: r.account || null };
+  return { inputs, logs: list(r.logs, 200).map(l => words(l, 1000)), dropped: Math.max(0, num(r.dropped) || 0), result: { plots, shapes, levels }, warnings: warn, account };
 }
 export const plainBars = bars => bars.map(b => ({ t: b.t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, bv: b.bv, sv: b.sv }));

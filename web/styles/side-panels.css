@@ -156,3 +156,21 @@
 .ed-help { margin: 0; padding: 10px 12px; font-size: 11.5px; line-height: 1.5; }
 .ed-help dt { font-family: ui-monospace, Menlo, monospace; color: var(--text-hi); }
 .ed-help dd { margin: 0 0 8px; color: var(--text-muted); }
+.ed-set { flex: none; padding: 8px 12px 0; font-size: 11.5px; }
+.ed-set summary { min-height: 24px; color: var(--text-warm-sub); cursor: pointer; }
+.ed-set form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; padding-top: 4px; }
+.ed-set label { display: grid; gap: 3px; color: var(--text-muted); font-size: 11px; }
+.ed-res { display: flex; flex-direction: column; gap: 9px; padding: 10px 12px; }
+.ed-net { display: flex; align-items: baseline; gap: 10px; }
+.ed-net b { font-size: 18px; color: var(--text-hi); }
+.ed-net b.up { color: var(--up); }
+.ed-net b.down { color: var(--down); }
+.ed-net span { color: var(--text-muted); }
+.ed-eq { width: 100%; height: 70px; }
+.ed-eq polyline { fill: none; stroke: var(--up); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.ed-eq line { stroke: var(--border-strong); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.ed-res dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12px; }
+.ed-res dt { color: var(--text-muted); }
+.ed-res dd { margin: 0; text-align: right; color: var(--text-hi); }
+.ed-res caption { text-align: left; }
+.ed-res td button { min-height: 20px; padding: 0; color: var(--text); text-decoration: underline; text-decoration-color: var(--border-strong); }
