@@ -70,7 +70,7 @@ import { volatilityRangeIndicators } from "./volatility-range.js";
 
 const LIST = [
   sun, sunMain, sunGuide,
-  zigzag, pivots, sdZones, ...timeframeStudies.map(withTimeframe),
+  zigzag, pivots, sdZones, ...timeframeStudies,
   // order flow
   cvd, volumeDelta, vwap, barStats, bigTrades, volumeBubbles,
   tpo, sessionTpo, initialBalance, previousSession, niftyMarketProfile, deltaPercent, sessionDelta, footprintPoc, footprintImbalances, ...optionIndicators,
@@ -93,7 +93,7 @@ function wrap(def) {
   });
 }
 
-export const INDICATORS = Object.freeze(Object.fromEntries(LIST.map((d) => [d.id, wrap(d)])));
+export const INDICATORS = Object.freeze(Object.fromEntries(LIST.map((d) => [d.id, wrap(withTimeframe(d))])));
 
 /** Default inputs of an indicator, e.g. for a settings form. */
 export const defaultInputs = (id) => resolveInputs(INDICATORS[id], {});

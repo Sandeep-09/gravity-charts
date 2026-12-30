@@ -1,7 +1,12 @@
+import { MergedBar } from '../../data/intervals/bars.js';
 import { barTime } from '../../util.js';
 import { emptyResult, inp } from './common.js';
 
-const frames = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600 };
+const frames = { '1m': 60, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '2h': 7200, '4h': 14400, '1D': 86400 };
+
+export function calculationFrame(inputs, chartTf) {
+  return frames[inputs?.timeframe] || chartTf;
+}
 
 export function withTimeframe(def) {
   return {
@@ -33,14 +38,10 @@ function computeHigherTimeframe(def, ctx, tf) {
     if (start === firstBucket && bars[0].t !== start) continue;
     if (bucket !== start) {
       bucket = start;
-      current = { t: start, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v };
+      current = [];
       source.push(current);
-    } else {
-      current.h = Math.max(current.h, b.h);
-      current.l = Math.min(current.l, b.l);
-      current.c = b.c;
-      current.v += b.v;
     }
+    current.push(b);
     const last = i === bars.length - 1;
     const observedThrough = last ? Math.min(b.t + step, ctx.asOf ?? b.t) : b.t + step;
     const closed = observedThrough >= start + interval;
@@ -48,7 +49,16 @@ function computeHigherTimeframe(def, ctx, tf) {
     indices[i] = index;
     if (index >= 0 && firstVisible[index] == null) firstVisible[index] = i;
   }
-  if (!source.length) return emptyResult();
+  // Do not let a forming candle influence confirmed shapes, pivots or last-value tables.
+  if (source.length && firstVisible[source.length - 1] == null) source.pop();
+  if (!source.length) return { ...emptyResult(), status: 'Waiting for a complete calculation interval' };
+  for (let i = 0; i < source.length; i++) {
+    const parts = source[i], bar = new MergedBar(barTime(parts[0].t, tf, symbol)).set(parts);
+    bar.cvo = parts[0].cvo;
+    bar.cvd = parts.at(-1).cvd;
+    source[i] = bar;
+  }
+  bucket = source.at(-1).t;
   const result = def.compute({ ...ctx, bars: source, chartTf: tf });
   const expand = (values) => Array.from(indices, i => i < 0 ? undefined : values[i]);
   const expandValues = (values) => Float64Array.from(indices, i => i < 0 ? NaN : values[i]);
@@ -73,9 +83,23 @@ function computeHigherTimeframe(def, ctx, tf) {
     if (f.extColors) f.extColors = future(f.colors, f.extColors);
     if (f.colors) f.colors = expand(f.colors);
   }
-  result.shapes = result.shapes.filter(s => firstVisible[s.i] != null).map(s => {
-    const i = firstVisible[s.i];
-    return { ...s, i, t: bars[i].t };
+  for (const row of result.rows || []) {
+    row.values = expand(row.values);
+    if (row.colors) row.colors = expand(row.colors);
+  }
+  const byTime = new Map(source.map((bar, i) => [bar.t, firstVisible[i]]));
+  result.shapes = result.shapes.flatMap(s => {
+    const i = s.i == null ? byTime.get(s.t) : firstVisible[s.i];
+    if (i == null) return [];
+    const out = { ...s, t: bars[i].t };
+    if (s.i != null) out.i = i;
+    if (s.i2 != null || s.t2 != null) {
+      const end = s.i2 == null ? byTime.get(s.t2) : firstVisible[s.i2];
+      if (end == null) return [];
+      out.t2 = bars[end].t;
+      if (s.i2 != null) out.i2 = end;
+    }
+    return [out];
   });
   return result;
 }

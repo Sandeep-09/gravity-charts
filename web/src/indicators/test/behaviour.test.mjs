@@ -162,3 +162,16 @@ test('recorded daily pivots use prior OHLC even if the chart starts mid-session'
   const result = run('pivots', { bars, dailyBars, inputs: { pivotTimeframe: 'Daily', pivotSource: 'Recorded daily candles' } });
   assert.equal(result.shapes.find(s => s.kind === 'line').price, 105);
 });
+
+test('all built-in studies accept calculation frames and return chart-aligned arrays', () => {
+  const bars = Array.from({length: 151}, (_, i) => ({...bar(i*M, 100+i), bv: 3, sv: 1, fp: [[400+i, 1, 3]]}));
+  for (const [id, def] of Object.entries(INDICATORS)) {
+    assert.ok(def.inputs.some(x => x.name === 'timeframe'), id);
+    const result = run(id, {bars, chartTf:60, inputs:{timeframe:'5m'}});
+    for (const part of [...result.plots, ...(result.rows || [])]) assert.equal(part.values.length, bars.length, id);
+  }
+  const delta = run('delta', {bars, chartTf:60, inputs:{timeframe:'5m'}}).plots[0].values;
+  assert.ok(Number.isNaN(delta[3]));
+  assert.equal(delta[4], 10);
+  assert.equal(delta[5], 10);
+});

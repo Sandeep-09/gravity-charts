@@ -1,3 +1,4 @@
+import { calculationFrame } from '../indicators/lib/timeframe.js';
 import { isPreviousColors } from './color-presets.js';
 import { previousStatsColor } from './previous-colors.js';
 import { statsRanges,statsColor,statsTextColor } from './stats-colors.js';
@@ -130,7 +131,7 @@ export class IndicatorSet {
       const htf = supported && ind.def.needs?.includes('htfBars') && ind.def.zoneFrames ? this.sources.htfBars(symbol, [...new Set(ind.def.zoneFrames(ind.inputs, ch.s.tf).map(ind.def.zoneSourceTf || (x => x)))]) : null;
       const daily = ind.id === 'pivots' && ind.inputs.pivotSource === 'Recorded daily candles'
         ? this.sources.pivotHistory(symbol, bars.at(-1).t, ch.s.tf, ind.inputs) : null;
-      const entryMinutes = ind.def.entryMinutes?.(this.sources, bars, ch.s.tf, symbol, a, b);
+      const entryMinutes = ind.def.entryMinutes?.(this.sources, bars, calculationFrame(ind.inputs, ch.s.tf), symbol, a, b);
       ind.result = ind.def.compute({ bars, entryMinutes, inputs: resolveInputColors(ind.def, ind.inputs), tick: ch.tick, trades, symbol, chartTf: ch.s.tf, asOf: ch.sym.lastTs,
         footprintRowTicks: studyInputs(ch.s, 'footprint').rowTicks, // in ticks; 0 = auto, which regroups with zoom
         htfBars: htf?.bars, dailyBars: daily?.value?.bars,
