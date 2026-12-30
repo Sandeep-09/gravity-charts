@@ -55,47 +55,26 @@ Status: **approved by the owner on 2026-12-30**, all batches. X1 to X5 stay excl
 - Order-by-order research: done, M rows. Indicator audit: done, I rows.
 - Owner approved the list on 2026-12-30.
 
-### Progress
-A row is done only after its tests, the full `npm test` and a browser check pass on `feat/kira-upgrade`.
+### Progress, 2026-12-31
+All seven batches are built on `c2/takeover`, except the rows under "Not built". Helpers' work was ported by patch from the private snapshot repo; its branches are never merged here.
+Checked: full `npm test`, the browser smoke test on made-up data, and one recorded New York morning (NQ 31 minutes, GC 116 minutes) through the real server on a Mac.
+Not checked: a live session, NSE thresholds, audible sound, OS notifications.
 
-| Work | Branch | Owns | Status |
-|---|---|---|---|
-| I1, I2, I3, I5 | `c2/calc` | lib/math.js, parity-trend.js, market-profile.js, data/hub.js | merged with the Cloud 10/20 VWAP and session CVD follow-up, 938 tests pass; live chart CVD total in hub.js still starts mid-session; check against recorded data and in a browser pending |
-| I4, I6, I7 | `c2/flow` | flow-studies.js, trades.js, parity-flow.js, chart/orderflow.js | merged, 874 tests pass; I6 label and footprint row size link done in `c2/settings`; browser check pending |
-| I10, I11, theme base for I8 | `c2/settings` | main.js, chart/indicators.js, chart/legend.js, chart/theme.js, app.css | merged, 971 tests and the browser check pass |
-| M1 with rules for M2, M3, M8, M12 | `c2/mbo` | new server modules, server.js | merged, 1017 tests pass; synthetic data only, thresholds need real NQ and GC sessions; engine is on by default (`GC_MBO=0` turns it off), so decide per server before a deploy |
-| I8 colour sweep, I9 | after the first three merge | indicator files | waiting |
-| M4, M5, M6, M7, M10, M11, M13 server side | `c2/mbo2` | server/*, CONTRACT.md | merged, 1045 tests pass; synthetic data only; stop runs off until checked on a recording |
-| P9 to P14, P16, P35 | `c2/panels` | new panel modules | in progress |
-| P25, P26, P40 | `c2/trade` | new paper and options modules | in progress |
+| Rows | State |
+|---|---|
+| I1 to I13, I15 to I19 | built |
+| M1 to M3, M5 to M13 | built. Level 3 alerts are off until switched on |
+| M4 stop runs | built, off. The recorded half hour had 5 runs and none started at a new extreme, so the guess is not supported yet |
+| M11 strong levels | now 8 orders instead of 20, which marked nothing on the recording |
+| P1 to P28, P30, P31, P33, P35 to P42, P44 to P50 | built |
+| P25 options | 31 indicators and the finder are built. They need a chain source: `GC_OPT_FETCH=1` turns on delayed CBOE data, off by default |
+| P29 status bar | built without settlement close and back-adjust |
 
-### Split of D01 to D20 (reassigned 2026-12-30)
-Briefs: `docs/tasks/D01` to `D20` in the private snapshot repo `gravity-charts-devin`, base commit made from `cc00028`. Strategies, server code and recorded data were left out. Plan limit: 10 sessions at once. On 2026-12-30 all ten paused because the linked ChatGPT plan reached its limit for other apps; the account's cloud credit does not pay for models. The owner then moved the 20 tasks: 6 to Astra, 6 to Neon, 8 here. The Devin sessions stay paused. Each task returns one pull request; review, test and port it here by hand. Never merge the snapshot over this repo: files were removed from it.
-
-| Task | Rows | State |
-|---|---|---|
-| D01 | P18, M8, P36 | GPT-6.3 Astra medium on kira, started |
-| D02 | P19 | GPT-6.3 Astra medium on kira, started |
-| D03 | P20 | GPT-6.3 Astra medium on kira, started |
-| D04 | P21 | GPT-6.3 Astra medium on kira, started |
-| D05 | M2, M3, M9, M12 (browser), M13 helpers | GPT-6.3 Astra medium on kira, started |
-| D06 | P22 | GPT-6.3 Astra medium on kira, started |
-| D07 | P23 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
-| D08 | P24 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
-| D09 | P1, P4, P37, P45, P50 | here, `c2/types` |
-| D10 | P2, P3, P44, live CVD total | here, `c2/intervals` |
-| D11 | P7, P27, P47 guides | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
-| D12 | P5, P6, P8, P29, P30, P39, P48 | here, `c2/layouts` |
-| D13 | P28 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
-| D14 | P31 | here, `c2/drawings` |
-| D15 | I15, I19 | here, `c2/volstats` |
-| D16 | I16, I17 | here, `c2/trend` |
-| D17 | I18 | here, `c2/flow2` |
-| D18 | I8, I9, I12 | here, `c2/indtheme` |
-| D19 | P15, P33, P38, P41 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
-| D20 | P17, P42 | Gemini 4 Neon xhigh, "open" agent on kira, handed over |
-
-Stays here: M4 to M7, M10, M11 and the rest of M13 (server work), P9 to P14, P16, P25, P26, P35, P40, P46, P49 (older builds on this Mac or server work), I13, I14 (private strategies, recorded data), P32, P34, P43 (outside data or service).
+### Not built
+- P29: settlement close and back-adjust. The feed has no settlement prices.
+- P32, P43: calendar and earnings accept a local import only. No free live source was found.
+- P34: no posting to chat apps, only share and copy.
+- I14: not finished. Cloud V1, V2 and T5 start VWAP at the first loaded bar and use their own imbalance rule. Correcting that changes signals, so the owner decides. MomenTrade is not checked against recorded sessions.
 
 "Reference app" is the charting site the owner asked us to match. Site notes stay outside Git. We rebuild behaviour with original code, names and artwork.
 
@@ -186,7 +165,7 @@ Checked on Kira's own recordings, read only. Every trade carries both the restin
 | M8 | Pulling and stacking | Size added or cancelled per price over 1, 5 or 30 s, with trades removed first | exact | estimate from size changes |
 | M9 | Absorption zones | Heavy one-sided volume, little price movement, resting size holds or refills | yes | trades and size only |
 | M10 | Large-order tracker | Large orders appearing, moving or being pulled | yes | large levels only |
-| M11 | Strong levels. Starting values to tune: 20 orders, oldest at least 60 s, held 30 s, three times the usual size, three marks a side | Many orders resting for a long time at one price, marked on DOM and axis | yes | off |
+| M11 | Strong levels. Starting values: 8 orders (was 20), oldest at least 60 s, held 30 s, three times the usual size, three marks a side | Many orders resting for a long time at one price, marked on DOM and axis | yes | off |
 | M12 | Big trades by true order | Join fills by aggressor ID; split iceberg fills from ordinary ones | yes | unchanged |
 | M13 | Alerts on M2, M3, M8, M9, M10 | Uses the current alert and sound system | yes | where the row is on |
 

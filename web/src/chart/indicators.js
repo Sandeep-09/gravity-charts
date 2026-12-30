@@ -257,11 +257,6 @@ export class IndicatorSet {
     if (r.board) drawBoard(ch, ctx, p, r.board);
     if (r.profiles) drawMarketProfiles(ch,ctx,p,r,a,b);
     if (r.optionsProfile) drawOptionsProfile(ch,ctx,p,r);
-    if (r.status && (ind.inputs.timeframe || ind.id === 'pivots' || (r.profiles && !r.profiles.length) || (ind.def.needs?.includes('options') && !r.optionsProfile))) {
-      const ordinal = this.list.filter(x=>this.shown(x) && x.def.needs?.some(n=>n==='options'||n==='sessionBars')).indexOf(ind);
-      ctx.font=font(11); ctx.fillStyle=T.text2; ctx.textBaseline='top';
-      ctx.fillText(`${ind.def.title}: ${r.status}`,10,p.top+72+Math.max(0,ordinal)*15,Math.max(50,ch.plotW-20));
-    }
     const plots = r.plots || [];
     const byId = new Map();
     plots.forEach((pl, k) => byId.set(pl.id, { pl, off: n - (pl.values ? pl.values.length : n), k }));
