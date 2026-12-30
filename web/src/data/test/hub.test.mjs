@@ -33,7 +33,7 @@ const socket = () => sockets[sockets.length - 1];
 const warn = console.warn;
 const quietly = (t) => { console.warn = () => {}; t.after(() => { console.warn = warn; }); };
 
-const T = NOW - 10 * MIN;
+const T = Date.UTC(2026, 9, 20, 22, 0); // the current session's open, 18:00 in New York
 const bar = (i, o, h, l, c, bv, sv, fp = []) => ({ t: T + i * MIN, o, h, l, c, v: bv + sv, bv, sv, n: 1, fp });
 const trade = (ts, price, size, side, oid) => [ts, price, size, side, null, oid];
 const live = (...data) => socket().frame({ ch: 'trades', symbol: 'NQZ6', data });
@@ -156,8 +156,12 @@ test('series: cumulative delta restarts at the session open and is blank without
   const open = Date.UTC(2026, 9, 20, 22, 0); // 18:00 New York
   const at = (i, over) => ({ ...bar(0, 1, 1, 1, 1, 5, 2), t: open + i * MIN, ...over });
   const s = await series(t, { bars: [at(-2), at(-1), at(0), at(1, { flowCoverage: 'unavailable' }), at(2)], trades: [trade(open + 2 * MIN, 1, 5, 1, 'x')] });
-  assert.deepEqual(s.bars.slice(0, 3).map((b) => [b.cvo, b.cvd]), [[0, 3], [3, 6], [0, 3]]);
+  assert.ok(s.bars.slice(0, 2).every((b) => Number.isNaN(b.cvo) && Number.isNaN(b.cvd)), 'the open of the first session is not loaded');
+  assert.deepEqual([s.bars[2].cvo, s.bars[2].cvd], [0, 3]);
   assert.ok(Number.isNaN(s.bars[3].cvd));
+  assert.deepEqual([s.bars[4].cvo, s.bars[4].cvd], [3, 8], 'the total carries on after a bar without flow');
+  live(trade(open + 3 * MIN, 1, 4, -1, 'y'));
+  assert.deepEqual([s.bars[5].cvo, s.bars[5].cvd], [8, 4]);
 });
 
 test('resync after a reconnect replaces the tail, keeps older bars and adds what was missed', async (t) => {
@@ -209,7 +213,8 @@ test('older pages are prepended once; an empty page pauses paging for a minute',
   await Promise.all([s.loadMore(), s.loadMore()]);
   assert.deepEqual(added, [2], 'the overlapping bar is dropped and the second call waits');
   assert.deepEqual(s.bars.map((b) => (b.t - T) / MIN), [-2, -1, 0, 1, 2]);
-  assert.equal(s.bars[2].cvd, 1 + 1 + 2);
+  assert.ok(Number.isNaN(s.bars[0].cvd), 'the previous session is loaded from its last minutes only');
+  assert.equal(s.bars[2].cvd, 2);
   await s.loadMore();
   assert.equal(s.hasMore, false);
   calls = []; await s.loadMore();
