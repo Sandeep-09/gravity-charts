@@ -50,6 +50,11 @@ The Stocks group alert services on Kira stay stopped.
 
 Status: **approved by the owner on 2026-12-30**, all batches. X1 to X5 stay excluded. Nothing is pushed, deployed or restarted without a separate yes.
 
+### Audit coverage
+- Reference app: read end to end on 2026-12-30 in five passes: all 296 guide pages, chart, ladder, options, replay, layouts, editor, news, screener, markets and settings pages. Free plan only, so paid order-by-order marks and tape mode were read from the guide, not seen working. Findings are the P rows; raw notes stay outside Git.
+- Order-by-order research: done, M rows. Indicator audit: done, I rows.
+- Owner approved the list on 2026-12-30.
+
 ### Progress
 A row is done only after its tests, the full `npm test` and a browser check pass on `feat/kira-upgrade`.
 
@@ -60,22 +65,25 @@ A row is done only after its tests, the full `npm test` and a browser check pass
 | I10, I11, theme base for I8 | `c2/settings` | main.js, chart/indicators.js, chart/legend.js, chart/theme.js, app.css | merged, 971 tests and the browser check pass |
 | M1 with rules for M2, M3, M8, M12 | `c2/mbo` | new server modules, server.js | merged, 1017 tests pass; synthetic data only, thresholds need real NQ and GC sessions; engine is on by default (`GC_MBO=0` turns it off), so decide per server before a deploy |
 | I8 colour sweep, I9 | after the first three merge | indicator files | waiting |
+| M4, M5, M6, M7, M10, M11, M13 server side | `c2/mbo2` | server/*, CONTRACT.md | in progress |
+| P9 to P14, P16, P35 | `c2/panels` | new panel modules | in progress |
+| P25, P26, P40 | `c2/trade` | new paper and options modules | in progress |
 
 ### Outside sessions (Devin)
-Briefs: `docs/tasks/D01` to `D20` in the private snapshot repo `gravity-charts-devin`, base commit made from `cc00028`. Strategies, server code and recorded data were left out. Plan limit: 10 sessions at once. Each task returns one pull request; review, test and port it here by hand. Never merge the snapshot over this repo: files were removed from it.
+Briefs: `docs/tasks/D01` to `D20` in the private snapshot repo `gravity-charts-devin`, base commit made from `cc00028`. Strategies, server code and recorded data were left out. Plan limit: 10 sessions at once. On 2026-12-30 all ten paused because the linked ChatGPT plan reached its limit for other apps; the account's cloud credit does not pay for models. Waiting for the owner to choose a plan. Each task returns one pull request; review, test and port it here by hand. Never merge the snapshot over this repo: files were removed from it.
 
 | Task | Rows | State |
 |---|---|---|
-| D01 | P18, M8, P36 | started, session 2371fb4231964475b9ed36d5ed2ccf7f |
-| D02 | P19 | started, session 4cef07c78da6446ea8d0d7916c0d7866 |
-| D03 | P20 | started, session 886a7e2be7824bb2945d0078d5167542 |
-| D04 | P21 | started, session 3954399aa8dc4c4b826c2cac1e59a8b8 |
-| D05 | M2, M3, M9, M12 (browser), M13 helpers | started, session 77fd3cea49b94a2d9b72643f30b403eb |
-| D06 | P22 | started, session cbca43d336e843c2bc2a7da759ae61e0 |
-| D07 | P23 | started, session bea9e78abc0d4e52ac197b4601000691 |
-| D08 | P24 | started, session 871011bab6f145eea533fd60b5a33da1 |
-| D09 | P1, P4, P37, P45, P50 | started, session aa68c97af05e4a1ebf40b3eddfc40cee |
-| D10 | P2, P3, P44, live CVD total | started, session c878782080484cc89fdda2a2c5737b94 |
+| D01 | P18, M8, P36 | paused about 4 min in, no pull request, session 2371fb4231964475b9ed36d5ed2ccf7f |
+| D02 | P19 | paused about 4 min in, no pull request, session 4cef07c78da6446ea8d0d7916c0d7866 |
+| D03 | P20 | paused about 4 min in, no pull request, session 886a7e2be7824bb2945d0078d5167542 |
+| D04 | P21 | paused about 4 min in, no pull request, session 3954399aa8dc4c4b826c2cac1e59a8b8 |
+| D05 | M2, M3, M9, M12 (browser), M13 helpers | paused about 4 min in, no pull request, session 77fd3cea49b94a2d9b72643f30b403eb |
+| D06 | P22 | paused about 4 min in, no pull request, session cbca43d336e843c2bc2a7da759ae61e0 |
+| D07 | P23 | paused about 4 min in, no pull request, session bea9e78abc0d4e52ac197b4601000691 |
+| D08 | P24 | paused about 4 min in, no pull request, session 871011bab6f145eea533fd60b5a33da1 |
+| D09 | P1, P4, P37, P45, P50 | paused about 4 min in, no pull request, session aa68c97af05e4a1ebf40b3eddfc40cee |
+| D10 | P2, P3, P44, live CVD total | paused about 4 min in, no pull request, session c878782080484cc89fdda2a2c5737b94 |
 | D11 | P7, P27, P47 guides | queued: start when a slot frees |
 | D12 | P5, P6, P8, P29, P30, P39, P48 | queued: start when a slot frees |
 | D13 | P28 | queued: start when a slot frees |
