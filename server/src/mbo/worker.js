@@ -124,6 +124,7 @@ const OPS = {
   state: ({ sym }) => { const s = symbolStatus(sym); return { ready: s.ready, lastReset: s.lastReset, flow: flowNow(sym) }; },
   settings: ({ sym }) => settingsOf(sym),
   view: ({ sym, type, args }) => { const e = engineOf(sym); return e ? VIEWS[type](e, args) : { t: null, ready: false }; },
+  strong: ({ sym }) => { const e = engineOf(sym); return { t: e?.now || null, ready: !!e?.known, levels: e?.strong?.list(e.now) || [] }; },
   large: ({ sym }) => { const e = engineOf(sym); return { t: e?.now || null, ready: !!e?.known, orders: e?.large?.list() || [] }; },
   status: () => ({
     symbols: [...readers.keys(), ...estimators.keys()].map(symbolStatus), errors,

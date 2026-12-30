@@ -53,6 +53,17 @@ export const MBO_DEFAULTS = Object.freeze({
   estLargeMinSize: 0,
   estLargeMinLevels: 5,      // fewer levels than this say nothing about what is usual
 
+  // Strong levels
+  strongOn: 1,
+  strongMinOrders: 20,
+  strongMinAgeMs: 60000,     // the oldest order there rests at least this long
+  strongHoldMs: 30000,       // all tests passed without a break for this long
+  strongTimes: 3,            // size against the middle size of the levels on that side
+  strongMarks: 3,            // marks a side
+  strongTicks: 40,           // prices from the touch looked at
+  strongMinLevels: 5,
+  strongEvalMs: 1000,
+
   // Confidence
   lossyPenalty: 0.15,        // taken off while the recorder reports dropped updates
 });

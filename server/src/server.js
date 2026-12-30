@@ -519,6 +519,7 @@ async function api(req, res, url) {
       try { view = viewOf(type, raw, isDhan(sym)); } catch (e) { throw new HttpError(400, e.message); }
       return sendJson(req, res, 200, { ...head, ...await mbo.query('view', { sym, type, args: view.args }) });
     }
+    case '/api/mbo/strong':
     case '/api/mbo/large': {
       const sym = symParam(q), tool = url.pathname.slice('/api/mbo/'.length), { mode, reason } = mboCaps(sym)[tool], head = { symbol: sym, tick: tickOf(sym), mode, reason };
       return sendJson(req, res, 200, mode === 'unavailable' ? head : { ...head, ...await mbo.query(tool, { sym }) });

@@ -125,6 +125,7 @@ test('server: recorded lines become stored and live events; clients that do not 
   assert.deepEqual([q1.mode, q1.b[0].rows.map((r) => r.slice(0, 2)), q1.place.ahead], ['exact', [['BIG', 75], ['NEXT', 5]], 80]);
   assert.match((await a.get('/api/mbo/queue?symbol=NQ&place=3,398')).error, /side/);
   assert.ok(!asked.some((f) => f.view));
+  assert.deepEqual([(await a.get('/api/mbo/strong?symbol=NQ')).mode, (await a.get('/api/mbo/strong?symbol=NQ')).levels], ['exact', []]);
   assert.match(wrong.find((f) => f.ch === 'error').error, /kinds/);
 
   await until(() => plain.some((f) => f.ch === 'trades'), 'plain trades');

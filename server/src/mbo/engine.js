@@ -12,6 +12,7 @@
 import { FlowWindows, Fifo, columnRows } from './flow.js';
 import { LargeOrders } from './large.js';
 import { QueueLog } from './queue.js';
+import { StrongLevels } from './strong.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const dayOf = (t) => Math.floor(t / 86400e3);
@@ -31,6 +32,7 @@ export class MboEngine {
       if (rows.b.length || rows.a.length) onColumn({ t, ...rows });
     }));
     this.large = settings.largeOn ? new LargeOrders(settings, (e) => this.onEvent(e)) : null;
+    this.strong = settings.strongOn ? new StrongLevels(settings, (e) => this.onEvent(e)) : null;
     this.queueLog = new QueueLog(settings.queueLogMax);
     this._clear();
   }
@@ -56,6 +58,7 @@ export class MboEngine {
     if (ms > this.now) this.now = ms;
     this._finishAll();
     this.large?.clear(this.now);
+    this.strong?.clear(this.now);
     this.flow.flush();
     this._clear();
     this.flow.clear();
@@ -94,6 +97,7 @@ export class MboEngine {
     for (const [id, e] of this.early) { if (ms - e.t <= this.s.matchMs) break; this.early.delete(id); }
     this.flow.advance(ms);
     this.large?.flush(ms);
+    this.strong?.clock(this, ms);
   }
 
   // ---------------- book ----------------
