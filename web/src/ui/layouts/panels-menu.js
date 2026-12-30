@@ -7,6 +7,12 @@ import './panel-dock.js'; // registers the panels of ui/panels.js
 const place = (id, more) => { const e = panelEntry(id); if (e) registerPanel({ ...e, ...more }); };
 place('book', { group: 'Order flow', keywords: 'book depth level' });
 registerPanel({ id: 'dom', title: 'DOM ladder', icon: 'rows-3', group: 'Order flow', keywords: 'depth', on: app => app.state.panels.includes('book') && app.dock.get('book')?.mode === 'dom', run: app => app.openPanel('book', 'dom') });
+for (const [id, title, keywords] of [
+  ['mbo', 'Order flow marks', 'icebergs sweeps absorption joined orders'],
+  ['mboTools', 'Order book marks', 'strong levels filtered depth stop runs large orders'],
+]) registerPanel({ id, title, icon: 'layers', group: 'Order flow', keywords,
+  blocked: app => app.replay?.active ? 'Close replay to change live marks' : null,
+  run: app => app.active?.[id]?.openSettings() });
 place('tape', { group: 'Order flow', keywords: 'time and sales trades prints' });
 place('big', { group: 'Order flow', keywords: 'large' });
 place('watchlist', { group: 'Market', keywords: 'stocks symbols nse' });

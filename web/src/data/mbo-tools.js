@@ -85,7 +85,7 @@ export function createMboSource({
       const caps = await capabilities(symbol);
       if (stopped) return;
       const mbo = subscription(caps, options);
-      if (!Object.keys(mbo).length) return listen({ ...caps, ch: 'mbo', full: true });
+      if (caps.mode === 'unavailable' || (!options.base && !Object.keys(mbo).length)) return listen({ ...caps, ch: 'mbo', full: true });
       const id = JSON.stringify([symbol, mbo], (_, v) => v && typeof v === 'object' && !Array.isArray(v)
         ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
       stream = streams.get(id);
@@ -99,7 +99,7 @@ export function createMboSource({
           const current = await capabilities(symbol);
           if (!listeners.size) return;
           const args = subscription(current, mbo);
-          if (!Object.keys(args).length) return send({ ...current, ch: 'mbo', full: true });
+          if (current.mode === 'unavailable' || (!options.base && !Object.keys(args).length)) return send({ ...current, ch: 'mbo', full: true });
           const ws = stream.ws = socket();
           ws.onopen = () => {
             if (listeners.size) ws.send(JSON.stringify({ op: 'subscribe', symbol, channels: ['mbo'], mbo: args }));
@@ -123,7 +123,7 @@ export function createMboSource({
       }
       connect();
     }
-    if (!options.kinds?.length && !options.depth && !options.queue && !options.liquidity && !options.alerts) return () => {};
+    if (!options.base && !options.kinds?.length && !options.depth && !options.queue && !options.liquidity && !options.alerts) return () => {};
     start().catch(error => listen({ ch: 'error', reason: error.message }));
     return () => {
       if (stopped) return;

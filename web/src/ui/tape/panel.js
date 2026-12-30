@@ -116,7 +116,7 @@ export class TapeView {
 
   setRoot(root) {
     this.root = root;
-    this.sym = this.hub.sym(root);
+    this.sym = this.app.replay?.symFor?.(root) || this.hub.sym(root);
     this.manual = false;
     this.updatePause();
     this.bind();
@@ -134,7 +134,7 @@ export class TapeView {
     // The hub refreshes metadata periodically. Preserve keyboard focus when
     // prices change but the available choices stay the same.
     const choices = [...this.hub.symbols].map(([root, meta]) => [root, capabilities(meta).trades]);
-    const key = JSON.stringify([this.root, choices]);
+    const key = JSON.stringify([this.root, choices, !!this.app.replay?.active]);
     if (key === this.choiceKey) return;
     this.choiceKey = key;
     box.replaceChildren('Symbols');
@@ -143,7 +143,7 @@ export class TapeView {
       input.type = 'checkbox';
       input.style.accentColor = 'var(--up)';
       input.checked = root === this.root || this.options.extras.includes(root);
-      input.disabled = !available || root === this.root || !capabilities(this.sym.meta).trades;
+      input.disabled = this.app.replay?.active || !available || root === this.root || !capabilities(this.sym.meta).trades;
       input.onchange = () => {
         const extras = new Set(this.options.extras);
         if (input.checked) extras.add(root); else extras.delete(root);
@@ -163,7 +163,7 @@ export class TapeView {
     this.streams.clear();
     const selected = [this.sym];
     const extras = new Set();
-    if (capabilities(this.sym.meta).trades) {
+    if (!this.app.replay?.active && capabilities(this.sym.meta).trades) {
       for (const root of new Set(this.options.extras)) {
         const meta = this.hub.symbols.get(root);
         if (root === this.root || !meta || !capabilities(meta).trades) continue;
@@ -204,6 +204,7 @@ export class TapeView {
       for (const fill of sym.tape) stream.push(fill);
       this.streams.set(sym.root, stream);
       this.offs.push(sym.on('trades', batch => this.receive(stream, batch)));
+      if (this.app.replay?.active) this.offs.push(sym.on('tapeload', () => this.bind()));
     }
     this.rates = [];
     this.refresh();

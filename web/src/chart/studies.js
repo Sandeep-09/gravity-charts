@@ -1,3 +1,4 @@
+import { heatInputs } from './heatmap/controls.js';
 import { isDhanSymbol, symbolMeta } from '../util.js';
 import { isColorInput, resolveInputColors } from './theme-roles.js';
 import { chosenColors, mergeInputs } from './indicator-inputs.js';
@@ -57,7 +58,7 @@ export const STUDIES = [
   {
     id: 'heatmap', flag: 'heat', title: 'Order Book Heatmap', position: 'overlay',
     desc: 'Resting liquidity from the L3 book drawn behind the candles, one column per interval, with the best bid and ask lines.',
-    inputs: [num('sensitivity', 'Sensitivity', 1, 0.25, 4, 0.25), num('opacity', 'Opacity', 0.7, 0.1, 1, 0.05), bool('bestLines', 'Best bid / ask lines', true)],
+    inputs: [num('sensitivity', 'Sensitivity', 1, 0.25, 4, 0.25), num('opacity', 'Opacity', 0.7, 0.1, 1, 0.05), bool('bestLines', 'Best bid / ask lines', true), ...heatInputs],
   },
   {
     id: 'svp', flag: 'svp', title: 'Session Volume Profile', position: 'overlay', intervals: { max: 14400 },

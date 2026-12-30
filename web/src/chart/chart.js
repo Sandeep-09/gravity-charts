@@ -12,6 +12,9 @@ import { normalizeTfs, shownOn } from './indicator-visibility.js';
 import { applySnapshot, packInputs } from './indicator-inputs.js';
 import { drawBox } from './canvas-ui.js';
 import { presets } from '../data/indicator-presets.js';
+import { mountMbo } from './mbo/index.js';
+import { mountMboTools } from './mbo-tools/index.js';
+import { bindFootprintLens, drawFootprintOverlay } from './footprint-paint.js';
 import { HeatLayer } from './heatmap.js';
 import { IndicatorSet } from './indicators.js';
 import { Drawings } from './drawings.js';
@@ -100,6 +103,7 @@ export class Chart extends Emitter {
     this.el.append(this.layerBar);
     this.sessionProfile = new SessionProfileLayer(sessionProfiles, () => { this.invalidate(); this.legend.updateThrottled(); });
     this.lvnLayer = new LvnLayer(() => { this.invalidate(); this.legend.updateThrottled(); });
+    this.releaseLens = bindFootprintLens(this);
     this.bindInput();
     this.ro_ = new ResizeObserver(() => this.resize());
     this.ro_.observe(this.el);
@@ -111,7 +115,17 @@ export class Chart extends Emitter {
   get tick() { return this.sym.meta.tick; }
   get decimals() { return this.sym.meta.decimals; }
   get bars() { return this.series ? this.series.bars : []; }
-  get tfms() { return this.s.tf * 1000; }
+  get tfms() {
+    if (this.s.tf > 0) return this.s.tf * 1000;
+    // Tick/range bars have no fixed duration. Estimate only for projection beyond loaded bars.
+    const bars = this.series?.bars || [], count = Math.min(24, bars.length - 1);
+    const span = count > 0 && bars.at(-1).t - bars.at(-count - 1).t;
+    return span > 0 ? Math.max(1, Math.round(span / count)) : 1000;
+  }
+  slotMs(i) {
+    return typeof this.s.tf === 'string' && this.bars[i + 1]
+      ? Math.max(1, this.bars[i + 1].t - this.bars[i].t) : this.tfms;
+  }
 
   attach() {
     this.detach();
@@ -123,6 +137,10 @@ export class Chart extends Emitter {
     const w = this.W || this.el.getBoundingClientRect().width || 1200;
     hub.barsHint = Math.ceil(Math.max(200, w - AXIS_W) / this.spacing) + 60;
     this.series = hub.getSeries(root, this.s.tf);
+    this.mbo = mountMbo(this, this.app.mboSource);
+    this.mboTools = mountMboTools(this, null, {
+      source: this.app.mboSource, storageKey: 'mboTools.' + this.app.ws.id + '.' + this.app.ws.charts.indexOf(this.s)
+    });
     this.offs = [
       this.series.on('reset', () => this.onReset()),
       this.series.on('prepend', n => { this.inds.recompute(); this.applyKeptRange(); this.invalidate(); this.legend.update(); void n; }),
@@ -146,6 +164,7 @@ export class Chart extends Emitter {
     this.invalidate();
   }
   detach() {
+    this.mbo?.close(); this.mboTools?.close();
     this.compare?.sync(false);
     this.sessionProfile?.close();
     this.lvnLayer?.close();
@@ -154,7 +173,7 @@ export class Chart extends Emitter {
     if (this.series) { this.series.release(); this.series = null; }
     if (this.subRoot) { hub.unsubscribe(this.subRoot); this.subRoot = null; }
   }
-  destroy() { clearInterval(this.noteTimer); this.detach(); this.inds.close(); this.ro_.disconnect(); this.legend.destroy(); this.el.remove(); pending.delete(this); }
+  destroy() { this.releaseLens(); clearInterval(this.noteTimer); this.detach(); this.inds.close(); this.ro_.disconnect(); this.legend.destroy(); this.el.remove(); pending.delete(this); }
 
   // slim per-layer loading line + label (bars, tape, history, big trades, heatmap)
   updateLoading() {
@@ -221,7 +240,7 @@ export class Chart extends Emitter {
     this._keep = null;
     if (!this.s.keepRange || !this.bars.length || this.ro == null) return;
     this._keep = { from: this.timeAtX(0), to: this.lastInView() ? null : this.timeAtX(this.plotW) };
-    this.spacing = clamp(this.spacing * tf / this.s.tf, MIN_SPACING, MAX_SPACING); // sizes the first page of bars
+    if (tf > 0 && this.s.tf > 0) this.spacing = clamp(this.spacing * tf / this.s.tf, MIN_SPACING, MAX_SPACING); // sizes the first page of bars
   }
   applyKeptRange() {
     const k = this._keep, n = this.bars.length;
@@ -408,7 +427,7 @@ export class Chart extends Emitter {
   timeAtIdx(i) {
     const b = this.bars, n = b.length;
     if (!n) return Date.now();
-    if (i >= 0 && i < n) return b[Math.floor(i)].t + (i - Math.floor(i)) * this.tfms;
+    if (i >= 0 && i < n) return b[Math.floor(i)].t + (i - Math.floor(i)) * this.slotMs(Math.floor(i));
     if (i >= n) return b[n - 1].t + (i - (n - 1)) * this.tfms;
     return b[0].t + i * this.tfms;
   }
@@ -419,7 +438,7 @@ export class Chart extends Emitter {
     if (t >= b[n - 1].t) return n - 1 + (t - b[n - 1].t) / this.tfms;
     if (t < b[0].t) return (t - b[0].t) / this.tfms;
     let j = lowerBound(b, t + 1, x => x.t) - 1;
-    const f = Math.min(0.999, (t - b[j].t) / this.tfms);
+    const f = Math.min(0.999, (t - b[j].t) / this.slotMs(j));
     return j + f;
   }
   // x for an epoch time: left edge of the bar slot + fraction
@@ -578,6 +597,8 @@ export class Chart extends Emitter {
     ctx.save();
     ctx.beginPath(); ctx.rect(0, mp.top, pw, mp.h); ctx.clip();
     if (!hidePrice && (this.studyVis('heatmap') || this.s.type === 'heatmap')) upright(() => this.heat.draw(ctx, mp, a, b));
+    const marksPane = hidePrice || this.app.replay?.active ? null : mp;
+    this.mboTools?.depth(ctx, marksPane, a, b);
     this.drawSessionShade(ctx, mp, a, b);
     if (this.s.grid) this.drawGrid(ctx, mp);
     this.drawSessionMarks(ctx, a, b);
@@ -605,6 +626,7 @@ export class Chart extends Emitter {
     this.drawLevelLines(ctx, mp);
     if (hasLine(markMode(this.s, 'last'))) this.drawLastLine(ctx, mp);
     this.drawings.draw(ctx, mp);
+    if (marksPane) this.app.paper?.overlay.draw(this, ctx, mp);
     ctx.restore();
 
     // sub panes
@@ -618,6 +640,8 @@ export class Chart extends Emitter {
       ctx.restore();
     }
     this.space(ctx, true); this.drawPriceAxes(ctx); this.space(ctx);
+    this.mbo?.draw(ctx, marksPane, a, b);
+    if (marksPane) this.mboTools?.marks(ctx);
     this.drawTimeAxis(ctx, a, b);
     this.drawFrameLines();
     if (!timing.firstCandles && this.bars.length && this.app.active === this) timing.firstCandles = Math.round(performance.now());
@@ -968,6 +992,12 @@ export class Chart extends Emitter {
     this.space(ctx);
     if (this.paneDrop) this.drawPaneDrop(ctx, this.paneDrop);
     const m = this.mouse;
+    if (this.panes[0] && !this.inds.hidesPrice()) {
+      if (this.studyVis('heatmap') || this.s.type === 'heatmap') this.heat.drawOverlay(ctx, this.panes[0], m);
+      drawFootprintOverlay(this, ctx);
+      this.mbo?.tooltip(ctx);
+      this.mboTools?.tooltip(ctx);
+    }
     this.drawings.drawPreview(ctx);
     if (!m || m.x > this.plotW || m.y > this.plotH) { if (this.app.syncX != null && this.app.syncSource !== this) this.drawSyncLine(ctx); return; }
     const pane = this.paneAt(m.y);

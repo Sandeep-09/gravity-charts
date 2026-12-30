@@ -78,3 +78,25 @@ test('abort during backoff prevents retries',async()=>{
   await assert.rejects(source.get('large',{symbol:'NQ'},control.signal),{name:'AbortError'});
   assert.equal(attempts,1);
 });
+
+test('base marks opt in without sending ordinary event kinds as optional ones', async () => {
+  const sockets = [], sent = [];
+  const source = createMboSource({ fetcher: async () => ok(caps), socket() {
+    const ws = { send: s => sent.push(JSON.parse(s)), close() { this.closed = true; } };
+    sockets.push(ws);
+    return ws;
+  } });
+  source.watch('NQ', {}, assert.fail);
+  await wait(0);
+  assert.equal(sockets.length, 0);
+  const a = source.watch('NQ', {base:true}, assert.fail);
+  const b = source.watch('NQ', {base:true}, assert.fail);
+  await wait(0);
+  assert.equal(sockets.length, 1);
+  sockets[0].onopen();
+  assert.deepEqual(sent[0], { op:'subscribe', channels:['mbo'], symbol:'NQ', mbo:{} });
+  a();
+  assert.ok(!sockets[0].closed);
+  b();
+  assert.ok(sockets[0].closed);
+});

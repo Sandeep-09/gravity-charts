@@ -1,5 +1,6 @@
 // The one settings layout for every indicator and built-in study: Inputs, Style and Visibility, with reset,
 // "my default" and named templates. Edits stay in the form until the caller's action reads them.
+import { mountHeatScale } from '../chart/heatmap/controls.js';
 import { icon } from '../icons.js';
 import { openDialog, toast } from './popover.js';
 import { TFS, escapeHTML } from '../util.js';
@@ -79,7 +80,7 @@ export function suggestionItemsHTML(items, inputId, active = -1) {
  *   actions     [{ id, label, primary, disabled, run(settings) }]; `run` gets the form's settings
  *   suggestions optional symbol suggestions: array, `{ [inputName]: array }`, or `(query, input) => array`
  */
-export function mountSettings(host, { key, def, defaults, settings, actions, suggestions }) {
+export function mountSettings(host, { key, def, defaults, settings, actions, suggestions, heatLayer }) {
   const px = 'set' + ++seq, title = def.title || def.id;
   const fresh = snapshot => {
     const d = defaults();
@@ -199,6 +200,7 @@ export function mountSettings(host, { key, def, defaults, settings, actions, sug
     enhanceExtraFields(inputsPanel);
     enhanceExtraFields(stylePanel);
     $('[data-panel=visibility]').innerHTML = visibilityHTML(def, state.tfs, px + '-v');
+    if (heatLayer) mountHeatScale(form, heatLayer);
   }
   function read() {
     const inputs = { ...state.inputs }, own = {};

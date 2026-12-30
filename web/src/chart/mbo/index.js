@@ -1,3 +1,4 @@
+import { openDialog } from '../../ui/popover.js';
 import { createMboClient } from '../../data/mbo.js';
 import { capability, drawMarks, drawTooltip, readSettings, saveSettings } from './marks.js';
 import { absorptionZones } from './rules.js';
@@ -83,32 +84,77 @@ export function mountMbo(chart, feed, container) {
   const zones = zoneHistory();
   let hits = [], state = { events: [], mode: kind === 'INDEX' ? 'unavailable' : null,
     tools: mbo, reason: kind === 'INDEX' ? 'Index has price only' : '' };
-  const update = container && controls(container, options, value => {
-    saveSettings(value);
-    chart.invalidate();
-  });
-  update?.(state);
-  const client = createMboClient({ symbol: root || symbol, contract: symbol,
-    subscribe: fn => feed.on('mbo', fn),
-    onChange(next) {
-      if (kind === 'INDEX') return;
-      if (!Object.keys(next.tools).length && mbo) next.tools = mbo;
-      if (next.tools !== state.tools || next.mode !== state.mode || next.reason !== state.reason) update?.(next);
-      state = next;
-      if (enabled()) chart.invalidate();
-    },
-  });
+  // The ordinary MBO channel already carries iceberg/sweep/order events.
+  // Keep it separate from the chart's trade, book and heat subscriptions.
+  let update, dialog, closed = false, client;
+  const key = root || symbol;
+  function sync() {
+    if (closed || kind === 'INDEX' || !enabled() || chart.app.replay?.active) {
+      client?.close(); client = null;
+      state = { ...state, events: [] };
+      return;
+    }
+    if (client) return;
+    client = createMboClient({ symbol: key, contract: symbol || key,
+      subscribe: fn => feed.watch(key, { base: true }, frame => {
+        if (frame.ch === 'error') {
+          state = { ...state, reason: frame.reason || frame.error || 'Disconnected' };
+          update?.(state);
+        } else fn(frame);
+      }),
+      onChange(next) {
+        if (!Object.keys(next.tools).length) next.tools = state.tools || {};
+        if (next.tools !== state.tools || next.mode !== state.mode || next.reason !== state.reason) update?.(next);
+        state = next;
+        chart.invalidate();
+      },
+    });
+  }
+  function settings(host) {
+    update = controls(host, options, value => {
+      saveSettings(value);
+      sync();
+      chart.invalidate();
+    });
+    update(state);
+    if (kind === 'INDEX') return;
+    feed.capabilities(key).then(caps => {
+      if (closed) return;
+      state = { ...state, tools: caps.tools, mode: caps.mode, reason: caps.reason || '' };
+      update?.(state);
+    }, () => {
+      if (!closed) update?.({ mode: 'unavailable', reason: 'Cannot load order flow capabilities' });
+    });
+  }
+  if (container) settings(container);
+  sync();
   const offHeat = chart.sym.on('heat', c => { if (options.absorption) zones.add(c); });
   const offBar = chart.series.on('update', appended => {
-    if (!appended || !options.absorption) return;
+    if (!appended || !options.absorption || typeof chart.s.tf === 'string') return;
     const bar = chart.bars.at(-2);
     if (bar) zones.finish(bar, bar.t + chart.tfms, chart.bars.at(-1).t, chart.tick);
   });
   return {
+    openSettings() {
+      if (closed || dialog || container) return;
+      dialog = openDialog((d, close) => {
+        d.classList.add('card');
+        d.setAttribute('aria-label', 'Order flow marks');
+        d.innerHTML = '<div class="dlg-head">Order flow marks</div><div class="mark-fields"></div><div class="dlg-foot"><button class="btn primary">Done</button></div>';
+        d.querySelector('button').onclick = close;
+        const fields = d.querySelector('.mark-fields');
+        fields.style.cssText = 'display:grid;gap:14px;padding:18px;max-height:60vh;overflow:auto';
+        settings(fields);
+        for (const row of fields.children) {
+          row.style.cssText = 'display:grid;grid-template-columns:1fr minmax(0,110px);gap:4px 12px;align-items:center';
+          row.querySelector('small').style.cssText = 'grid-column:1/-1;color:var(--text-muted)';
+        }
+      }, { width: 430, onClose() { dialog = null; update = null; } });
+    },
     // Reuse base-resolution history only. Coarser columns store maxima,
     // which cannot establish whether resting liquidity survived.
     history(cols, res) {
-      if (!options.absorption || res !== 1000 || !cols.length || !chart.bars.length) return;
+      if (!options.absorption || typeof chart.s.tf === 'string' || res !== 1000 || !cols.length || !chart.bars.length) return;
       const source = new Map(cols.map(c => [c.t, c]));
       const asOf = chart.bars.at(-1).t;
       for (const bar of chart.bars) {
@@ -118,7 +164,8 @@ export function mountMbo(chart, feed, container) {
     },
     draw(ctx, pane, a, b) {
       hits = [];
-      if (!pane || kind === 'INDEX' || !chart.bars[a] || !chart.bars[b] || !enabled()) return;
+      sync();
+      if (!client || !pane || kind === 'INDEX' || !chart.bars[a] || !chart.bars[b] || !enabled()) return;
       const from = chart.bars[a].t, to = chart.bars[b].t + chart.tfms - 1;
       client.setRange(from, to);
       const events = options.absorption ? zones.between(from, to).concat(state.events) : state.events;
@@ -127,6 +174,6 @@ export function mountMbo(chart, feed, container) {
         price: pt => (pt * chart.tick).toFixed(chart.decimals) }, { ...state, events }, options);
     },
     tooltip(ctx) { drawTooltip(ctx, hits, chart.mouse, chart.plotW, chart.plotH); },
-    close() { offHeat(); offBar(); client.close(); container?.replaceChildren(); },
+    close() { closed = true; dialog?.close(); offHeat(); offBar(); client?.close(); container?.replaceChildren(); },
   };
 }

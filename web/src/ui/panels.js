@@ -1,3 +1,4 @@
+import { TapePanel } from './tape/index.js';
 import { Ladder } from './dom/ladder.js';
 import { ObjectsPanel } from './objects-panel.js';
 import { WatchlistPanel } from './watchlist.js';
@@ -6,7 +7,7 @@ import { HolidaysPanel } from './holidays.js';
 // Right-side panels (spec §11): Orderbook (Book + DOM ladder from the L3 book), Tape (time & sales), Big Trades.
 import { icon } from '../icons.js';
 import { hub } from '../data/hub.js';
-import { fmtPrice, fmtPriceComma, fmtPriceFixed, fmtVol, fmtHMS, pad2, localParts, store, escapeHTML } from '../util.js';
+import { fmtPrice, fmtPriceComma, fmtPriceFixed, fmtVol, fmtHMS, store, escapeHTML } from '../util.js';
 import { T, isLightTheme } from '../chart/theme.js';
 
 // To add a dock panel:
@@ -63,7 +64,7 @@ class Panel {
   symChip() { const r = this.root; return `<span class="sym-chip"><i>${escapeHTML(r)}</i>${escapeHTML(this.sym.meta.symbol || r)}</span>`; }
   setRoot(root) {
     for (const f of this.offs) f(); this.offs = [];
-    this.root = root; this.sym = hub.sym(root);
+    this.root = root; this.sym = this.app.replay?.symFor?.(root) || hub.sym(root);
     this.bind(); this.schedule();
   }
   destroy() { for (const f of this.offs) f(); cancelAnimationFrame(this.raf); this.box && this.box.destroy(); this.el.remove(); }
@@ -92,7 +93,15 @@ class BookPanel extends Panel {
       + `<span class="sp"></span>${this.sym?.meta.provider === 'Dhan' ? '<span class="book-source"></span>' : ''}${this.sym ? this.symChip() : ''}`;
     this.sub.querySelectorAll('[data-m]').forEach(b => b.onclick = () => this.setMode(b.dataset.m));
     this.ladder?.destroy();
-    this.ladder = this.sym && this.mode === 'dom' ? new Ladder(this) : null;
+    const replay = !!this.app.replay?.symFor?.(this.root);
+    if (replay) {
+      const dom = this.sub.querySelector('[data-m=dom]');
+      dom.disabled = true;
+      dom.title = 'Only recorded book snapshots are available during replay';
+      dom.classList.remove('active');
+      this.sub.querySelector('[data-m=book]').classList.add('active');
+    }
+    this.ladder = this.sym && this.mode === 'dom' && !replay ? new Ladder(this) : null;
   }
   destroy() { this.ladder?.destroy(); super.destroy(); }
   bind() {
@@ -169,58 +178,6 @@ class BookPanel extends Panel {
 }
 const cum = ls => { const o = []; let s = 0; for (const l of ls) { s += l[1]; o.push(s); } return o; };
 const spaced = s => s.toUpperCase();
-
-// ------------------------------------------------------------------ Tape
-class TapePanel extends Panel {
-  constructor(dock) {
-    super(dock, 'tape');
-    this.min = store.get('tapeMin', 1);
-    this.sub = document.createElement('div'); this.sub.className = 'panel-sub';
-    this.el.append(this.sub);
-    const cols = document.createElement('div'); cols.className = 'panel-cols'; cols.style.gridTemplateColumns = '1fr 60px 56px';
-    cols.innerHTML = '<span>Price</span><span style="text-align:right">Size</span><span style="text-align:right">Time</span>';
-    this.el.append(cols);
-    this.body = document.createElement('div'); this.body.className = 'panel-body';
-    this.rows = document.createElement('div'); this.rows.className = 'tape-rows';
-    this.body.append(this.rows); this.el.append(this.body);
-  }
-  bind() {
-    this.sub.innerHTML = `${this.symChip()}<span class="sp"></span>
-      <span class="meta"><svg class="pace" width="47" height="12" viewBox="0 0 47 12"><polyline fill="none" stroke="#888b95" stroke-width="1" points=""/><circle r="1.6" fill="#d97757" cx="45" cy="6"/></svg><span class="rate">0.0/s</span></span>
-      <span class="meta">min <input type="number" min="1" step="1" value="${this.min}" aria-label="Minimum size"></span>`;
-    const inp = this.sub.querySelector('input');
-    inp.onchange = () => { this.min = Math.max(1, +inp.value || 1); store.set('tapeMin', this.min); this.render(); };
-    this.rateEl = this.sub.querySelector('.rate'); this.paceEl = this.sub.querySelector('polyline'); this.paceDot = this.sub.querySelector('circle');
-    this.rates = [];
-    this.offs.push(this.sym.on('trades', () => this.schedule()));
-    clearInterval(this.rt); this.rt = setInterval(() => this.updatePace(), 1000);
-  }
-  destroy() { clearInterval(this.rt); super.destroy(); }
-  updatePace() {
-    const tape = this.sym.tape; const now = Date.now();
-    let n = 0; for (let i = tape.length - 1; i >= 0 && tape[i][0] > now - 5000; i--) n++;
-    const r = n / 5; this.rates.push(r); if (this.rates.length > 30) this.rates.shift();
-    this.rateEl.textContent = r.toFixed(1) + '/s';
-    const mx = Math.max(1, ...this.rates);
-    this.paceEl.setAttribute('points', this.rates.map((v, i) => `${(i / 29 * 42).toFixed(1)},${(11 - v / mx * 10).toFixed(1)}`).join(' '));
-    this.paceDot.setAttribute('cy', (11 - r / mx * 10).toFixed(1));
-  }
-  render() {
-    const tape = this.sym.tape, tz = this.app.tz, dec = this.sym.meta.decimals;
-    const out = [];
-    const bigT = this.app.chartBigMin(this.root);
-    let maxSz = 1; for (let i = Math.max(0, tape.length - 200); i < tape.length; i++) maxSz = Math.max(maxSz, tape[i][2]);
-    for (let i = tape.length - 1; i >= 0 && out.length < 150; i--) {
-      const t = tape[i]; if (t[2] < this.min) continue;
-      const p = localParts(t[0], tz);
-      const big = t[2] >= bigT;
-      const a = big ? 0.25 : 0.03 + 0.22 * Math.min(1, t[2] / maxSz);
-      const bg = t[3] > 0 ? rgba(C.bid3,a) : rgba(C.ask3,a*.8);
-      out.push(`<div class="trow ${t[3] > 0 ? 'buy' : 'sell'}${big ? ' big' : ''}" style="grid-template-columns:1fr 60px 56px;background:${bg}"><span class="p">${fmtPriceFixed(t[1], dec)}</span><span class="r sz">${t[2]}</span><span class="r">${pad2(p.h)}:${pad2(p.mi)}:${pad2(p.s)}</span></div>`);
-    }
-    this.rows.innerHTML = out.length ? out.join('') : '<div class="empty">Waiting for trades…</div>';
-  }
-}
 
 // ------------------------------------------------------------------ Big Trades
 class BigPanel extends Panel {
