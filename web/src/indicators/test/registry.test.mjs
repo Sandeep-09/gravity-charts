@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { INDICATORS, defaultInputs } from "../index.js";
 import { synth } from "./synth.mjs";
+import { assertShape } from "./shape-contract.mjs";
 
 const { bars, trades, tick } = synth(2000);
 const TYPES = new Set(["number", "boolean", "select", "color", "color[]", "source"]);
@@ -46,11 +47,7 @@ for (const [id, def] of Object.entries(INDICATORS)) {
       for (const end of [f.from, f.to]) assert.ok(typeof end === "number" || plotIds.has(end), `fill end ${end}`);
       if (f.colors) assert.equal(f.colors.length, bars.length);
     }
-    for (const s of res.shapes) {
-      assert.ok(Number.isInteger(s.i) && s.i >= 0 && s.i < bars.length, `shape index ${s.i}`);
-      assert.ok(Number.isFinite(s.price), "shape price");
-      if (s.kind === "line") assert.ok(Number.isFinite(s.price2) && Number.isInteger(s.i2));
-    }
+    for (const s of res.shapes) assertShape(s, bars);
     if (res.rows) for (const r of res.rows) assert.equal(r.values.length, bars.length);
     assert.ok(res.plots.length || res.shapes.length || res.rows?.length || res.profiles?.length || res.status, "draws something or explains missing source data");
   });

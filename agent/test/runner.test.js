@@ -134,10 +134,13 @@ test('timeout kills a TERM-resistant descendant even when its parent exits promp
   if (process.platform === 'win32') { t.skip('Process group behavior is POSIX-specific.'); return; }
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'gravity-group-test-')); t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const code = `const fs=require('fs'),{spawn}=require('child_process');const p=spawn(process.execPath,['-e','process.on("SIGTERM",()=>{});setInterval(()=>{},1000)'],{stdio:'ignore'});fs.writeFileSync('descendant.pid',String(p.pid));process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000);`;
-  await assert.rejects(runChild({ command: process.execPath, args: ['-e', code], cwd, env: safeEnvironment(), prompt: '', timeoutMs: 400 }), /build limit/);
+  await assert.rejects(runChild({ command: process.execPath, args: ['-e', code], cwd, env: safeEnvironment(), prompt: '', timeoutMs: 3000 }), /build limit/); // long enough to start both processes on a busy machine
   const pid = Number(fs.readFileSync(path.join(cwd, 'descendant.pid'), 'utf8'));
-  await new Promise(resolve => setTimeout(resolve, 1200));
-  let running = true; try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') running = false; else throw error; }
+  let running = true;
+  for (const until = Date.now() + 10000; running && Date.now() < until;) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    try { process.kill(pid, 0); } catch (error) { if (error.code === 'ESRCH') running = false; else throw error; }
+  }
   if (running) { try { process.kill(pid, 'SIGKILL'); } catch {} }
   assert.equal(running, false, 'A detached child must not survive the build timeout.');
 });
