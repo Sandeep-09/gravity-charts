@@ -1,6 +1,103 @@
 {
-  "source": "https://www.nseindia.com/resources/exchange-communication-holidays",
-  "verifiedAt": "2026-10-25",
-  "note": "Regular NSE sessions only. Muhurat special-session timing requires a separate manual calendar update.",
-  "dates": ["2026-01-15", "2026-01-26", "2026-03-03", "2026-03-26", "2026-03-31", "2026-04-03", "2026-04-14", "2026-05-01", "2026-05-28", "2026-06-26", "2026-09-14", "2026-10-02", "2026-10-20", "2026-11-08", "2026-11-10", "2026-11-24", "2026-12-25"]
+  "exchange": "NSE",
+  "label": "NSE equity and F&O",
+  "timezone": "Asia/Kolkata",
+  "years": {
+    "2026": {
+      "status": "published",
+      "verifiedAt": "2026-12-30",
+      "sources": [
+        {
+          "title": "NSE/CMTR/71775 capital market holidays",
+          "url": "https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf",
+          "kind": "official"
+        },
+        {
+          "title": "NSE/FAOP/71777 F&O holidays",
+          "url": "https://nsearchives.nseindia.com/content/circulars/FAOP71777.pdf",
+          "kind": "official"
+        },
+        {
+          "title": "NSE/CMTR/72260 15 January holiday",
+          "url": "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf",
+          "kind": "official"
+        },
+        {
+          "title": "NSE/CMTR/72349 Budget session",
+          "url": "https://nsearchives.nseindia.com/content/circulars/CMTR72349.pdf",
+          "kind": "official"
+        },
+        {
+          "title": "NSE/FAOP/76940 Muhurat F&O times",
+          "url": "https://nsearchives.nseindia.com/content/circulars/FAOP76940.pdf",
+          "kind": "official"
+        },
+        {
+          "title": "NSE/CMTR/76941 Muhurat cash times",
+          "url": "https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf",
+          "kind": "official"
+        }
+      ],
+      "days": [
+        {"date": "2026-01-15", "name": "Municipal Corporation Election in Maharashtra", "type": "closed"},
+        {"date": "2026-01-26", "name": "Republic Day", "type": "closed"},
+        {"date": "2026-02-01", "name": "Union Budget live session", "type": "special", "open": "09:15", "close": "15:30"},
+        {"date": "2026-02-15", "name": "Mahashivratri", "type": "closed"},
+        {"date": "2026-03-03", "name": "Holi", "type": "closed"},
+        {"date": "2026-03-21", "name": "Id-Ul-Fitr (Ramadan Eid)", "type": "closed"},
+        {"date": "2026-03-26", "name": "Shri Ram Navami", "type": "closed"},
+        {"date": "2026-03-31", "name": "Shri Mahavir Jayanti", "type": "closed"},
+        {"date": "2026-04-03", "name": "Good Friday", "type": "closed"},
+        {"date": "2026-04-14", "name": "Dr. Baba Saheb Ambedkar Jayanti", "type": "closed"},
+        {"date": "2026-05-01", "name": "Maharashtra Day", "type": "closed"},
+        {"date": "2026-05-28", "name": "Bakri Id", "type": "closed"},
+        {"date": "2026-06-26", "name": "Muharram", "type": "closed"},
+        {"date": "2026-08-15", "name": "Independence Day", "type": "closed"},
+        {"date": "2026-09-14", "name": "Ganesh Chaturthi", "type": "closed"},
+        {"date": "2026-10-02", "name": "Mahatma Gandhi Jayanti", "type": "closed"},
+        {"date": "2026-10-20", "name": "Dussehra", "type": "closed"},
+        {"date": "2026-11-08", "name": "Diwali Laxmi Pujan (Muhurat Trading)", "type": "special", "open": "14:20", "close": "15:40", "note": "F&O closes 15:40. Cash continuous trading closes 15:15 for closing-auction stocks and 15:30 for others."},
+        {"date": "2026-11-10", "name": "Diwali-Balipratipada", "type": "closed"},
+        {"date": "2026-11-24", "name": "Prakash Gurpurb Sri Guru Nanak Dev", "type": "closed"},
+        {"date": "2026-12-25", "name": "Christmas", "type": "closed"}
+      ]
+    },
+    "2027": {
+      "status": "published",
+      "verifiedAt": "2026-12-30",
+      "sources": [
+        {
+          "title": "NSE/CMTR/78111 capital market holidays",
+          "url": "https://nsearchives.nseindia.com/content/circulars/CMTR78111.pdf",
+          "kind": "official"
+        },
+        {
+          "title": "NSE/FAOP/78112 F&O holidays",
+          "url": "https://nsearchives.nseindia.com/content/circulars/FAOP78112.pdf",
+          "kind": "official"
+        }
+      ],
+      "days": [
+        {"date": "2027-01-26", "name": "Republic Day", "type": "closed"},
+        {"date": "2027-03-06", "name": "Mahashivratri", "type": "closed"},
+        {"date": "2027-03-10", "name": "Id-Ul-Fitr (Ramadan Eid)", "type": "closed"},
+        {"date": "2027-03-22", "name": "Holi", "type": "closed"},
+        {"date": "2027-03-26", "name": "Good Friday", "type": "closed"},
+        {"date": "2027-04-14", "name": "Dr. Baba Saheb Ambedkar Jayanti", "type": "closed"},
+        {"date": "2027-04-15", "name": "Shri Ram Navami", "type": "closed"},
+        {"date": "2027-04-19", "name": "Shri Mahavir Jayanti", "type": "closed"},
+        {"date": "2027-05-01", "name": "Maharashtra Day", "type": "closed"},
+        {"date": "2027-05-17", "name": "Bakri Id", "type": "closed"},
+        {"date": "2027-06-16", "name": "Muharram", "type": "closed"},
+        {"date": "2027-08-15", "name": "Independence Day", "type": "closed"},
+        {"date": "2027-09-04", "name": "Ganesh Chaturthi", "type": "closed"},
+        {"date": "2027-10-02", "name": "Mahatma Gandhi Jayanti", "type": "closed"},
+        {"date": "2027-10-09", "name": "Dussehra", "type": "closed"},
+        {"date": "2027-10-29", "name": "Diwali Laxmi Pujan (Muhurat Trading)", "type": "special", "open": null, "close": null, "note": "Closed for the regular session. NSE will announce the Muhurat Trading time later."},
+        {"date": "2027-10-30", "name": "Diwali-Balipratipada", "type": "closed"},
+        {"date": "2027-11-14", "name": "Prakash Gurpurb Sri Guru Nanak Dev", "type": "closed"},
+        {"date": "2027-12-25", "name": "Christmas", "type": "closed"}
+      ]
+    }
+  }
 }

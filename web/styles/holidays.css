@@ -1,0 +1,44 @@
+/* Trading holidays panel, in the existing dock. */
+.panel-holidays { min-height: 290px; }
+.hol-group { display: flex; gap: 14px; }
+.hol-now { flex: none; display: flex; gap: 9px; padding: 11px 12px; border-bottom: 1px solid var(--border); }
+.hol-now:empty { display: none; }
+.hol-now strong, .hol-now span { display: block; }
+.hol-now strong { color: var(--text-hi); font-size: 12px; font-weight: 600; }
+.hol-now span { margin-top: 3px; color: var(--text-muted); font-size: 11px; line-height: 1.45; }
+.hol-now .hol-warn { color: var(--amber); overflow-wrap: anywhere; }
+.hol-dot { flex: none; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%; background: var(--text-faint); }
+.hol-dot.on { background: var(--live); }
+.hol-dot.warn { background: var(--amber); }
+.hol-years { flex: none; display: flex; flex-wrap: wrap; gap: 3px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.hol-years .tabbtn { min-height: 27px; padding: 4px 9px; border-radius: 4px; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.hol-years .tabbtn:hover { color: var(--text); background: var(--hover); }
+.hol-years .tabbtn.active { background: var(--active); color: var(--text-hi); }
+.hol-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.panel-holidays .hol-body:focus-visible { outline-offset: -1px; }
+.hol-list { margin: 0; padding: 0; list-style: none; }
+.hol-month { margin: 0; padding: 7px 12px; background: var(--field); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 10px; font-weight: 600; }
+.hol-row { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 10px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.hol-row.today { background: var(--active); box-shadow: inset 2px 0 var(--up); }
+.hol-row.past strong, .hol-row.past b { color: var(--text-muted); font-weight: 500; }
+.hol-date b, .hol-date span { display: block; }
+.hol-date b { color: var(--text-hi); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hol-date span, .hol-main span, .hol-when { color: var(--text-muted); font-size: 10px; line-height: 1.5; }
+.hol-main strong { display: block; color: var(--text); font-size: 12px; font-weight: 550; line-height: 1.4; }
+.hol-main span { display: block; font-variant-numeric: tabular-nums; }
+.hol-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; white-space: nowrap; }
+.hol-type { padding: 2px 6px; border-radius: 4px; background: var(--field); color: var(--text-warm-sub); font-size: 10px; }
+.hol-type.early-close, .hol-type.special, .hol-type.mixed { color: var(--amber); }
+.hol-type.weekend { color: var(--text-muted); }
+.hol-foot { margin: 0; padding: 10px 12px; color: var(--text-muted); font-size: 11px; }
+.hol-source { padding: 11px 12px 14px; color: var(--text-muted); font-size: 10px; line-height: 1.55; }
+.hol-source p { margin: 0 0 5px; }
+.hol-source ul { margin: 0; padding: 0; list-style: none; }
+.hol-source a { color: var(--text-warm-sub); text-decoration: underline; text-underline-offset: 2px; }
+.hol-source a:hover { color: var(--text-hi); }
+.hol-source a:focus-visible { outline: 1px solid var(--text-muted); outline-offset: 1px; }
+.hol-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 20px; text-align: center; color: var(--text-muted); font-size: 11px; line-height: 1.6; }
+.hol-empty strong { color: var(--text-warm-sub); font-size: 12px; font-weight: 550; }
+.hol-empty.warn strong { color: var(--amber); }
+.hol-empty span { max-width: 280px; }
+.hol-empty button { padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--field); color: var(--text-hi); font-size: 11px; }
