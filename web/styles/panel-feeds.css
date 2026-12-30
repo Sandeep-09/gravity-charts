@@ -12,3 +12,20 @@
 .pf-marks { position:absolute; pointer-events:none; z-index:2; }
 .pf-marks button { position:absolute; pointer-events:auto; cursor:pointer; width:9px; height:9px; border:1px solid var(--bg); padding:0; transform:translateX(-50%); background:#eeaa37; border-radius:2px; }
 .pf-news button { background:#478fdf; border-radius:50%; }
+
+.side-panel .wc-body { display:block; overflow:auto; }
+.wc-tools { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:6px 10px; }
+.wc-tools :is(input,select) { flex:1 1 80px; max-width:100%; }
+.wc-help,.wc-note,.wc-status,.wc-results small { color:var(--text-muted); font-size:11px; line-height:1.5; }
+.wc-help,.wc-status { padding:4px 10px; }
+.wc-help summary { cursor:pointer; }
+.wc-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; padding:0 8px; }
+.wc-grid button { padding:3px 0; display:grid; gap:2px; justify-items:center; border-radius:4px; background:var(--field); font-size:11px; }
+.wc-grid button b { color:var(--up); min-height:11px; }
+.wc-grid button:disabled { opacity:.4; }
+.wc-grid button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--up); background:var(--active); }
+.wc-results article { border-top:1px solid var(--border); padding:10px; overflow-wrap:anywhere; }
+.wc-results article h3 { margin-top:4px; }
+.wc-results dl { display:grid; grid-template-columns:auto 1fr; gap:4px; font-size:11px; }
+.wc-results dt { color:var(--text-muted); }
+.wc-results dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }

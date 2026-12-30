@@ -66,6 +66,8 @@ export function installStudyPanels(app) {
   add('editor', 'Scripts', 'code-xml', 'Yours', 'indicator editor strategy tester', async d => new (await import('./editor.js')).EditorPanel(d));
   add('options', 'Options', 'chart-area', 'Market', 'chain exposure volatility', async d => new (await import('./options/panel.js')).OptionsPanel(d));
   if (!app.readOnly) add('paper', 'Paper trading', 'wallet', 'Tools', 'simulation orders', paperPanel);
+  add("world-calendar", "World calendar", "globe", "Market", "economy country dividends IPO", async d => new (await import("./world-calendar.js")).CalendarPanel(d, false));
+  add("earnings", "Earnings", "chart-column", "Market", "reports actual estimate", async d => new (await import("./world-calendar.js")).CalendarPanel(d, true));
   add('events', 'Events', 'clock', 'Market', 'economic calendar auctions expiry', async d => new (await import('./panel-feeds.js')).FeedPanel(d, 'events'));
   add('news', 'News', 'newspaper', 'Market', 'headlines topics', async d => new (await import('./panel-feeds.js')).FeedPanel(d, 'news'));
 }
