@@ -1,17 +1,23 @@
 import { ObjectsPanel } from './objects-panel.js';
 import { WatchlistPanel } from './watchlist.js';
+import { AlertsPanel } from './alerts.js';
 // Right-side panels (spec §11): Orderbook (Book + DOM ladder from the L3 book), Tape (time & sales), Big Trades.
 import { icon } from '../icons.js';
 import { hub } from '../data/hub.js';
 import { fmtPrice, fmtPriceComma, fmtPriceFixed, fmtVol, fmtHMS, pad2, localParts, store, escapeHTML } from '../util.js';
 import { T, isLightTheme, heatColor } from '../chart/theme.js';
 
+// To add a dock panel (holidays is the next one):
+//   1. an entry here: `holidays: { title: 'Market holidays', ic: 'clock' }`
+//   2. its class in CLASSES below: constructor(dock), el, root, setRoot(root), render(), schedule(), destroy()
+//   3. a menu item in App.openPanelsMenu (main.js) calling togglePanel('holidays')
 export const PANEL_DEFS = {
   objects: { title: 'Objects', ic: 'layers' },
   watchlist: { title: 'F&O Watchlist', ic: 'list' },
   book: { title: 'Orderbook', ic: 'book-open' },
   tape: { title: 'Tape', ic: 'scroll-text' },
   big: { title: 'Big Trades', ic: 'zap' },
+  alerts: { title: 'Alerts', ic: 'bell' },
 };
 
 // Resolve shared theme tokens at paint time, including already-open canvas panels.
@@ -302,7 +308,7 @@ class BigPanel extends Panel {
   }
 }
 
-const CLASSES = { objects: ObjectsPanel, watchlist: WatchlistPanel, book: BookPanel, tape: TapePanel, big: BigPanel };
+const CLASSES = { objects: ObjectsPanel, watchlist: WatchlistPanel, book: BookPanel, tape: TapePanel, big: BigPanel, alerts: AlertsPanel };
 
 export class Dock {
   constructor(app, el) {
@@ -320,6 +326,7 @@ export class Dock {
   }
   get(id) { return this.panels.get(id); }
   sync(ids, root) {
+    ids = ids.filter(id => CLASSES[id]); // a layout saved by a newer build may name a panel this one lacks
     for (const [id, p] of this.panels) if (!ids.includes(id)) { p.destroy(); this.panels.delete(id); }
     for (const id of ids) {
       let p = this.panels.get(id);
