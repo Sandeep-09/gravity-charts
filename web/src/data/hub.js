@@ -264,7 +264,16 @@ export class Series extends Emitter {
       for (const t of buf) if (t[0] >= last.t + this.tfms) this.applyTrade(t);
     }
   }
-  async resync() {
+  // One at a time: two running together (chart and provider reconnect) would share and clear one trade buffer.
+  resync() {
+    if (this.resyncing) { this.resyncAgain = true; return this.resyncing; }
+    this.resyncing = this.resyncOnce().finally(() => {
+      this.resyncing = null;
+      if (this.resyncAgain) { this.resyncAgain = false; return this.resync(); }
+    });
+    return this.resyncing;
+  }
+  async resyncOnce() {
     // after a reconnect: refetch the most recent bars and replace the tail
     const n = this.bars.length; if (!n) return this.load();
     try {
@@ -279,7 +288,8 @@ export class Series extends Emitter {
       this.computeCVD(Math.max(0, i - 1));
       this.emit('update', true);
     } catch {
-      this.buffer = null;
+      const buf = this.buffer; this.buffer = null;
+      if (buf && buf.length) this.applyLive(buf); // keep the bars we have, plus what arrived meanwhile
       if (this.root === 'NIFTY_SPOT' || this.sym.meta.kind === 'INDEX') { for (const m of this.priceBuffer.splice(0)) applyIndexPrice(this.bars,m,this.tf,this.root); this.emit('update',true); }
     }
   }
@@ -309,10 +319,14 @@ export class Series extends Emitter {
   onTrades(data) {
     if (this.buffer) { this.buffer.push(...data); return; }
     if (!this.ready) return;
-    let appended = 0;
-    for (const t of data) appended += this.applyTrade(t);
-    const i = this.bars.length - 1 - appended;
-    this.computeCVD(Math.max(0, i));
+    this.applyLive(data);
+  }
+  applyLive(data) {
+    let appended = 0, first = Infinity;
+    for (const t of data) { appended += this.applyTrade(t); if (t[0] < first) first = t[0]; }
+    // a late print changes the delta of its own bar and so of every bar after it
+    const late = lowerBound(this.bars, barTime(first, this.tf, this.root), b => b.t);
+    this.computeCVD(Math.max(0, Math.min(this.bars.length - 1 - appended, late)));
     this.emit('update', appended > 0);
   }
   applyTrade(tr) {

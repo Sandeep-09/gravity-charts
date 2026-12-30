@@ -142,10 +142,12 @@ export class HeatLayer {
       if (!timing.heat) timing.heat = Math.round(performance.now());
       this.pending = null; // requests queued while this one was in flight are stale: the next draw asks again if needed
       ch.invalidate();
-    } catch (e) { console.warn('heatmap', e); if (!this.pending) this.pending = q.pf ? { ...q, pf: null } : q; this.retryDelay = Math.min(10000, (this.retryDelay || 500) * 2); }
+    } catch (e) { console.warn('heatmap', e); if (gen !== this.gen) return; if (!this.pending) this.pending = q.pf ? { ...q, pf: null } : q; this.retryDelay = Math.min(10000, (this.retryDelay || 500) * 2); }
     finally {
-      this.inflight = false; this.timer = 0;
-      if (this.pending && gen === this.gen) this.timer = setTimeout(() => this.fetch(), this.retryDelay || 50);
+      if (gen === this.gen) { // after a reset these belong to the new symbol's request
+        this.inflight = false; this.timer = 0;
+        if (this.pending) this.timer = setTimeout(() => this.fetch(), this.retryDelay || 50);
+      }
       this.ch.updateLoading();
     }
   }
