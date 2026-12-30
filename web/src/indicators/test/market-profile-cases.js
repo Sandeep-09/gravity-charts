@@ -81,8 +81,10 @@ export const cases={
     const cut=bar(30,20);
     eq(build([days[0],cut],{splits:[cut.t]}).map(d=>[d.high,d.low]),[[10,10],[20,20]]);
   },
-  'Missing opening and empty input do not draw invented profiles' (eq) {
-    eq(tpo.compute({bars:[bar(1,9)],symbol:'NIFTY',inputs:{}}).profiles,[]);
+  'A missing opening stays visible, marked partial, without an initial balance' (eq) {
+    const r=tpo.compute({bars:[bar(1,9)],symbol:'NIFTY',inputs:{}});
+    eq(r.profiles.map(p=>[p.partial,p.ibHigh,p.ibLow]),[[true,null,null]]);
+    eq(/Missing session open/.test(r.status),true);
     eq(build([]),[]);
   },
   'Nifty upper edges retain open and close without bridging gaps' (eq) {
