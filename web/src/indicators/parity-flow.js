@@ -3,10 +3,9 @@
 // loads; none of them infer volume from OHLC candles.
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
+import { colorList } from "./tone.js";
 import { nan, sma, source } from "./lib/math.js";
 import { anchoredPeriods } from "./lib/coverage.js";
-
-const PALETTE = ["#d97757", "#e0af68", "#9ece6a", "#73daca", "#7aa2f7", "#bb9af7"];
 
 /** Sorted, unique positive size edges from the three bucket limits. */
 export function sizeEdges(b1, b2, b3) {
@@ -101,7 +100,7 @@ export const cvdBySize = {
   titleInputs: ["b1", "b2", "b3"],
   description: "Separate cumulative delta lines for small, medium and large prints. Buckets use the raw trade size in contracts; a line only moves when the tape contains prints in its bucket.",
   inputs: [
-    inp.colors(["#73daca", "#9ece6a", "#e0af68", "#d97757"], "Colors"),
+    colorList(["theme:line5", "Small"], ["theme:line3", "Medium"], ["theme:line2", "Large"], ["theme:line7", "Largest"]),
     inp.width(),
     inp.num("b1", "Small up to", 1, { min: 1, max: 100000, step: 1, group: "Buckets" }),
     inp.num("b2", "Medium up to", 5, { min: 1, max: 100000, step: 1, group: "Buckets" }),
@@ -120,7 +119,7 @@ export const cvdBySize = {
     names.forEach((label, i) => {
       r.plots.push(line(`cvd${i}`, label, values[i], pick(inputs.colors, i), inputs.width, { breaks }));
     });
-    r.levels.push({ value: 0, color: "rgba(152,154,164,0.5)", dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/50", dash: true });
     if (missing) r.status = missing === "bars" ? "Session open not loaded · scroll back to load it" : "Trade tape starts after the session open · Continuous shows the loaded part";
     else r.status = hasTrades ? `Trade-size buckets · ${anchor === 'none' ? 'continuous' : 'session reset'} · captured tape only; history may be partial` : "No tape loaded for these bars";
     return r;
@@ -147,7 +146,7 @@ export const cvdDominance = {
   titleInputs: ["length"],
   description: "Buyers' share of classified aggressor volume over a rolling window, in percent. Above zero means buy-side initiative dominates; the line is a short average of the bars.",
   inputs: [
-    inp.colors(["#d97757", "#cecece", "#e0af68"], "Colors"),
+    colorList(["theme:up", "Buyers lead"], ["theme:down", "Sellers lead"], ["theme:line2", "Average"]),
     inp.width(),
     inp.num("length", "Dominance window", 20, { min: 1, max: 500, step: 1 }),
     inp.num("smooth", "Line smoothing", 5, { min: 1, max: 100, step: 1 }),
@@ -176,7 +175,7 @@ export const cvdDominance = {
     r.plots.push({ id: "dominance", title: "Flow dominance %", type: "histogram", color: pick(inputs.colors, 0), width: inputs.width, values: dom, colors });
     const smooth = sma(dom, Math.max(1, Math.round(inputs.smooth)));
     r.plots.push(line("line", "Dominance average", smooth, pick(inputs.colors, 2), inputs.width + 0.5));
-    r.levels.push({ value: 0, color: "rgba(152,154,164,0.55)", dash: true },
+    r.levels.push({ value: 0, color: "theme:muted/55", dash: true },
       { value: inputs.threshold, color: alpha(pick(inputs.colors, 2), 55), style: "dotted" },
       { value: -inputs.threshold, color: alpha(pick(inputs.colors, 1), 70), style: "dotted" });
     if (inputs.showZone) r.fills.push({ from: inputs.threshold, to: -inputs.threshold, color: alpha(pick(inputs.colors, 2), 4) });
@@ -192,7 +191,7 @@ export const volumeRatio = {
   titleInputs: ["length"],
   description: "Each bar's volume divided by its rolling average. A value of 1.00 (or 100%) is normal; spikes above it mark participation expanding against the recent baseline.",
   inputs: [
-    inp.colors(["#d97757", "#cecece", "#e0af68"], "Colors"),
+    colorList(["theme:accent", "Above average"], ["theme:muted", "Below average"], ["theme:line2", "Ratio average"]),
     inp.width(),
     inp.num("length", "Average length", 20, { min: 2, max: 500, step: 1 }),
     inp.num("smooth", "Line smoothing", 5, { min: 1, max: 100, step: 1 }),
@@ -217,7 +216,7 @@ export const volumeRatio = {
     const lineVals = sma(values, Math.max(1, Math.round(inputs.smooth)));
     r.plots.push(line("smooth", "Ratio average", lineVals, pick(inputs.colors, 2), inputs.width + 0.5, { priceLabel: false }));
     const one = percent ? 100 : 1;
-    r.levels.push({ value: one, color: "rgba(152,154,164,0.55)", dash: true });
+    r.levels.push({ value: one, color: "theme:muted/55", dash: true });
     if (inputs.showZone) r.fills.push({ from: one, to: 0, color: alpha(pick(inputs.colors, 1), 4) });
     return r;
   },
