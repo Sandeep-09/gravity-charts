@@ -2,14 +2,15 @@
 // Events are sent again under the same id as they change, so an alert goes out once per id and state.
 import { alertsFor } from '../../chart/mbo-tools/model.js';
 
-/** key: [label, unit note, starting value, server tools needed]. The starting values are not tuned to any market. */
+/** key: [label, unit note, starting value, server tools needed]. The starting values gave about 3 to 35
+ * alerts an hour each on one recorded New York morning of NQ, fewer on gold. They are not tuned to NSE symbols. */
 export const LEVEL3 = Object.freeze({
-  iceberg: { label: 'Icebergs', hint: 'traded, at least', min: 100, tool: 'icebergs', kind: 'iceberg' },
-  sweep: { label: 'Sweeps', hint: 'size, at least', min: 100, tool: 'sweeps', kind: 'sweep' },
-  large: { label: 'Large orders', hint: 'size, at least', min: 100, tool: 'large', kind: 'large' },
-  strong: { label: 'Strong levels', hint: 'size, at least', min: 100, tool: 'strong', kind: 'strong' },
-  pull: { label: 'Pulling and stacking', hint: 'in 5 seconds, at least', min: 150, tool: 'alerts' },
-  absorb: { label: 'Absorption', hint: 'traded in 30 seconds, at least', min: 300, tool: 'alerts' },
+  iceberg: { label: 'Icebergs', hint: 'traded, at least', min: 20, tool: 'icebergs', kind: 'iceberg' },
+  sweep: { label: 'Sweeps', hint: 'size, at least', min: 50, tool: 'sweeps', kind: 'sweep' },
+  large: { label: 'Large orders', hint: 'size, at least', min: 50, tool: 'large', kind: 'large' },
+  strong: { label: 'Strong levels', hint: 'size, at least', min: 10, tool: 'strong', kind: 'strong' },
+  pull: { label: 'Pulling and stacking', hint: 'in 5 seconds, at least', min: 100, tool: 'alerts' },
+  absorb: { label: 'Absorption', hint: 'traded in 30 seconds, at least', min: 20, tool: 'alerts' },
 });
 export const LEVEL3_IDS = Object.keys(LEVEL3);
 const ON_FIRST = ['iceberg', 'large'];

@@ -472,7 +472,7 @@ one side is empty. On NSE only the few levels shown count.
 Event `strong`: `{k, id, t, t2, side, pt, size, left, orders, oldest, usual, active, end}`, sent when a mark is made and when it ends.
 `GET /api/mbo/strong?symbol=` → `{..., t, ready, levels:[event]}`, the marks now.
 
-A price is marked when, for `strongHoldMs` (30 s) without a break, it had at least `strongMinOrders` (20) orders, the oldest seen for at
+A price is marked when, for `strongHoldMs` (30 s) without a break, it had at least `strongMinOrders` (8) orders, the oldest seen for at
 least `strongMinAgeMs` (60 s), and at least `strongTimes` (3) times the usual size. Usual = middle size of the levels on that side within
 `strongTicks` (40). Checked every second; at most `strongMarks` (3) a side. A mark keeps its place until it fails a test.
 

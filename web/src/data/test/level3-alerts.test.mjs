@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Level3Watch, level3Request, normalizeLevel3 } from '../alerts/level3.js';
+import { LEVEL3, Level3Watch, level3Request, normalizeLevel3 } from '../alerts/level3.js';
 import { AlertBook, normalizeAlerts } from '../alerts.js';
 import { Level3Alerts } from '../../ui/level3-alerts.js';
 
@@ -10,7 +10,7 @@ const tools = Object.fromEntries(['icebergs', 'sweeps', 'large', 'strong', 'aler
 test('off by default, bad saved values fall back, and only what is on is requested', () => {
   assert.equal(normalizeAlerts({}).level3.on, false);
   const s = normalizeLevel3({ on: 1, sweep: { on: 'yes', min: -4 }, large: { on: false, min: 25.6 } });
-  assert.deepEqual([s.on, s.sweep, s.large], [false, { on: false, min: 100 }, { on: false, min: 26 }]);
+  assert.deepEqual([s.on, s.sweep, s.large], [false, { on: false, min: LEVEL3.sweep.min }, { on: false, min: 26 }]);
   assert.deepEqual(level3Request(s), { kinds: ['iceberg'], alerts: false });
 });
 test('one alert for each id and state; small, old and only possible ones are left out', () => {
@@ -51,5 +51,5 @@ test('the history keeps Level 3 alerts apart, so they cannot push price alerts o
   const book = new AlertBook({ storage });
   for (let i = 0; i < 60; i++) book.record({ key: 'l' + i, kind: 'level3', root: 'NQ', at: i + 1, price: 5, dir: 1, summary: 'x' });
   assert.equal(book.data.log.length, 40); assert.equal(book.record({ key: 'l59', kind: 'level3', root: 'NQ', at: 60, price: 5 }), false);
-  book.setLevel3({ on: true }); assert.equal(book.data.level3.on, true); assert.equal(book.data.level3.iceberg.min, 100);
+  book.setLevel3({ on: true }); assert.equal(book.data.level3.on, true); assert.equal(book.data.level3.iceberg.min, LEVEL3.iceberg.min);
 });

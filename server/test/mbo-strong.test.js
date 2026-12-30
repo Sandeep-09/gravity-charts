@@ -6,7 +6,7 @@ const many = (id, n, size = 1) => Object.fromEntries(Array.from({ length: n }, (
 // Seven bid prices: usual size 10, so 30 passes. `over` replaces queues.
 const bids = (over = {}) => ({ 400: { a: 10 }, 399: { b: 10 }, 398: { c: 10 }, 397: { d: 10 }, 396: { e: 10 }, 395: { f: 10 }, 394: { g: 10 }, ...over });
 const run = (t, seconds) => { for (let i = 0; i < seconds; i++) t.wait(1000); return t; };
-const make = (over, s) => new Tape(s).start(bids(over), { 401: { S: 5 } });
+const make = (over, s) => new Tape({ strongMinOrders: 20, ...s }).start(bids(over), { 401: { S: 5 } });
 
 test('marked after the oldest order has rested 60 s and all tests held 30 s', () => {
   const t = run(make({ 398: many('q', 20, 1.5) }), 89);        // 20 orders, 30 lots = 3 x 10
@@ -40,4 +40,9 @@ test('a gap ends marks and starts the ages again', () => {
   assert.deepEqual(t.of('strong').map((e) => [e.active, e.end]), [[false, 'unknown']]);
   run(t, 10); assert.equal(t.of('strong').length, 2);
   assert.equal(run(make({ 398: many('q', 20, 2) }, { strongOn: 0 }), 95).of('strong').length, 0);
+});
+
+test('without a setting, 8 orders are enough and 7 are not', () => {
+  assert.equal(run(new Tape().start(bids({ 398: many('q', 8, 4) }), { 401: { S: 5 } }), 95).of('strong').length, 1);
+  assert.equal(run(new Tape().start(bids({ 398: many('q', 7, 5) }), { 401: { S: 5 } }), 95).of('strong').length, 0);
 });

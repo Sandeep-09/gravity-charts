@@ -55,7 +55,7 @@ export const MBO_DEFAULTS = Object.freeze({
 
   // Strong levels
   strongOn: 1,
-  strongMinOrders: 20,
+  strongMinOrders: 8,        // 20 marked nothing in recorded NQ and GC mornings; 8 marks about 15 an hour
   strongMinAgeMs: 60000,     // the oldest order there rests at least this long
   strongHoldMs: 30000,       // all tests passed without a break for this long
   strongTimes: 3,            // size against the middle size of the levels on that side
