@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { INDICATORS } from "../index.js";
 import { keyLevelSeries } from "../parity-trend.js";
 import { ema } from "../lib/math.js";
+import { registerSymbolMeta } from "../../util.js";
 
 const run = (id, ctx) => INDICATORS[id].compute({ tick: 0.25, symbol: "NQZ6", inputs: {}, ...ctx });
 const bar = (t, o, h, l, c, extra = {}) => ({ t, o, h, l, c, v: 10, bv: 5, sv: 5, n: 1, ...extra });
@@ -30,7 +31,7 @@ test("Cumulative Returns by Session resets at the 18:00 ET open and colours sess
   const bars = [bar(open - 60000, 100, 100, 100, 100), bar(open, 100, 100, 100, 110), bar(open + 60000, 110, 110, 110, 99)];
   const r = run("sessionreturns", { bars });
   const p = r.plots[0];
-  assert.deepEqual([...p.values].map(v => +v.toFixed(9)), [0, 10, -1]);
+  assert.deepEqual([...p.values].map(v => Number.isNaN(v) ? v : +v.toFixed(9)), [NaN, 10, -1], "the first session's open is not loaded");
   assert.deepEqual(p.breaks, [1]);
   assert.notEqual(p.colors[0], p.colors[1]);
   assert.deepEqual(r.levels.map(l => l.value), [0]);
@@ -76,6 +77,7 @@ test("Key Levels: prior day, overnight, regular open and initial balance", () =>
 });
 
 test("Key Levels work for NSE sessions too", () => {
+  registerSymbolMeta({ root: "EQ:SBIN", provider: "Dhan", tz: "Asia/Kolkata" });
   const day = Date.parse("2026-10-23T09:15:00+05:30");
   const prev = day - 86400000;
   const bars = [bar(prev, 100, 105, 95, 102), bar(prev + 3600000, 102, 107, 99, 106), bar(day, 106, 108, 104, 107)];

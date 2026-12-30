@@ -2,7 +2,7 @@
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { movingAverage, nan, shiftBack, source } from "./lib/math.js";
-import { periodId, periodIds } from "./lib/session.js";
+import { anchoredPeriods, barOpens, barStep, fillWindow, priorPeriods, sessionHistory } from "./lib/coverage.js";
 import { tickDecimals } from "./lib/format.js";
 import { sessionProfileRange } from "../data/session-profile.js";
 import { symbolMeta } from "../util.js";
@@ -70,33 +70,29 @@ export const sessionReturns = {
     inp.select("mode", "Measure from", "Session open", ["Session open", "Prior close"]),
     inp.bool("showLabels", "Session start marks", false, "Display"),
   ],
-  compute({ bars, inputs, symbol }) {
+  compute({ bars, inputs, symbol, chartTf }) {
     const n = bars.length;
     const r = emptyResult();
     const anchor = inputs.anchor === "Week" ? "week" : "session";
     const values = nan(n);
     const colors = new Array(n);
     const breaks = [];
-    let period = null;
-    let base = NaN;
-    let session = -1;
-    let prevClose = NaN;
-    for (let i = 0; i < n; i++) {
-      const b = bars[i];
-      const id = periodId(b.t, anchor, symbol);
-      if (id !== period) {
-        if (period !== null) { breaks.push(i); session++; }
-        else session = 0;
-        period = id;
-        base = inputs.mode === "Prior close" ? prevClose : b.o;
+    const periods = anchoredPeriods(bars, anchor, symbol, barStep(bars, chartTf));
+    periods.forEach((p, session) => {
+      if (session) breaks.push(p.first);
+      // Without the period's first bar there is no opening price to measure from.
+      const base = !p.startKnown ? NaN : inputs.mode === "Prior close" ? (session ? bars[p.first - 1].c : NaN) : p.o;
+      for (let i = p.first; i <= p.last; i++) {
+        const b = bars[i];
+        colors[i] = pick(inputs.colors, session % Math.max(1, inputs.colors.length));
+        if (i !== p.mixedAt && Number.isFinite(base) && Number.isFinite(b.c) && base !== 0) values[i] = (b.c / base - 1) * 100;
       }
-      colors[i] = pick(inputs.colors, Math.max(0, session) % Math.max(1, inputs.colors.length));
-      if (Number.isFinite(base) && Number.isFinite(b.c) && base !== 0) values[i] = (b.c / base - 1) * 100;
-      prevClose = b.c;
-      if (inputs.showLabels && i > 0 && id !== periodId(bars[i - 1].t, anchor, symbol)) {
+      if (inputs.showLabels && session) {
+        const i = p.first;
         r.shapes.push({ kind: "label", i, price: Number.isFinite(values[i]) ? values[i] : 0, text: "session", position: "below", color: colors[i], size: 9 });
       }
-    }
+    });
+    if (periods.length && !periods.at(-1).startKnown) r.status = `${anchor === "week" ? "Week" : "Session"} open not loaded`;
     // Shapes on a pane are uncommon; only add them when the user asks for session marks.
     if (!inputs.showLabels) r.shapes = [];
     r.plots.push(line("return", "Session return %", values, pick(inputs.colors, 0), inputs.width, { colors, breaks }));
@@ -108,104 +104,64 @@ export const sessionReturns = {
 // ------------------------------------------------------------------ Key Levels
 
 /**
- * Prior-period H/L/C in one ascending pass per anchor: a bar keeps the completed stats of the period
- * before the one it belongs to, so the first loaded period has no level.
+ * Prior day/week/month, overnight range, regular open and initial balance per bar. A level is NaN
+ * unless its whole source is known: from the chart's bars, or from `history` (see sessionHistory).
+ * `missing` names what the newest session lacks.
  */
-function previousSeries(bars, keys, fields) {
-  const n = bars.length;
-  const values = {};
-  for (const f of fields) values[f] = nan(n);
-  const breaks = [];
-  let curKey = null, cur = null, prev = null;
-  for (let i = 0; i < n; i++) {
-    const b = bars[i], key = keys[i];
-    if (key !== curKey) {
-      if (curKey !== null) { prev = cur; breaks.push(i); }
-      curKey = key;
-      cur = { h: b.h, l: b.l, c: b.c };
-    } else {
-      if (b.h > cur.h) cur.h = b.h;
-      if (b.l < cur.l) cur.l = b.l;
-      cur.c = b.c;
-    }
-    if (prev) for (const f of fields) values[f][i] = prev[f];
-  }
-  return { values, breaks };
-}
-
-export function keyLevelSeries(bars, symbol, opts = {}) {
+export function keyLevelSeries(bars, symbol, opts = {}, { chartTf, history } = {}) {
   const n = bars.length;
   const out = {};
   const breaksOf = {};
-  const add = (id, values, breaks) => { out[id] = values; if (breaks) breaksOf[id] = breaks; };
-  const keys = { session: new Array(n), week: new Array(n), month: new Array(n) };
-  for (let i = 0; i < n; i++) {
-    const ids = periodIds(bars[i].t, symbol);
-    keys.session[i] = ids.day; keys.week[i] = ids.week; keys.month[i] = ids.month;
-  }
+  const missing = [];
+  if (!n) return { series: out, breaks: breaksOf, missing };
+  const step = barStep(bars, chartTf);
+  const layout = barOpens(bars, step, symbol);
+  const sessions = anchoredPeriods(bars, "session", symbol, step, layout);
   // A pass is only worth its cost when at least one level from that anchor is switched on.
   const wantWeek = !(opts.showPWH === false && opts.showPWL === false && opts.showPWC === false);
   const wantMonth = !(opts.showPMH === false && opts.showPML === false);
-  for (const [id, anchor, fields] of [
-    ["pd", "session", ["h", "l", "c"]],
-    ["pw", "week", ["h", "l", "c"]],
-    ["pm", "month", ["h", "l"]],
+  for (const [id, anchor, fields, want, label] of [
+    ["pd", "session", ["h", "l", "c"], true, "prior day"],
+    ["pw", "week", ["h", "l", "c"], wantWeek, "prior week"],
+    ["pm", "month", ["h", "l"], wantMonth, "prior month"],
   ]) {
-    if (anchor === "week" && !wantWeek) continue;
-    if (anchor === "month" && !wantMonth) continue;
-    const s = previousSeries(bars, keys[anchor], fields);
-    for (const f of fields) add(id + f, s.values[f], s.breaks);
+    if (!want) continue;
+    const periods = anchor === "session" ? sessions : anchoredPeriods(bars, anchor, symbol, step, layout);
+    const prior = priorPeriods(periods, anchor, symbol, history?.hours);
+    for (const f of fields) {
+      const values = nan(n);
+      periods.forEach((p, k) => { if (prior[k]) values.fill(prior[k][f], p.first, p.last + 1); });
+      out[id + f] = values;
+      breaksOf[id + f] = periods.slice(1).map(p => p.first);
+    }
+    if (!prior.at(-1)) missing.push(label);
   }
 
   const meta = symbolMeta(symbol) || { root: symbol };
-  const onH = nan(n), onL = nan(n), rthOpen = nan(n), ibH = nan(n), ibL = nan(n);
-  const sesBreaks = [];
-  const cache = new Map();
-  const ranges = (t, key) => {
-    let r = cache.get(key);
-    if (!r) {
-      const eth = sessionProfileRange(t, meta, false);
-      const rth = sessionProfileRange(t, meta, true);
-      const ibEnd = rth.start + Math.max(5, Math.round(opts.ibMinutes || 60)) * 60000;
-      r = { key, eth, rth, ibEnd };
-      cache.set(key, r);
+  const ibMs = Math.max(5, Math.round(opts.ibMinutes || 60)) * 60000;
+  for (const id of ["onh", "onl", "rtho", "ibh", "ibl"]) { out[id] = nan(n); breaksOf[id] = sessions.slice(1).map(p => p.first); }
+  sessions.forEach((period, k) => {
+    const rth = sessionProfileRange(period.t, meta, true);
+    const common = { bars, layout, step, period, minutes: history?.minutes?.get(rth.sessionStart) };
+    const newest = k === sessions.length - 1, end = bars[period.last].t + step;
+    if (rth.start > rth.sessionStart) {
+      const night = fillWindow({ ...common, from: rth.sessionStart, to: rth.start, high: out.onh, low: out.onl });
+      if (newest && !night.range) missing.push("overnight range");
     }
-    return r;
-  };
-  let state = null;
-  for (let i = 0; i < n; i++) {
-    const b = bars[i];
-    const rg = ranges(b.t, keys.session[i]);
-    if (!state || state.key !== rg.key) {
-      if (state) sesBreaks.push(i);
-      state = { key: rg.key, onH: -Infinity, onL: Infinity, rthOpen: NaN, ibH: -Infinity, ibL: Infinity, frozenOnH: NaN, frozenOnL: NaN };
+    const day = fillWindow({ ...common, from: rth.start, to: rth.start + ibMs, high: out.ibh, low: out.ibl, open: out.rtho });
+    if (newest && end > rth.start) {
+      if (!day.open) missing.push("regular open");
+      if (!day.range) missing.push("initial balance");
     }
-    const overnight = b.t < rg.rth.start;
-    if (overnight) {
-      state.onH = Math.max(state.onH, b.h);
-      state.onL = Math.min(state.onL, b.l);
-      state.frozenOnH = state.onH;
-      state.frozenOnL = state.onL;
-    }
-    // A chart loaded midway through the session cannot establish the opening price.
-    if (b.t === rg.rth.start && !Number.isFinite(state.rthOpen)) state.rthOpen = b.o;
-    if (b.t >= rg.rth.start && b.t < rg.ibEnd) {
-      state.ibH = Math.max(state.ibH, b.h);
-      state.ibL = Math.min(state.ibL, b.l);
-    }
-    if (Number.isFinite(state.frozenOnH)) { onH[i] = state.frozenOnH; onL[i] = state.frozenOnL; }
-    if (Number.isFinite(state.rthOpen)) rthOpen[i] = state.rthOpen;
-    if (Number.isFinite(state.ibH)) { ibH[i] = state.ibH; ibL[i] = state.ibL; }
-  }
-  add("onh", onH, sesBreaks); add("onl", onL, sesBreaks); add("rtho", rthOpen, sesBreaks);
-  add("ibh", ibH, sesBreaks); add("ibl", ibL, sesBreaks);
-  return { series: out, breaks: breaksOf };
+  });
+  return { series: out, breaks: breaksOf, missing };
 }
 
 export const keyLevels = {
-  id: "keylevels", title: "Key Levels", group: "Trend", position: "overlay", needs: ["bars"],
+  id: "keylevels", title: "Key Levels", group: "Trend", position: "overlay", needs: ["bars", "entryMinutes"],
   titleInputs: ["ibMinutes"],
-  description: "Prior day, week and month high/low/close, the overnight high and low, the regular-session open and the initial balance. Levels develop from observed bars only and never use future data.",
+  description: "Prior day, week and month high/low/close, the overnight high and low, the regular-session open and the initial balance. Levels develop from observed bars only and never use future data. Where the chart's bars cannot show a level exactly it is read from 1-minute or hourly history, or left out.",
+  entryMinutes: sessionHistory({ minutes: true, hours: true }),
   inputs: [
     inp.colors(["#d6a45c", "#7aa2f7", "#bb9af7", "#e0af68", "#9ece6a", "#73daca"], "Colors"),
     inp.width(),
@@ -225,10 +181,10 @@ export const keyLevels = {
     inp.bool("showLabels", "Price labels", true, "Display"),
     inp.bool("showValues", "Show values", true, "Display"),
   ],
-  compute({ bars, inputs, symbol, tick }) {
+  compute({ bars, inputs, symbol, tick, chartTf, entryMinutes: history }) {
     const r = emptyResult();
     if (!bars.length) return r;
-    const { series } = keyLevelSeries(bars, symbol, inputs);
+    const { series, missing } = keyLevelSeries(bars, symbol, inputs, { chartTf, history });
     const defs = [
       ["pdh", "showPDH", "PDH", 0], ["pdl", "showPDL", "PDL", 1], ["pdc", "showPDC", "PDC", 2],
       ["pwh", "showPWH", "PWH", 0], ["pwl", "showPWL", "PWL", 1], ["pwc", "showPWC", "PWC", 2],
@@ -275,7 +231,14 @@ export const keyLevels = {
         r.shapes.push({ kind: "label", i: last, t: bars[last].t, price: seg.v, text, color, size: 10, position: "left" });
       });
     }
-    r.status = "Prior periods · overnight · RTH open · initial balance · observed history only";
+    const shown = {
+      "prior day": inputs.showPDH || inputs.showPDL || inputs.showPDC, "prior week": inputs.showPWH || inputs.showPWL || inputs.showPWC,
+      "prior month": inputs.showPMH || inputs.showPML, "overnight range": inputs.showONH || inputs.showONL,
+      "regular open": inputs.showRTHOpen, "initial balance": inputs.showIB,
+    };
+    const absent = missing.filter(name => shown[name]);
+    r.status = !absent.length ? "Prior periods · overnight · RTH open · initial balance · observed history only"
+      : `${history?.loading ? "Loading" : "Not available from loaded history"}: ${absent.join(", ")}`;
     return r;
   },
 };

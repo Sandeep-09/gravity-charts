@@ -218,6 +218,73 @@ test('older pages are prepended once; an empty page pauses paging for a minute',
   assert.equal(calls.filter((c) => +c.q.to === T - 2 * MIN - 1).length, 1);
 });
 
+// ---- background history for session studies
+const HOUR = 60 * MIN;
+/** A server holding one bar per `tf` seconds of every CME session from `days` sessions back up to NOW. */
+function recorded(tf, days, root = 'NQ') {
+  const rows = [], step = tf * 1000, first = Date.UTC(2026, 9, 20, 22, 0); // the current session's open
+  for (let d = days - 1; d >= 0; d--) {
+    const open = first - d * 24 * HOUR;
+    for (let at = open; at < open + 23 * HOUR && at < NOW; at += step) rows.push({ t: at, o: 1, h: 1, l: 1, c: 1, v: 2, bv: 1, sv: 1, n: 1, fp: [] });
+  }
+  routes = {
+    trades: (q) => ({ symbol: root + 'Z6', trades: [trade(+q.from, 1, 2, 1, 'x')] }),
+    bars: (q) => ({ symbol: root + 'Z6', bars: rows.filter((b) => b.t <= +(q.to ?? NOW)).slice(-q.limit) }),
+  };
+  return first;
+}
+async function opened(t, tf) {
+  const s = new Series(hub, 'NQ', tf); s.refs = 1; calls = [];
+  t.after(() => { s.release(); s.gen++; routes = {}; });
+  await flush();
+  return s;
+}
+const settle = async (rounds = 20) => { for (let i = 0; i < rounds; i++) { mock.timers.tick(1500); await flush(); } };
+const pages = () => calls.filter((c) => c.path === 'bars');
+
+test('history: the first page is unchanged, then the previous session loads in the background', async (t) => {
+  const open = recorded(60, 5);
+  hub.barsHint = 0;
+  const s = await opened(t, 60);
+  assert.equal(s.ready, true);
+  assert.equal(s.bars.length, 400, 'drawn from the usual first page');
+  assert.ok(s.bars[0].t > open, 'which starts inside the session');
+  await settle();
+  assert.ok(s.bars[0].t <= open - 24 * HOUR, 'the whole previous session is loaded');
+  assert.ok(s.bars.length < 3500);
+  const n = pages().length; await settle();
+  assert.equal(pages().length, n, 'and paging stops there');
+  assert.ok(pages().every((c) => c.q.fp === '1' && c.q.tf === '60'), 'same request format');
+});
+
+test('history: a short recording ends the paging, and a failed page is asked for again', async (t) => {
+  quietly(t);
+  recorded(60, 1);
+  const short = await opened(t, 60);
+  await settle();
+  assert.equal(short.hasMore, false);
+  assert.ok(pages().length <= 4, `${pages().length} requests`);
+  short.release(); short.gen++;
+
+  const open = recorded(60, 3), serve = routes.bars; let failures = 0;
+  const s = await opened(t, 60);
+  routes.bars = (q) => { if (failures++ < 2) throw new Error('offline'); return serve(q); };
+  await settle();
+  assert.ok(s.bars[0].t <= open - 24 * HOUR);
+});
+
+test('history: very short intervals do not pull a whole session, and a released series stops', async (t) => {
+  recorded(1, 1);
+  const fast = await opened(t, 1);
+  await settle();
+  assert.equal(fast.bars.length, 1400, 'the first page and one older page, as before');
+  recorded(60, 5);
+  const s = await opened(t, 60);
+  s.release(); calls = [];
+  await settle();
+  assert.equal(pages().length, 0);
+});
+
 test('a failed first load reports the error and retries', async (t) => {
   routes = { bars: () => { throw new Error('bars 503'); }, trades: () => ({ symbol: 'NQZ6', trades: [] }) };
   const s = new Series(hub, 'NQ', 60); s.refs = 1; t.after(() => { s.release(); routes = {}; });

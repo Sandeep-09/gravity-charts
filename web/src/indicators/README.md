@@ -20,8 +20,9 @@ replaces unknown `select` values with the default. You can pass a partial `input
 | File | Contents |
 |---|---|
 | `index.js` | `INDICATORS` registry (62 entries), `resolveInputs`, `defaultInputs` |
-| `lib/math.js` | `sma ema rma wma vwma stdev sum highest lowest highestBars lowestBars trueRange atr movingAverage shiftBack crossover crossunder source` |
+| `lib/math.js` | `sma ema rma wma vwma stdev sum highest lowest highestBars lowestBars trueRange atr hullMa movingAverage shiftBack crossover crossunder source`. `movingAverage` throws on an unknown type |
 | `lib/session.js` | CME session calendar (America/New_York, 18:00 ET roll, DST rule built in): `tradingDay periodId periodEnd nyOffset barInterval` |
+| `lib/coverage.js` | Which sessions, weeks and months the loaded bars fully cover: `anchoredPeriods priorPeriods fillWindow sessionHistory` |
 | `lib/color.js`, `lib/format.js`, `lib/common.js` | `alpha()` (rgba at N% opacity), number formatting, shared input/level/smoothing blocks |
 | `moving-averages.js` | SMA, EMA, WMA, HMA, VWMA |
 | `bands.js` | Bollinger Bands, Keltner Channels, Donchian Channels |
@@ -689,8 +690,12 @@ Range/Developing/Delta/Book profiles remain authoritative; duplicate implementat
 registered under new names.
 
 CVD by Size uses captured classified tape, with gaps before the first matching print. It cannot
-reconstruct missing tape from candles. Key Levels use the loaded observed history; an absent
-regular-session opening bar cannot establish the regular opening price. Order-book studies use
+reconstruct missing tape from candles. Session-anchored values (VWAP, Key Levels,
+Initial Balance, Previous Session, Pivots from chart bars, session returns) are exact or absent: a
+period counts only when its opening is loaded, and `status` says what is missing. Key Levels and
+Initial Balance read 1-minute history when a bar does not line up with the opening window; Key
+Levels and Previous Session read hourly history when the chart does not reach the prior period. An
+absent opening minute cannot establish the regular opening price. Order-book studies use
 existing book/heat channels, invalidate live books on disconnect or stale receipt, and keep
 historical unavailable bars empty. Heatmap history aggregates per-price maxima within each
 returned interval; it is not an exact reconstruction of every historical live book snapshot.
