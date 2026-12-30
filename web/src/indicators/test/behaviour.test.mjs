@@ -131,3 +131,33 @@ test("oscillator zone, levels and extreme colouring (RSI)", () => {
   const sm = run("rsi", { bars, inputs: { smoothingType: "SMA + Bollinger Bands" } });
   assert.deepEqual(sm.plots.map((p) => p.id), ["rsi", "ma", "maUpper", "maLower"]);
 });
+
+test('higher timeframe SMA uses complete buckets and never leaks their final close backward', () => {
+  const bars = Array.from({length: 11}, (_, i) => bar(i * M, 100 + i));
+  const inputs = { period: 1, timeframe: '5m' };
+  const result = INDICATORS.sma.compute({ bars, chartTf: 60, inputs }).plots[0].values;
+  assert.deepEqual([...result], [NaN, NaN, NaN, NaN, 104, 104, 104, 104, 104, 109, 109]);
+  const live = INDICATORS.sma.compute({ bars, chartTf: 60, inputs: { ...inputs, waitForClose: false } });
+  assert.equal(live.plots[0].values.at(-1), 110);
+  const partial = INDICATORS.sma.compute({ bars: bars.slice(2), chartTf: 60, inputs });
+  assert.ok(partial.plots[0].values.slice(0, 7).every(Number.isNaN));
+});
+
+test('fixed trade windows respect side, price and the inclusive first-fill boundary', () => {
+  const bars = [bar(0, 100)];
+  const trades = [[1,100,5,1,1],[2,100,5,1,2],[3,100,3,1,1],[1001,100,4,1,1],
+    [1002,100,9,-1,1],[1003,101,9,-1,1]];
+  const quantities = combine => run('bigtrades', { bars, trades, inputs: { combine, min_size: 10 } }).shapes.map(s => s.qty);
+  assert.deepEqual(quantities('Same price · 1 ms'), [10]);
+  assert.deepEqual(quantities('Same price · 1000 ms'), [17]);
+});
+
+test('recorded daily pivots use prior OHLC even if the chart starts mid-session', () => {
+  const t = Date.UTC(2026, 11, 1, 23), dailyBars = [
+    { ...bar(t, 110), o: 100, h: 120, l: 85 },
+    { ...bar(t + 86400000, 95), o: 100, h: 105, l: 90 },
+  ];
+  const bars = [bar(t + 86400000 + M * 120, 97)];
+  const result = run('pivots', { bars, dailyBars, inputs: { pivotTimeframe: 'Daily', pivotSource: 'Recorded daily candles' } });
+  assert.equal(result.shapes.find(s => s.kind === 'line').price, 105);
+});

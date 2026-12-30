@@ -192,9 +192,11 @@ function isoLocal(ms) {
 }
 
 function renderCoords(body, item, manager, commit) {
+  const position = ['longPosition', 'shortPosition', 'positionForecast'].includes(item.baseId || item.type);
+  const label = i => position ? ['Entry', 'Target', 'Stop'][i] : `Point ${i + 1}`;
   body.innerHTML = `<div class="form draw-form coords">${item.pts.map((p, i) => `
-    <label>Point ${i + 1} · time</label><input type="datetime-local" step="1" data-i="${i}" data-c="t" value="${isoLocal(p.t)}" aria-label="Point ${i + 1} time">
-    <label>Point ${i + 1} · price</label><input type="number" data-i="${i}" data-c="p" step="${manager.tick}" value="${p.p}" aria-label="Point ${i + 1} price">`).join('')}
+    <label>${label(i)} · time</label><input type="datetime-local" step="1" data-i="${i}" data-c="t" value="${isoLocal(p.t)}" aria-label="${label(i)} time">
+    <label>${label(i)} · price</label><input type="number" data-i="${i}" data-c="p" step="${manager.tick}" value="${p.p}" aria-label="${label(i)} price">`).join('')}
   </div><div class="draw-note">Times are in your browser's time zone. Prices snap to the symbol tick.</div>`;
   body.addEventListener('change', e => {
     const i = +e.target.dataset.i, k = e.target.dataset.c;

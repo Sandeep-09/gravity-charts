@@ -68,13 +68,13 @@ The web renderer needs to know about these. All of them are optional fields, and
 
 ## Deviations from the reference
 
-- **No `timeframe`/`waitForClose` inputs.** The reference can compute every indicator on a higher timeframe. Here every indicator runs on the chart's own bars.
+- **Calculation timeframe.** Standard price, trend, momentum and volume studies can group chart bars into 1m, 5m, 15m, 30m or 1h intervals. Use a multiple of the chart interval. Closed values are held until the next higher candle closes. Turning off Wait for timeframe close also displays the developing value on the latest bar.
 - **`source`** offers `hl2`, `hlc3` and `ohlc4` in addition to the reference's close/open/high/low.
 - **CME units.** Our data is CME, so volumes are contract counts. The reference's USD/Coin `currency`/`units` inputs are dropped from Volume and Bar Statistics. The absolute thresholds in Volume Bubbles are in 1K-contract steps, which is the reference's CME setting.
 - **Sessions.** Every "day" anchor uses the CME trading day: 18:00 ET to 17:00 ET, named by its closing date. This applies to the Pivot Points daily periods, the CVD reset in Bar Statistics (default `Session`; the reference's `UTC day` is kept as an option) and VWAP distance. Weeks start at Sunday 18:00 ET.
-- **Pivot Points** take the prior period's H/L/C/O from the loaded chart bars. The reference requests higher-timeframe candles instead. The first loaded period has no ladder, and a partly loaded prior period gives a partial ladder.
+- **Pivot Points** can use the loaded chart bars or recorded daily candles. Daily history supplies prior-period OHLC and the current period open even when the intraday chart starts mid-session. Periods outside the captured history have no ladder.
 - **Zig Zag pivots** need to be strictly beyond the `depth/2` bars to their left and at least equal to the bars to their right. Label decimals come from the symbol's tick, not from the price magnitude.
-- **Big Trades** merge fills with the MotiveWave AggregateFilter rules from the contract. This is not the reference's 1 ms / 1000 ms rule. Rule 1: same non-zero aggressor id. Rule 2: same side and price within `iceberg_ms` (default 100) of the group's first member. Rule 3: `min_size`. Sizes and prices use float32, as MotiveWave does. The default `combine` is "One order + icebergs", which means the full MotiveWave rules. A trade's time, side and id come from its last fill, and the trade is assigned to the bar that contains that time. Bubble diameter, the per-candle cap, the labels and the looks follow the reference. The reference only seeds 2 hours of tape; here the history is limited only by whatever `ctx.trades` holds.
+- **Big Trades** merge fills with the MotiveWave AggregateFilter rules from the contract. Two additional settings group consecutive same-side, same-price fills within 1 ms or 1000 ms of the first fill, independently of order ID. Rule 1: same non-zero aggressor id. Rule 2: same side and price within `iceberg_ms` (default 100) of the group's first member. Rule 3: `min_size`. Sizes and prices use float32, as MotiveWave does. The default `combine` is "One order + icebergs", which means the full MotiveWave rules. A trade's time, side and id come from its last fill, and the trade is assigned to the bar that contains that time. Bubble diameter, the per-candle cap, the labels and the looks follow the reference. The reference only seeds 2 hours of tape; here the history is limited only by whatever `ctx.trades` holds.
 - **Volume Bubbles** build each bar's buckets from `ctx.trades`. A bar the tape does not cover falls back to `bar.fp` if it is present. A bucket's price is the midpoint of its first and last tick.
 - **Bar Statistics** has no liquidation, open interest, funding or order-book rows, because these feeds do not exist for CME. The reference gates them off on CME too. It adds a **Trades** row (`n`, off by default). The POC row reads `bar.fp`, so it is `NaN` unless bars were loaded with `fp=1`. Heat grading and themes are passed through as `display` hints for the renderer.
 - **Smoothing on RSI/Stochastic/CCI/MFI** is the reference's MA block, including "SMA + Bollinger Bands". It is not offered on Stochastic RSI or Williams %R, matching the reference.
@@ -631,7 +631,7 @@ Order Flow · overlay · needs bars + trades
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
 | `min_size` | Min size | number | 10 | min 1, max 1000000000, step 1 |
-| `combine` | Combine fills | select | One order + icebergs | Off / One order / One order + icebergs |
+| `combine` | Combine fills | select | One order + icebergs | Off / One order / One order + icebergs / Same price · 1 ms / Same price · 1000 ms |
 | `iceberg_ms` | Iceberg window (ms) | number | 100 | min 0, max 5000, step 10 |
 | `max_per_bar` | Biggest per candle | number | 5 | min 1, max 200, step 1 |
 | `look` | Look | select | Bubble | Bubble / Soft dot / Ring / Square |

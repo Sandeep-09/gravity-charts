@@ -173,10 +173,30 @@ export function pivotLevels(type, H, L, C, O, openNow) {
 const PIVOT_ANCHOR = { Daily: "session", Weekly: "week", Monthly: "month", Quarterly: "quarter", Yearly: "year" };
 const LEVEL_ORDER = ["P", "R1", "S1", "R2", "S2", "R3", "S3", "R4", "S4", "R5", "S5"];
 
+function pivotPeriods(bars, anchor, symbol) {
+  const periods = [];
+  let cur = null;
+  for (let i = 0; i < bars.length; i++) {
+    const b = bars[i];
+    const id = periodId(b.t, anchor, symbol);
+    if (!cur || cur.id !== id) {
+      cur = { id, first: i, last: i, o: b.o, h: b.h, l: b.l, c: b.c, t: b.t };
+      periods.push(cur);
+    } else {
+      cur.last = i;
+      if (b.h > cur.h) cur.h = b.h;
+      if (b.l < cur.l) cur.l = b.l;
+      cur.c = b.c;
+    }
+  }
+  return periods;
+}
+
 export const pivots = {
   id: "pivots", title: "Pivot Points Standard", group: "Structure", position: "overlay", needs: ["bars"], titleInputs: ["pivotType", "pivotTimeframe"],
   inputs: [
     inp.colors(["#FB8C00", "#EF5350", "#26A69A"], "Color"),
+    inp.select("pivotSource", "Price history", "Chart bars", ["Chart bars", "Recorded daily candles"]),
     inp.select("pivotType", "Type", "Traditional", ["Traditional", "Fibonacci", "Woodie", "Classic", "DeMark", "Camarilla"]),
     inp.select("pivotTimeframe", "Pivots Timeframe", "Auto", ["Auto", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly"]),
     inp.num("pivotsBack", "Number of Pivots Back", 15, { min: 1, max: 40, step: 1 }),
@@ -186,7 +206,7 @@ export const pivots = {
     inp.bool("showP", "P", true, "Levels"), inp.bool("showTier1", "R1 / S1", true, "Levels"), inp.bool("showTier2", "R2 / S2", true, "Levels"),
     inp.bool("showTier3", "R3 / S3", true, "Levels"), inp.bool("showTier4", "R4 / S4", true, "Levels"), inp.bool("showTier5", "R5 / S5", true, "Levels"),
   ],
-  compute({ bars, inputs, tick, symbol }) {
+  compute({ bars, inputs, tick, symbol, dailyBars }) {
     const r = emptyResult();
     const n = bars.length;
     if (!n) return r;
@@ -195,32 +215,23 @@ export const pivots = {
       const iv = barInterval(bars);
       anchor = iv <= 15 * 60000 ? "session" : iv < DAY ? "week" : iv < 7 * DAY ? "month" : "year";
     }
-    // Group bars into periods with their OHLC.
-    const periods = [];
-    let cur = null;
-    for (let i = 0; i < n; i++) {
-      const b = bars[i];
-      const id = periodId(b.t, anchor, symbol);
-      if (!cur || cur.id !== id) {
-        cur = { id, first: i, last: i, o: b.o, h: b.h, l: b.l, c: b.c, t: b.t };
-        periods.push(cur);
-      } else {
-        cur.last = i;
-        if (b.h > cur.h) cur.h = b.h;
-        if (b.l < cur.l) cur.l = b.l;
-        cur.c = b.c;
-      }
-    }
+    const periods = pivotPeriods(bars, anchor, symbol);
+    const daily = inputs.pivotSource === 'Recorded daily candles';
+    const history = daily ? pivotPeriods(dailyBars || [], anchor, symbol) : periods;
+    const indexByPeriod = new Map(history.map((p, i) => [p.id, i]));
     const shows = { P: inputs.showP, 1: inputs.showTier1, 2: inputs.showTier2, 3: inputs.showTier3, 4: inputs.showTier4, 5: inputs.showTier5 };
     const pColor = pick(inputs.colors, 0);
     const rColor = pick(inputs.colors, 1);
     const sColor = pick(inputs.colors, 2);
     const keep = Math.min(Math.max(inputs.pivotsBack, 1), 40);
-    const from = Math.max(1, periods.length - keep);
+    const from = Math.max(0, periods.length - keep);
     for (let k = from; k < periods.length; k++) {
-      const prior = periods[k - 1];
       const per = periods[k];
-      const lv = pivotLevels(inputs.pivotType, prior.h, prior.l, prior.c, prior.o, per.o);
+      const index = indexByPeriod.get(per.id);
+      // A bounded daily history can begin partway through a week, month or year.
+      if (index == null || index < 1 || (daily && anchor !== 'session' && index === 1)) continue;
+      const prior = history[index - 1];
+      const lv = pivotLevels(inputs.pivotType, prior.h, prior.l, prior.c, prior.o, history[index].o);
       const t2 = periodEnd(per.t, anchor, symbol);
       for (const name of LEVEL_ORDER) {
         const value = lv[name];
@@ -235,6 +246,7 @@ export const pivots = {
         }
       }
     }
+    if (daily && !r.shapes.length) r.status = 'Prior recorded period unavailable';
     return r;
   },
 };

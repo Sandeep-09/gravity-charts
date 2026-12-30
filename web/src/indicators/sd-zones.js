@@ -1,4 +1,4 @@
-// Supply / demand zones from base candles (NQ and GC only).
+// Supply / demand zones from base candles (NQ, GC and every NSE symbol: NIFTY, NIFTY_SPOT, F&O stocks).
 //
 // A base candle has a small body: |close - open| <= baseRatio x (high - low). Any other candle is an
 // "excite" candle. A zone forms where one or more base candles are followed by an excite candle (the
@@ -15,6 +15,7 @@ import { alpha } from "./lib/color.js";
 import { inp } from "./lib/common.js";
 import { atr } from "./lib/math.js";
 import { tradingDay, tradingDayStart } from "./lib/session.js";
+import { isNseSymbol } from "../util.js";
 
 const HTF = [
   { name: "tf15", sec: 900, label: "15m" },
@@ -25,7 +26,9 @@ const HTF = [
 ];
 const GREY = "#B2B5BE";
 
-export const supportsZonesSymbol = (symbol = "") => /^(M?NQ|M?GC)([FGHJKMNQUVXZ]\d{1,2})?$/.test(String(symbol).toUpperCase());
+// Zones need a known session calendar for the 4h resample: CME (NQ/GC) or NSE (09:15 IST open).
+export const supportsZonesSymbol = (symbol = "") =>
+  /^(M?NQ|M?GC)([FGHJKMNQUVXZ]\d{1,2})?$/.test(String(symbol).toUpperCase()) || isNseSymbol(symbol);
 
 export function tfLabel(sec) {
   if (sec % 86400 === 0) return `${sec / 86400}D`;
@@ -44,8 +47,8 @@ export function zoneFrames(inputs, chartTf) {
 export const zoneSourceTf = (sec) => (sec === 14400 ? 3600 : sec);
 
 /**
- * Group finer bars into `sec`-second candles anchored at the CME session open (18:00 New York), as
- * TradingView does for 4h. The server's own 4h buckets follow fixed UTC boundaries instead.
+ * Group finer bars into `sec`-second candles anchored at the session open (18:00 New York for CME,
+ * 09:15 IST for NSE), as TradingView does for 4h. The server's own 4h buckets follow fixed UTC boundaries instead.
  */
 export function sessionResample(bars, sec, symbol = "") {
   const out = [];
@@ -228,7 +231,7 @@ export const sdZones = {
   inputs: ZONE_INPUTS,
   compute({ bars, inputs, symbol, chartTf, htfBars = {} }) {
     const result = { plots: [], fills: [], levels: [], shapes: [] };
-    if (!supportsZonesSymbol(symbol)) { result.status = "S/D Zones: NQ and GC only"; return result; }
+    if (!supportsZonesSymbol(symbol)) { result.status = "S/D Zones: NQ, GC and NSE symbols only"; return result; }
     if (!bars.length) return result;
     const tf = chartTf || Math.round((bars.length > 1 ? bars[bars.length - 1].t - bars[bars.length - 2].t : 60000) / 1000);
     const price = bars[bars.length - 1].c;

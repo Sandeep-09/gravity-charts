@@ -806,7 +806,10 @@ export class Chart extends Emitter {
     let best = null, bd = 1e9;
     for (const h of (this._bubbles || []).concat(this._shapeHits || [])) {
       const d = Math.hypot(m.x - h.x, m.y - h.y);
-      if (d <= h.r + 2 && d < bd) { bd = d; best = h; }
+      const inside = h.w && h.h
+        ? (Math.abs(m.x - h.x) <= h.w / 2 && Math.abs(m.y - h.y) <= h.h / 2)
+        : d <= h.r + 2;
+      if (inside && d < bd) { bd = d; best = h; }
     }
     if (!best) return;
     let text = best.text;
@@ -814,12 +817,47 @@ export class Chart extends Emitter {
       const [ts, price, size, side, fills] = best.row;
       text = `${side > 0 ? 'Buy' : 'Sell'} ${Math.round(size)} @ ${fmtPrice(price, this.decimals)} · ${fills || 1} fills · ${fmtHMS(ts, this.app.tz)}.${String(ts % 1000).padStart(3, '0')}`;
     }
-    ctx.font = font(11, 500);
-    const w = ctx.measureText(text).width + 16, h = 24;
-    const x = clamp(m.x + 14, 4, this.plotW - w - 4), y = clamp(m.y - 34, 4, this.plotH - h - 4);
-    ctx.fillStyle = T.tooltip; roundRect(ctx, x, y, w, h, 6); ctx.fill();
+    const lines = String(text || '').split('\n');
+    if (lines.length <= 1) {
+      ctx.font = font(11, 500);
+      const w = ctx.measureText(lines[0]).width + 16, h = 24;
+      const x = clamp(m.x + 14, 4, this.plotW - w - 4), y = clamp(m.y - 34, 4, this.plotH - h - 4);
+      ctx.fillStyle = T.tooltip; roundRect(ctx, x, y, w, h, 6); ctx.fill();
+      ctx.strokeStyle = T.border; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = T.text; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(lines[0], x + 8, y + h / 2);
+      return;
+    }
+    const padX = 12, padY = 8, lh = 17, accentW = best.accent ? 4 : 0;
+    let maxW = 0;
+    for (let j = 0; j < lines.length; j++) {
+      ctx.font = j === 0 ? font(11.5, 700) : font(11, 400);
+      maxW = Math.max(maxW, ctx.measureText(lines[j]).width);
+    }
+    const w = Math.min(Math.max(120, maxW + padX * 2 + accentW + 2), Math.max(180, this.plotW - 12));
+    const h = lines.length * lh + padY * 2;
+    let x = m.x + 16;
+    if (x + w > this.plotW - 6) x = m.x - w - 16;
+    x = clamp(x, 6, Math.max(6, this.plotW - w - 6));
+    let y = m.y - h - 14;
+    if (y < 6) y = m.y + 18;
+    y = clamp(y, 6, Math.max(6, this.plotH - h - 6));
+    ctx.save();
+    ctx.fillStyle = T.tooltip; roundRect(ctx, x, y, w, h, 7); ctx.fill();
     ctx.strokeStyle = T.border; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = T.text; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 8, y + h / 2);
+    if (best.accent) {
+      ctx.fillStyle = best.accent;
+      roundRect(ctx, x + 1, y + 1, accentW, h - 2, 3);
+      ctx.fill();
+    }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const tx = x + padX + accentW;
+    const maxTextW = w - padX * 2 - accentW;
+    lines.forEach((ln, j) => {
+      ctx.font = j === 0 ? font(11.5, 700) : j <= 2 ? font(11, 600) : font(11, 400);
+      ctx.fillStyle = j === 0 ? (best.accent || T.text) : j <= 2 ? T.text : T.text2;
+      ctx.fillText(ln, tx, y + padY + lh * (j + 0.5), maxTextW);
+    });
+    ctx.restore();
   }
   drawSyncLine(ctx) {
     const t = this.app.syncX;
