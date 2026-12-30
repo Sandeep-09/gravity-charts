@@ -74,7 +74,7 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
   for (let i = a; i <= b; i++) {
     const bar = bars[i];
     if (!hasFootprintRows(bar)) { ch.drawPrice(ctx, p, i, i, 'candles'); continue; }
-    const fr = grouped(bar, g);
+    const fr = grouped(bar, g, opt.va / 100);
     const xc = ch.xAt(i);
     const x0 = Math.round(xc - ch.spacing / 2 + 2), x1 = Math.round(xc + ch.spacing / 2 - 2);
     const up = bar.c >= bar.o;

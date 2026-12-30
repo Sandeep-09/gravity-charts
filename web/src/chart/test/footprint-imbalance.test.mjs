@@ -73,3 +73,10 @@ test('bars without recorded flow stay empty',()=>{
   for(const b of [bar([]),bar(undefined),bar(null),bar([[100,0,9]],{flowCoverage:'unavailable'})])assert.ok(counted(b).every(Number.isNaN));
   assert.equal(INDICATORS.imbalancecount.compute({bars:[],tick:1}).plots[0].values.length,0);
 });
+test('readable footprint honours the value area setting',()=>{
+  const b=bar([[100,0,10],[101,0,30],[102,0,20],[103,0,10]]);
+  const ctx=new Proxy({measureText:t=>({width:t.length*6})},{get:(o,k)=>k in o?o[k]:()=>{}});
+  const ch={dpr:1,spacing:120,tick:1,bars:[b],s:{studyInputs:{footprint:{rowTicks:1,va:100}}},xAt:()=>80,py:v=>1000-(v-100)*20,drawPrice(){}};
+  drawFootprint(ch,ctx,{top:0,h:2000,lo:90,hi:110},0,0,{g:1,rowPx:20});
+  assert.equal(b._fpg.va.val,100);assert.equal(b._fpg.va.vah,103);
+});
