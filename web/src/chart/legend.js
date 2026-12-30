@@ -6,6 +6,7 @@ import { hub } from '../data/hub.js';
 import { chartFeedStatus } from '../data/feed-status.js';
 import { tfLabel, fmtPrice, fmtVol, fmtSigned, escapeHTML, isDhanSymbol, fmtHM } from '../util.js';
 import { STUDY, studyTitle, footprintDisplay } from './studies.js';
+import { shownOn } from './indicator-visibility.js';
 
 const CONT_NAMES = { NQ: 'E-mini Nasdaq-100 Continuous', GC: 'Gold Continuous', NIFTY: 'Nifty 50 Futures' };
 
@@ -26,20 +27,25 @@ export class Legend {
   liveState() {
     return chartFeedStatus(this.ch, hub);
   }
+  // One row for every indicator and study, over the price or at the top of its pane.
+  row({ key, title, name, args, visible, blocked, status }) {
+    const eye = visible ? 'Hide' : 'Show';
+    return `<div class="lg-ind${blocked ? ' off' : ''}" ${key}>
+      <button class="lg-ind-name" data-act="cfg" aria-label="${escapeHTML(title)} settings">${escapeHTML(name)}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</button>
+      <span class="lg-ind-vals"></span>${statusHTML(status)}
+      <span class="lg-ind-btns">
+        <button data-act="vis" aria-label="${eye} ${escapeHTML(title)}" data-tip="${eye}">${icon(visible ? 'eye' : 'eye-off', 12, 1.8)}</button>
+        <button data-act="cfg" aria-label="${escapeHTML(title)} settings" data-tip="Settings">${icon('settings-2', 12, 1.8)}</button>
+        <button data-act="del" aria-label="Remove ${escapeHTML(title)}" data-tip="Remove">${icon('x', 12, 1.8)}</button>
+      </span>
+    </div>`;
+  }
   indRow(ind) {
     const def = ind.def;
     const names = def.titleInputs || (def.inputs || []).filter(i => i.type === 'number' || i.type === 'source').slice(0, 2).map(i => i.name);
     const args = names.map(nm => ind.inputs[nm]).filter(v => v != null && v !== '').join(', ');
-    return `<div class="lg-ind${ind.visible ? '' : ' off'}" data-uid="${ind.uid}">
-      <button class="lg-ind-name" data-act="cfg" aria-label="${escapeHTML(def.title)} settings">${escapeHTML(def.shortTitle || def.title)}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</button>
-      <span class="lg-ind-vals"></span>
-      <span class="lg-ind-btns">
-        <button data-act="vis" aria-label="${ind.visible ? 'Hide' : 'Show'}" data-tip="${ind.visible ? 'Hide' : 'Show'}">${icon(ind.visible ? 'eye' : 'eye-off', 12, 1.8)}</button>
-        <button data-act="cfg" aria-label="Settings" data-tip="Settings">${icon('settings-2', 12, 1.8)}</button>
-        <button data-act="del" aria-label="Remove" data-tip="Remove">${icon('x', 12, 1.8)}</button>
-      </span>
-      ${ind.error ? `<span class="lg-ind-err" title="${escapeHTML(ind.error)}">error</span>` : ''}
-    </div>`;
+    const status = this.ch.inds.status(ind);
+    return this.row({ key: `data-uid="${ind.uid}"`, title: def.title, name: def.shortTitle || def.title, args, visible: ind.visible, blocked: isOff(status), status });
   }
   studyArgs(id) {
     const o = this.ch.studyIn(id);
@@ -53,27 +59,21 @@ export class Legend {
   }
   studyRow(id) {
     const st = STUDY[id], hidden = !!(this.ch.s.studyHidden && this.ch.s.studyHidden[id]);
-    const args = this.studyArgs(id);
-    return `<div class="lg-ind${hidden ? ' off' : ''}" data-sid="${id}">
-      <button class="lg-ind-name" data-act="cfg" aria-label="${escapeHTML(studyTitle(st, this.ch.s.root))} settings">${escapeHTML(studyTitle(st, this.ch.s.root))}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</button>
-      <span class="lg-ind-vals"></span>
-      <span class="lg-ind-btns">
-        <button data-act="vis" aria-label="${hidden ? 'Show' : 'Hide'}" data-tip="${hidden ? 'Show' : 'Hide'}">${icon(hidden ? 'eye-off' : 'eye', 12, 1.8)}</button>
-        <button data-act="cfg" aria-label="Settings" data-tip="Settings">${icon('settings-2', 12, 1.8)}</button>
-        <button data-act="del" aria-label="Remove" data-tip="Remove">${icon('x', 12, 1.8)}</button>
-      </span></div>`;
+    const title = studyTitle(st, this.ch.s.root), status = this.ch.studyStatus(id);
+    return this.row({ key: `data-sid="${id}"`, title, name: title, args: this.studyArgs(id), visible: !hidden, blocked: isOff(status), status });
   }
   render() {
     const ch = this.ch, s = ch.s;
     const meta = hub.meta(s.root) || ch.sym.meta;
     const name = CONT_NAMES[s.root] || meta.name || s.root;
     const overlays = ch.inds.list.filter(x => x.def.position !== 'pane');
-    const studies = ch.activeStudies().filter(id => STUDY[id].position !== 'pane');
+    // a pane study without its pane keeps a row here, so it can be brought back
+    const studies = ch.activeStudies().filter(id => STUDY[id].position !== 'pane' || !ch.studyVis(id));
     const nInd = overlays.length + studies.length;
     const stock = meta.kind === 'EQ' || meta.kind === 'FUT';
     const isIndex = meta.kind === 'INDEX' || meta.volumeAvailable === false;
     const future = !stock && !isIndex;
-    const fpOn = s.type === 'footprint' && !s.studyHidden?.footprint && !ch.inds.hidesPrice();
+    const fpOn = s.type === 'footprint' && !s.studyHidden?.footprint && shownOn(s.studyTfs?.footprint, s.tf) && !ch.inds.hidesPrice();
     const fp = fpOn ? footprintDisplay(s, ch.footprintView(), ch._fpHint) : null;
     const live = this.liveState();
     const collapsed = !!s.legendCollapsed, indsOpen = s.legendInds === true; // indicator list starts collapsed
@@ -99,7 +99,7 @@ export class Legend {
       <div class="lg-rows${collapsed ? ' hidden' : ''}">
         <div class="lg-row lg-ohlc"></div>
         <div class="lg-row lg-vol"></div>
-        ${nInd ? `<button class="lg-grp" data-act="grp" aria-expanded="${indsOpen}">${nInd} indicator${nInd > 1 ? 's' : ''} <i></i>${icon(indsOpen ? 'chevron-down' : 'chevron-right', 12, 2)}</button>
+        ${nInd ? `<button class="lg-grp" data-act="grp" aria-expanded="${indsOpen}">${nInd} indicator${nInd > 1 ? 's' : ''} <i></i><span class="lg-missing"></span>${icon(indsOpen ? 'chevron-down' : 'chevron-right', 12, 2)}</button>
           <div class="lg-inds${indsOpen ? '' : ' hidden'}">${studies.map(id => this.studyRow(id)).join('')}${overlays.map(x => this.indRow(x)).join('')}</div>` : ''}
       </div>`;
     this.panesEl.innerHTML = ch.panes.filter(p => p.kind === 'ind' || p.kind === 'cvd').map(p => `<div class="pane-legend" style="top:${p.top + 4}px">${p.kind === 'cvd' ? this.studyRow('cvd') : this.indRow(p.ind)}</div>`).join('');
@@ -153,6 +153,12 @@ export class Legend {
     this.volEl.innerHTML = ch.sym.meta.kind === 'INDEX' || ch.sym.meta.volumeAvailable === false ? '' : `<span>Vol${ch.s.root === 'NIFTY' ? ' ÷10' : ''}</span><b>${fmtVol(b.v)}</b><span>Δ${isDhanSymbol(ch.s.root) ? ' est.' : ''}</span><b class="${delta >= 0 ? 'up' : 'down'}">${b.flowCoverage === 'unavailable' ? '—' : (delta > 0 ? '+' : '') + fmtVol(delta)}</b>${b.flowCoverage === 'unavailable' ? '<span>Historical OHLCV · no recorded flow</span>' : b.flowCoverage === 'partial' ? '<span>Partial flow coverage</span>' : ''}`;
     for (const row of this.el.querySelectorAll('.lg-ind[data-uid]')) this.fillInd(row, i);
     for (const row of this.panesEl.querySelectorAll('.lg-ind[data-uid]')) this.fillInd(row, i);
+    const missing = this.el.querySelector('.lg-missing');
+    if (missing) {
+      const n = ch.inds.list.filter(x => x.def.position !== 'pane' && x.visible && ch.inds.status(x)?.blocking).length;
+      const text = n ? `${n} not showing` : '';
+      if (missing.textContent !== text) missing.textContent = text;
+    }
     const cv = this.panesEl.querySelector('[data-sid=cvd] .lg-ind-vals');
     const lvn = this.el.querySelector('[data-sid=lvn] .lg-ind-vals');
     if (lvn) lvn.textContent = ch.lvnLayer?.label() || '';
@@ -167,8 +173,12 @@ export class Legend {
     const ind = this.ch.inds.list.find(x => x.uid === +row.dataset.uid);
     const vEl = row.querySelector('.lg-ind-vals');
     if (!ind || !vEl) return;
-    const vals = this.ch.inds.valuesAt(ind, i);
-    vEl.innerHTML = vals.filter(v => v.v != null && isFinite(v.v)).slice(0, 4).map(v => `<b style="color:${v.color}">${fmtNum(v.v, this.ch.decimals)}</b>`).join('') + (ind.result?.status ? `<span title="${escapeHTML(ind.result.status)}">${escapeHTML(ind.result.status)}</span>` : '');
+    const status = this.ch.inds.status(ind);
+    const vals = status?.blocking ? [] : this.ch.inds.valuesAt(ind, i);
+    vEl.innerHTML = vals.filter(v => v.v != null && isFinite(v.v)).slice(0, 4).map(v => `<b style="color:${escapeHTML(v.color)}">${fmtNum(v.v, this.ch.decimals)}</b>`).join('');
+    row.classList.toggle('off', isOff(status));
+    const sEl = row.querySelector('.lg-status');
+    if (sEl && sEl.outerHTML !== statusHTML(status)) sEl.outerHTML = statusHTML(status);
   }
   onClick(e) {
     const btn = e.target.closest('[data-act]'); if (!btn) return;
@@ -193,6 +203,12 @@ export class Legend {
     if (act === 'del') { ch.inds.remove(uid); ch.app.renderTicker(); }
     if (act === 'cfg') ch.app.openIndicatorSettings(ch, ch.inds.list.find(x => x.uid === uid));
   }
+}
+const isOff = status => status?.kind === 'hidden' || status?.kind === 'interval';
+// Always present, so an update can fill it in place. The crossed-out eye already says "hidden".
+function statusHTML(status) {
+  if (!status || status.kind === 'hidden') return '<span class="lg-status"></span>';
+  return `<span class="lg-status" data-kind="${status.kind}" title="${escapeHTML(status.detail || status.text)}">${escapeHTML(status.text)}</span>`;
 }
 function fmtNum(v, d) {
   const a = Math.abs(v);

@@ -6,7 +6,12 @@ import { hub, fpRows, timing } from '../data/hub.js';
 import { Emitter, clamp, lowerBound, fmtPrice, fmtHM, fmtHMS, fmtCrosshairTime, localParts, tzOffset, nextBarTime, sessionStart, MONTHS } from '../util.js';
 import { drawFootprint, drawFootprintCompact, footprintGeometry, drawProfiles, drawBubbles, drawCVDPane, cvdRange, drawDevelopingProfile, drawDeltaProfile, drawBookProfile } from './orderflow.js';
 import { adaptiveFootprint, hasFootprintRows } from './adaptive-footprint.js';
-import { STUDY, studyOn, studyVisible, studyInputs, studyDefaults } from './studies.js';
+import { STUDY, studyOn, studyVisible, studyInputs, studySettings, studyDefaults } from './studies.js';
+import { studyStatus } from './indicator-status.js';
+import { normalizeTfs, shownOn } from './indicator-visibility.js';
+import { applySnapshot, packInputs } from './indicator-inputs.js';
+import { drawBox } from './canvas-ui.js';
+import { presets } from '../data/indicator-presets.js';
 import { HeatLayer } from './heatmap.js';
 import { IndicatorSet } from './indicators.js';
 import { Drawings } from './drawings.js';
@@ -105,8 +110,8 @@ export class Chart extends Emitter {
       this.sym.on('heat', m => this.heat.onLive(m)),
       this.sym.on('book', () => { if (this.studyVis('obprof')) this.invalidate(); }),
       this.series.on('loading', () => this.updateLoading()),
-      this.sym.on('loading', () => this.updateLoading()),
-      this.sym.on('tapeload', () => { this.inds.recompute(); this.invalidate(); }),
+      this.sym.on('loading', () => { this.updateLoading(); this.legend.updateThrottled(); }),
+      this.sym.on('tapeload', () => { this.inds.recompute(); this.legend.updateThrottled(); this.invalidate(); }),
     ];
     this.subRoot = root;
     this.ro = null;
@@ -179,7 +184,12 @@ export class Chart extends Emitter {
     this.inds = new IndicatorSet(this);
     this.attach(); if (this.app.active === this) hub.focus(root); this.emit('settings');
   }
-  setTf(tf) { if (tf === this.s.tf) return; this.s.tf = tf; this.attach(); this.emit('settings'); }
+  setTf(tf) {
+    if (tf === this.s.tf) return;
+    this.s.tf = tf;
+    this.layout(); // which indicators have a pane depends on the interval
+    this.attach(); this.emit('settings');
+  }
   setType(type) {
     this._footprintView = 'off'; this._footprintGeometry = null;
     const wasFp = this.s.type === 'footprint';
@@ -198,8 +208,29 @@ export class Chart extends Emitter {
   studyOn(id) { return studyOn(this.s, id); }
   studyVis(id) { return studyVisible(this.s, id); }
   studyIn(id) { return studyInputs(this.s, id); }
-  setStudy(id, on, inputs) {
+  studySettings(id) { return studySettings(this.s, id); }
+  studyStatus(id) {
+    const { hasVolume } = this.inds.facts();
+    return studyStatus(STUDY[id], { visible: !this.s.studyHidden?.[id], tfs: this.s.studyTfs?.[id], tf: this.s.tf, hasVolume });
+  }
+  // tfs: the intervals it shows on, null for all, undefined to leave them alone
+  setStudy(id, on, inputs, tfs) {
     const st = STUDY[id], s = this.s;
+    if (on && !inputs) {
+      const mine = !this.studyOn(id) && !hasOwnSettings(s, st) && presets.defaultFor('study:' + id);
+      if (mine) {
+        const set = applySnapshot(st, studyDefaults(id, s.root), mine, this.studyIn(id));
+        inputs = packInputs(st, set.inputs, set.own); tfs = mine.tfs || null;
+      }
+      // switching it on from a menu or shortcut has to show it here
+      const now = tfs === undefined ? s.studyTfs?.[id] : tfs;
+      if (!shownOn(now, s.tf)) tfs = [...now, s.tf];
+    }
+    if (tfs !== undefined) {
+      const list = normalizeTfs(tfs);
+      s.studyTfs = { ...(s.studyTfs || {}) };
+      if (list) s.studyTfs[id] = list; else delete s.studyTfs[id];
+    }
     if (inputs) {
       if(id==='footprint'&&inputs.rowTicks!==undefined)s.stockAutoRowPending=false;
       s.studyInputs = { ...(s.studyInputs || {}), [id]: inputs };
@@ -632,7 +663,8 @@ export class Chart extends Emitter {
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     for (const p of this.panes) {
       const { step, ticks } = this.priceTicks(p);
-      for (const v of ticks) {
+      // no scale beside a pane that shows nothing
+      for (const v of p.kind === 'ind' && this.inds.status(p.ind)?.blocking ? [] : ticks) {
         const y = this.y(p, v);
         if (y < p.top + 8 || y > p.top + p.h - 8) continue;
         const major = Math.abs(v / (step * 3) - Math.round(v / (step * 3))) < 1e-6;
@@ -795,8 +827,7 @@ export class Chart extends Emitter {
       ctx.font = font(11, 500);
       const w = ctx.measureText(lines[0]).width + 16, h = 24;
       const x = clamp(m.x + 14, 4, this.plotW - w - 4), y = clamp(m.y - 34, 4, this.plotH - h - 4);
-      ctx.fillStyle = T.tooltip; roundRect(ctx, x, y, w, h, 6); ctx.fill();
-      ctx.strokeStyle = T.border; ctx.lineWidth = 1; ctx.stroke();
+      drawBox(ctx, x, y, w, h);
       ctx.fillStyle = T.text; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(lines[0], x + 8, y + h / 2);
       return;
     }
@@ -815,8 +846,7 @@ export class Chart extends Emitter {
     if (y < 6) y = m.y + 18;
     y = clamp(y, 6, Math.max(6, this.plotH - h - 6));
     ctx.save();
-    ctx.fillStyle = T.tooltip; roundRect(ctx, x, y, w, h, 7); ctx.fill();
-    ctx.strokeStyle = T.border; ctx.lineWidth = 1; ctx.stroke();
+    drawBox(ctx, x, y, w, h);
     if (best.accent) {
       ctx.fillStyle = best.accent;
       roundRect(ctx, x + 1, y + 1, accentW, h - 2, 3);
@@ -966,6 +996,9 @@ function fmtCountdown(ms) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
   return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(ss).padStart(2, '0');
 }
+// Settings a chart got by itself do not count: every chart starts with a bubble size for its symbol.
+const hasOwnSettings = (s, study) => Object.keys(s.studyInputs?.[study.id] || {}).some(k => !study.inputs.find(i => i.name === k)?.perSymbol);
+
 export function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); roundRectPath(ctx, x, y, w, h, r); }
 function roundRectPath(ctx, x, y, w, h, r) {
   ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);

@@ -1,9 +1,13 @@
 import { isDhanSymbol } from '../util.js';
+import { isColorInput, resolveInputColors } from './theme-roles.js';
+import { chosenColors, mergeInputs } from './indicator-inputs.js';
+import { shownOn } from './indicator-visibility.js';
 // Built-in order-flow studies. They render inside the chart engine (footprint, heatmap, profiles, bubbles, CVD pane)
 // but are listed in the Indicators dialog and the legend like any indicator. State lives in the chart settings:
 //   s[flag]            on/off (the same flags the Options menu and ticker icons toggle)
 //   s.studyInputs[id]  settings, merged over the defaults below
 //   s.studyHidden[id]  hidden via the legend eye
+//   s.studyTfs[id]     the intervals it shows on (absent = all)
 const num = (name, label, def, min, max, step, group) => ({ name, label, type: 'number', default: def, min, max, step, group });
 const bool = (name, label, def, group) => ({ name, label, type: 'boolean', default: def, group });
 const sel = (name, label, def, options, group) => ({ name, label, type: 'select', default: def, options, group });
@@ -21,13 +25,13 @@ export const STUDIES = [
     inputs: [num('sensitivity', 'Sensitivity', 1, 0.25, 4, 0.25), num('opacity', 'Opacity', 0.7, 0.1, 1, 0.05), bool('bestLines', 'Best bid / ask lines', true)],
   },
   {
-    id: 'svp', flag: 'svp', title: 'Session Volume Profile', position: 'overlay',
+    id: 'svp', flag: 'svp', title: 'Session Volume Profile', position: 'overlay', intervals: { max: 14400 },
     desc: 'Full recorded-session volume at price for the right-most visible bar (18:00 ET roll), with POC, VAH and VAL. Intraday charts only.',
     inputs: [num('va', 'Value area %', 70, 10, 99, 1), num('width', 'Width % of pane', 25, 5, 60, 1), sel('side', 'Side', 'Right', ['Right', 'Left']),
       bool('showPoc', 'POC line', true), bool('showVA', 'VAH / VAL lines', true), bool('rthOnly', 'RTH only', false)],
   },
   {
-    id: 'lvn', flag: 'lvn', title: 'Session LVN Zones', position: 'overlay',
+    id: 'lvn', flag: 'lvn', title: 'Session LVN Zones', position: 'overlay', intervals: { max: 14400 },
     desc: 'Today’s LVNs with the MotiveWave LVN Zones rules: from 30 min after the 18:00 ET open, the session profile is scanned every 5 min and a valley seen in 3 scans in a row is locked (not while price is inside it). Locked zones never move. Drawn from the bar where each was locked. NQ and GC, intraday charts.',
     inputs: [num('opacity', 'Zone opacity', .12, .03, .4, .01, 'Display'), bool('showLabels', 'Price range labels', true, 'Display')],
   },
@@ -55,7 +59,7 @@ export const STUDIES = [
   {
     id: 'bubbles', flag: 'bubbles', title: 'Big Trade Bubbles', position: 'overlay',
     desc: 'Aggressive orders merged with the MotiveWave rules (same aggressor id, then same side and price within 100 ms). Size is per symbol: NQ 50, GC 30 by default.',
-    inputs: [num('min', 'Min size (this symbol)', 50, 1, 5000, 1), num('scale', 'Bubble scale', 1, 0.3, 3, 0.1)],
+    inputs: [{ ...num('min', 'Min size (this symbol)', 50, 1, 5000, 1), perSymbol: true }, num('scale', 'Bubble scale', 1, 0.3, 3, 0.1)],
   },
   {
     id: 'cvd', flag: 'cvd', title: 'CVD Pane (live, session)', position: 'pane',
@@ -74,8 +78,18 @@ export function studyOn(s, id) {
   if (st.flag === 'type:footprint') return s.type === 'footprint';
   return !!s[st.flag];
 }
-export function studyVisible(s, id) { return studyOn(s, id) && !(s.studyHidden && s.studyHidden[id]); }
-export function studyInputs(s, id) { return { ...studyDefaults(id, s.root), ...((s.studyInputs || {})[id] || {}) }; }
+export function studyVisible(s, id) { return studyOn(s, id) && !(s.studyHidden && s.studyHidden[id]) && shownOn(s.studyTfs?.[id], s.tf); }
+/** Settings as the dialog edits them: `own` holds the colours the user chose (indicator-inputs.js). */
+export function studySettings(s, id) {
+  const saved = (s.studyInputs || {})[id], own = chosenColors(STUDY[id], saved);
+  return { inputs: mergeInputs(STUDY[id], studyDefaults(id, s.root), saved, own), own };
+}
+/** Settings as the drawing code reads them, with colours concrete for the active theme. */
+export function studyInputs(s, id) {
+  if (!hasColors(STUDY[id])) return { ...studyDefaults(id, s.root), ...((s.studyInputs || {})[id] || {}) };
+  return resolveInputColors(STUDY[id], studySettings(s, id).inputs);
+}
+const hasColors = study => study.inputs.some(isColorInput);
 
 export function footprintDisplay(s, view, hint = false) {
   if (studyInputs(s, 'footprint').zoomBehavior === 'Always footprint') {
