@@ -6,7 +6,7 @@
 // passes { symbol, bars } itself. They compare candles that open at the same instant and have closed.
 
 import { isNseSymbol } from "../util.js";
-import { pick } from "./lib/color.js";
+import { CLEAR, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
 import { barStep } from "./lib/coverage.js";
 import { fmtSi } from "./lib/format.js";
@@ -124,7 +124,7 @@ export const correlationStudy = {
     c.forEach((v, k) => { values[pair.at[k + from]] = v; });
     const r = emptyResult();
     r.plots.push(line("corr", `Correlation with ${name}`, values, pick(inputs.colors, 0), inputs.width));
-    r.levels.push({ value: 1 }, { value: 0, style: "dotted" }, { value: -1 });
+    r.levels.push({ value: 1, color: CLEAR }, { value: 0, style: "dotted" }, { value: -1, color: CLEAR }); // unseen, they hold the scale at -1 to 1
     r.status = `With ${name}, closed candles`;
     return r;
   },
@@ -549,7 +549,7 @@ export const volumeByHour = {
       const nse = isNseSymbol(symbol), total = h.table.reduce((s, x) => s + x.average, 0), open = tradingDayStart(h.current.day, symbol);
       const clock = (slot) => { const t = open + slot * HOUR; return new Date(t + (nse ? 19800000 : nyOffset(t))).toISOString().slice(11, 16); };
       const busiest = [...h.table].sort((a, b) => b.average - a.average || a.slot - b.slot).slice(0, inputs.rows);
-      r.table = { position: "top_right", rows: [[`Hour (${nse ? "IST" : "New York"})`, "Average"], ...busiest.map((x) => [clock(x.slot), `${fmtSi(x.average, 1, 0)} (${Math.round((100 * x.average) / total)}%)`])] };
+      r.table = { position: "top_left", rows: [[`Hour (${nse ? "IST" : "New York"})`, "Average"], ...busiest.map((x) => [clock(x.slot), `${fmtSi(x.average, 1, 0)} (${Math.round((100 * x.average) / total)}%)`])] };
     }
     return r;
   },
