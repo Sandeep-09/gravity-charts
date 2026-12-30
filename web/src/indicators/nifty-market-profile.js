@@ -61,6 +61,8 @@ export function buildNiftyMarketProfile(bars,{tick=.1,rowTicks=50,bracket=15,ibP
         if(lower<low)break;
       }
     }
+    // An opening with its first minutes missing is not an initial balance.
+    if(group.firstObserved>group.start){ibHigh=-Infinity;ibLow=Infinity;}
     const rows=[...cells.values()].sort((a,b)=>a.price-b.price),firstMulti=rows.findIndex(r=>r.count>1),lastMulti=rows.findLastIndex(r=>r.count>1);
     return {start:group.start,end:group.end+(includeClosingSnapshot?periodMs:0),mode:'NSE',renderMode:'nifty-mp',rowAnchor:'upper',rows,step,rowTicks:Math.round(step/tick),
       ...niftyMpValueArea(rows,va),brackets:periods.length,periodCount:lastIndex+1,bracketMinutes:bracket,lastPeriodTime:group.start+lastIndex*periodMs,

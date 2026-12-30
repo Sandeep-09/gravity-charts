@@ -1,6 +1,6 @@
 import { applyIndexPrice, markIndexHistory } from './index-price.js';
 // Data layer: REST helpers, the WebSocket feed, per-symbol live state and per-(symbol, tf) bar series.
-import { Emitter, barTime, sessionStart, lowerBound, store, registerSymbolMeta, isDhanSymbol, symbolMeta } from '../util.js';
+import { Emitter, barTime, sessionStart, lowerBound, store, registerSymbolMeta, isDhanSymbol, isNseSymbol, symbolMeta } from '../util.js';
 import { projectResponse, projectFrame, canonicalQuantity } from './volume-display.js';
 import { recordWatchReceipts } from './feed-status.js';
 
@@ -192,6 +192,8 @@ class SymbolState extends Emitter {
 }
 
 // ------------------------------------------------------------------ bar series
+// Background history for session studies (VWAP, previous session, daily pivots) stops at this many bars.
+const SESSION_BARS_MAX = 6000;
 export class Series extends Emitter {
   constructor(hub, root, tf) {
     super();
@@ -233,7 +235,7 @@ export class Series extends Emitter {
       this.loading = null; this.emit('loading');
       this.emit('update', false);
       // backfill older history without blocking anything
-      setTimeout(() => { if (gen === this.gen && this.bars.length < 1200) this.loadMore(); }, 1500); // after the other first-load layers
+      setTimeout(() => this.loadSessions(gen, this.bars.length < 1200), 1500); // after the other first-load layers
     } catch (e) { this.loading = null; this.error = String(e.message || e); this.emit('error', this.error); this.emit('loading'); setTimeout(() => this.load(), 3000); }
   }
   // rebuild the forming bar from raw trades so live trades can be de-duplicated against it
@@ -310,6 +312,27 @@ export class Series extends Emitter {
       }
     } catch (e) { console.warn('loadMore', e); this.holdMoreUntil = Date.now() + 3000; }
     finally { if (gen === this.gen) { this.loadingMore = false; this.emit('loading'); } }
+  }
+  // True while the current or previous session starts before the first loaded bar and can be reached within
+  // SESSION_BARS_MAX. An earlier session's bar proves that a session is loaded from its beginning.
+  needsSession() {
+    const bars = this.bars, n = bars.length;
+    if (!n || this.tf >= 86400 || n >= SESSION_BARS_MAX) return false;
+    const start = sessionStart(bars[n - 1].t, this.root), current = (bars[n - 1].t - start) / this.tfms + 1;
+    if (current > SESSION_BARS_MAX) return false;
+    const i = lowerBound(bars, start, b => b.t), day = (isNseSymbol(this.root) ? 6.5 : 23) * 3600000;
+    const both = current + day / this.tfms <= SESSION_BARS_MAX;
+    if (!i) return both || bars[0].t > start;
+    if (!both) return false;
+    const prev = sessionStart(bars[i - 1].t, this.root);
+    return bars[0].t > prev && sessionStart(bars[0].t, this.root) === prev;
+  }
+  // one page at a time, with a pause between pages so that live data and other charts go first
+  async loadSessions(gen, page = false) {
+    if (gen !== this.gen || this.refs <= 0 || !(page || this.needsSession())) return;
+    const first = this.bars[0]?.t;
+    await this.loadMore();
+    if (gen === this.gen && this.hasMore && this.needsSession()) setTimeout(() => this.loadSessions(gen), this.bars[0].t < first ? 250 : 3000);
   }
   onPrice(m) {
     if (this.buffer || !this.ready) { this.priceBuffer.push(m); if (this.priceBuffer.length > 5000) this.priceBuffer.shift(); return; }

@@ -32,7 +32,7 @@ test("VWAP: session anchored, volume-weighted standard deviation bands", () => {
   const bars = [b(open - M, 50, 5), b(open, 100, 1), b(open + M, 110, 3)];
   const r = run("vwap", { bars });
   const v = r.plots.find((p) => p.id === "vwap");
-  assert.deepEqual([...v.values], [50, 100, 107.5]); // (100*1 + 110*3) / 4
+  assert.deepEqual([...v.values], [NaN, 100, 107.5]); // no open loaded for the first bar; (100*1 + 110*3) / 4
   assert.deepEqual(v.breaks, [1]);
   const up = r.plots.find((p) => p.id === "upper1").values;
   // variance = (100^2 + 3*110^2)/4 - 107.5^2 = 18.75
