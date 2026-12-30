@@ -87,3 +87,26 @@
 .st-sum b.up { color: var(--up); }
 .st-sum b.down { color: var(--down); }
 .st-chart { position: relative; height: 120px; }
+
+/* journal */
+.jr-top, .jr-nav, .jr-files, .jr-only, .jr-line { display: flex; align-items: center; gap: 6px; }
+.jr-top { justify-content: space-between; padding: 10px 12px 8px; }
+.jr-seg { display: flex; gap: 4px; }
+.jr-nav { padding: 0 12px 8px; }
+.jr-nav strong { flex: 1; text-align: center; color: var(--text-hi); font-size: 13px; }
+.jr-files { flex-wrap: wrap; padding: 0 12px 8px; }
+.jr-only { padding: 0 12px 10px; color: var(--text-warm-sub); font-size: 11.5px; }
+.side-panel .jr-only input { height: auto; accent-color: var(--up); }
+.jr-form { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-block: 1px solid var(--border); }
+.jr-ref { color: var(--text-muted); }
+.jr-ref b { color: var(--text-hi); }
+.jr-line input { flex: 1; }
+.jr-msg:not(:empty) { padding: 8px 12px 0; }
+.jr-list h3 { padding: 12px 12px 4px; }
+.jr-list article { padding: 9px 12px; border-bottom: 1px solid var(--border); }
+.jr-list p { margin: 5px 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font-size: 12.5px; }
+.jr-meta { display: flex; justify-content: space-between; gap: 10px; color: var(--text-muted); font-size: 11px; }
+.jr-meta b { color: var(--text-hi); }
+.jr-acts { display: flex; gap: 14px; }
+.jr-acts button { min-height: 24px; padding: 0; color: var(--text-muted); font-size: 11.5px; }
+.jr-acts button:hover { color: var(--text-hi); }
