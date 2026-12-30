@@ -1,3 +1,4 @@
+import { Ladder } from './dom/ladder.js';
 import { ObjectsPanel } from './objects-panel.js';
 import { WatchlistPanel } from './watchlist.js';
 import { AlertsPanel } from './alerts.js';
@@ -6,7 +7,7 @@ import { HolidaysPanel } from './holidays.js';
 import { icon } from '../icons.js';
 import { hub } from '../data/hub.js';
 import { fmtPrice, fmtPriceComma, fmtPriceFixed, fmtVol, fmtHMS, pad2, localParts, store, escapeHTML } from '../util.js';
-import { T, isLightTheme, heatColor } from '../chart/theme.js';
+import { T, isLightTheme } from '../chart/theme.js';
 
 // To add a dock panel:
 //   1. an entry here
@@ -73,49 +74,44 @@ class BookPanel extends Panel {
   constructor(dock) {
     super(dock, 'book');
     this.mode = store.get('bookMode', 'book');
-    this.locked = false; this.centerPt = null;
     this.sub = document.createElement('div'); this.sub.className = 'panel-sub';
     this.el.append(this.sub);
     this.body = document.createElement('div'); this.body.className = 'panel-body'; this.el.append(this.body);
-    this.traded = new Map();
     this.renderSub();
     this.box = new CanvasBox(this.body, (x, W, H) => this.paint(x, W, H));
-    this.body.addEventListener('wheel', e => {
-      if (this.mode !== 'dom') return;
-      e.preventDefault();
-      this.locked = true;
-      this.centerPt = (this.centerPt ?? this.lastCenter ?? 0) + (e.deltaY > 0 ? -2 : 2);
-      this.renderSub(); this.render();
-    }, { passive: false });
   }
-  setMode(m) { this.mode = m; store.set('bookMode', m); this.renderSub(); this.render(); }
+  setMode(m) {
+    if (m === this.mode) return;
+    this.mode = m;
+    store.set('bookMode', m);
+    this.renderSub();
+    this.render();
+  }
   renderSub() {
     this.sub.innerHTML = ['book', 'dom'].map(m => `<button class="tabbtn${this.mode === m ? ' active' : ''}" data-m="${m}">${m === 'book' ? 'Book' : 'DOM'}</button>`).join('')
-      + `<span class="sp"></span>${this.sym?.meta.provider === 'Dhan' ? '<span class="book-source"></span>' : ''}${this.sym ? this.symChip() : ''}`
-      + (this.mode === 'dom' ? `<button class="tabbtn" data-lock="1" data-tip="${this.locked ? 'Unlock: follow the last price' : 'Lock the ladder (stop auto-centring)'}" aria-label="Lock ladder">${icon(this.locked ? 'lock' : 'lock-open', 13, 1.8)}</button>` : '');
+      + `<span class="sp"></span>${this.sym?.meta.provider === 'Dhan' ? '<span class="book-source"></span>' : ''}${this.sym ? this.symChip() : ''}`;
     this.sub.querySelectorAll('[data-m]').forEach(b => b.onclick = () => this.setMode(b.dataset.m));
-    const lk = this.sub.querySelector('[data-lock]');
-    if (lk) lk.onclick = () => { this.locked = !this.locked; if (!this.locked) this.centerPt = null; this.renderSub(); this.render(); };
+    this.ladder?.destroy();
+    this.ladder = this.sym && this.mode === 'dom' ? new Ladder(this) : null;
   }
+  destroy() { this.ladder?.destroy(); super.destroy(); }
   bind() {
-    this.traded = new Map();
     this.renderSub();
-    this.offs.push(this.sym.on('book', () => this.schedule()));
+    this.offs.push(this.sym.on('book', () => { if (!this.ladder || this.ladder.active) this.schedule(); }));
+    this.offs.push(this.sym.on('price', () => { if (this.ladder) this.schedule(); }));
     this.offs.push(this.sym.on('trades', d => {
-      const tick = this.sym.tick;
-      for (const t of d) { const pt = Math.round(t[1] / tick); let e = this.traded.get(pt); if (!e) this.traded.set(pt, e = [0, 0]); e[t[3] > 0 ? 0 : 1] += t[2]; }
       this.lastDir = d.length > 1 ? Math.sign(d[d.length - 1][1] - d[0][1]) || this.lastDir : this.lastDir;
-      if (this.mode === 'dom') this.schedule();
+      this.ladder?.trades(d);
     }));
   }
   render() { const badge = this.sub.querySelector('.book-source'); if (badge) { const depth = this.sym.book?.depthLevels || hub.watchlist.get(this.root)?.depthLevels || (this.root === 'NIFTY' ? 200 : 5); badge.textContent = `MBP · Depth ${depth}${depth === 5 ? ' (quote)' : ''}`; } this.box && this.box.paint(); }
   paint(x, W, H) {
+    if (this.ladder) return this.ladder.paint(x, W, H);
     const bk = this.sym && this.sym.book;
     if (!bk || !bk.bids || !bk.bids.length) {
       x.fillStyle = C.muted; x.font = F(12, 500); x.textAlign = 'center'; x.fillText(this.sym ? 'Waiting for the book…' : '', W / 2, 40); return;
     }
     const meta = this.sym.meta;
-    if (this.mode === 'dom') return this.paintDom(x, W, H, bk, meta.tick, meta.decimals);
     this.paintBook(x, W, H, bk, meta.tick, meta.decimals);
   }
   header(x, W, cols) {
@@ -170,55 +166,9 @@ class BookPanel extends Panel {
     x.font = F(12, 500); x.fillStyle = C.sub;
     x.fillText(`Spread ${fmtPrice(spread, dec)} · ${(spread / midP * 100).toFixed(3)}%`, W / 2, my + 44);
   }
-  paintDom(x, W, H, bk, tick, dec) {
-    const pad = 8, rh = 20, head = 27, midH = 34;
-    const k = (W - pad * 2) / 390;
-    const cw = [78, 52, 78, 52, 78, 52].map(v => v * k);
-    const cx = []; let acc = pad; for (const w of cw) { cx.push(acc); acc += w; }
-    const [xB, xBu, xP, xS, xA, xD] = cx;
-    this.header(x, W, [['Bids', xB + cw[0] - 4, 'right'], ['Buys', xBu + cw[1] - 4, 'right'], ['Price', xP + cw[2] / 2, 'center'], ['Sells', xS + 4, 'left'], ['Asks', xA + 4, 'left'], ['Delta', xD + cw[5] - 2, 'right']]);
-    const bb = bk.bids[0][0], ba = bk.asks.length ? bk.asks[0][0] : bb + 1;
-    const lastPt = this.sym.lastPrice != null ? Math.round(this.sym.lastPrice / tick) : Math.round((bb + ba) / 2);
-    const center = this.locked && this.centerPt != null ? this.centerPt : lastPt;
-    this.lastCenter = center;
-    const rowsAbove = Math.floor((H - head - midH) / 2 / rh);
-    const bmap = new Map(bk.bids.map(l => [l[0], l[1]])), amap = new Map(bk.asks.map(l => [l[0], l[1]]));
-    let maxS = 1; for (const l of bk.bids.slice(0, 60)) maxS = Math.max(maxS, l[1]); for (const l of bk.asks.slice(0, 60)) maxS = Math.max(maxS, l[1]);
-    let maxV = 1; for (const e of this.traded.values()) maxV = Math.max(maxV, e[0], e[1]);
-    const barMax = Math.min(76 * k, cw[0] - 4);
-    const drawRow = (pt, y, h, isMid) => {
-      const b = bmap.get(pt), a = amap.get(pt), v = this.traded.get(pt);
-      if (isMid) { x.fillStyle = T.neutralCell; x.fillRect(0, y, W, h); x.fillStyle = T.neutralCell; x.fillRect(0, y, W, 1); x.fillRect(0, y + h - 1, W, 1); }
-      const yc = y + h / 2 + 0.5;
-      if (b) { const w = Math.max(2, b / maxS * barMax); x.fillStyle = heatColor(b / maxS); roundFill(x, xB + cw[0] - 2 - w, y + (h - 18) / 2, w, 18, 2); x.fillStyle = C.num; x.font = F(13); x.textAlign = 'right'; x.fillText(String(b), xB + cw[0] - 6, yc); }
-      if (a) { const w = Math.max(2, a / maxS * barMax); x.fillStyle = heatColor(a / maxS); roundFill(x, xA + 2, y + (h - 18) / 2, w, 18, 2); x.fillStyle = C.num; x.font = F(13); x.textAlign = 'left'; x.fillText(String(a), xA + 6, yc); }
-      if (v) {
-        const [buy, sell] = v;
-        if (buy) { const w = buy / maxV * (cw[1] - 4); x.fillStyle = T.upVol; x.fillRect(xBu + cw[1] - 2 - w, y + 2, w, h - 4); x.fillStyle = C.bid; x.font = F(12); x.textAlign = 'right'; x.fillText(fmtVol(buy), xBu + cw[1] - 4, yc); }
-        if (sell) { const w = sell / maxV * (cw[3] - 4); x.fillStyle = T.downVol; x.fillRect(xS + 2, y + 2, w, h - 4); x.fillStyle = C.ask; x.font = F(12); x.textAlign = 'left'; x.fillText(fmtVol(sell), xS + 4, yc); }
-        const tot = buy + sell;
-        if (tot) { const dp = Math.round((buy - sell) / tot * 100); x.fillStyle = dp >= 0 ? C.bid : C.ask; x.font = F(11, 500); x.textAlign = 'right'; x.fillText((dp > 0 ? '+' : '') + dp + '%', xD + cw[5] - 2, yc); }
-      }
-      x.textAlign = 'center'; x.fillStyle = C.num; x.font = F(isMid ? 20 : 14, isMid ? 700 : 500);
-      x.fillText(fmtPrice(pt * tick, dec), xP + cw[2] / 2, yc);
-      if (isMid) {
-        // imbalance bar: bid share | ask share of the visible book
-        let sb = 0, sa = 0; for (const l of bk.bids.slice(0, 20)) sb += l[1]; for (const l of bk.asks.slice(0, 20)) sa += l[1];
-        const f = sb + sa ? sb / (sb + sa) : 0.5;
-        x.fillStyle = C.bid; x.fillRect(0, y + h - 3, W * f, 3); x.fillStyle = C.ask; x.fillRect(W * f, y + h - 3, W * (1 - f), 3);
-      }
-    };
-    const top = head + 1;
-    for (let r = 0; r < rowsAbove; r++) drawRow(center + rowsAbove - r, top + r * rh, rh, false);
-    const my = top + rowsAbove * rh;
-    drawRow(center, my, midH, true);
-    const rowsBelow = Math.floor((H - my - midH) / rh);
-    for (let r = 0; r < rowsBelow; r++) drawRow(center - 1 - r, my + midH + r * rh, rh, false);
-  }
 }
 const cum = ls => { const o = []; let s = 0; for (const l of ls) { s += l[1]; o.push(s); } return o; };
 const spaced = s => s.toUpperCase();
-function roundFill(x, a, b, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(a, b, w, h, r); else x.rect(a, b, w, h); x.fill(); }
 
 // ------------------------------------------------------------------ Tape
 class TapePanel extends Panel {

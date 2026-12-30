@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D02 · Synthetic tape</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../../styles/app.css">
+<body style="display:flex;justify-content:center;background:var(--bg-page)">
+<main class="dock" style="width:min(100%,420px)">
+  <div class="panel-sub">
+    <strong>Synthetic tape</strong>
+    <select aria-label="Chart symbol" style="background:var(--chrome-bg)"></select>
+    <button id="theme">Light theme</button>
+    <button id="open" hidden>Open tape</button>
+  </div>
+</main>
+<script type="module">
+import { Emitter } from '../../util.js';
+import { TapeView } from './panel.js';
+
+const hub = new Emitter();
+const symbols = [
+  { root: 'NQ', symbol: 'NQZ6', decimals: 2, exchange: 'CME', base: 20100, tick: .25 },
+  { root: 'GC', symbol: 'GCZ6', decimals: 1, exchange: 'CME', base: 3200, tick: .1 },
+  { root: 'NIFTY', symbol: 'NIFTY', decimals: 2, exchange: 'NSE', base: 24000, tick: .05 },
+  { root: 'NIFTY_SPOT', kind: 'INDEX', exchange: 'NSE' },
+];
+hub.symbols = new Map(symbols.map(m => [m.root, m]));
+const states = new Map();
+hub.sym = root => states.get(root);
+hub.subscribe = root => states.get(root).refs++;
+hub.unsubscribe = root => states.get(root).refs--;
+const picker = document.querySelector('select');
+const open = document.querySelector('#open');
+const theme = document.querySelector('#theme');
+function fill(meta, i, t) {
+  const group = Math.floor(i / 4);
+  return [t, meta.base + ((group % 9) + (i % 4 === 3 ? 1 : 0)) * meta.tick,
+    i % 19 === 0 ? 68 : 1 + i % 12, group % 3 ? 1 : -1, meta.exchange === 'CME' ? group + 1 : null];
+}
+const start = Date.now();
+for (const meta of symbols) {
+  picker.add(new Option(meta.root, meta.root));
+  const tape = meta.kind === 'INDEX' ? [] : Array.from({length: 3000}, (_, i) => fill(meta, i, start - (3000 - i) * 5));
+  states.set(meta.root, Object.assign(new Emitter(), { root: meta.root, meta, tape, refs: 0 }));
+}
+let panel;
+const dock = { app: {
+  tz: 'UTC', chartBigMin: root => root === 'GC' ? 30 : 50,
+  togglePanel() { panel.destroy(); panel = null; open.hidden = false; },
+  openPanelsMenu() { picker.focus(); }
+} };
+open.onclick = () => {
+  panel = new TapeView(dock, hub);
+  document.querySelector('main').append(panel.el);
+  panel.setRoot(picker.value);
+  open.hidden = true;
+};
+open.click();
+picker.onchange = () => panel?.setRoot(picker.value);
+theme.onclick = () => {
+  const html = document.documentElement;
+  const light = html.dataset.theme !== 'light';
+  html.dataset.theme = light ? 'light' : 'dark';
+  theme.textContent = light ? 'Dark theme' : 'Light theme';
+};
+let seq = 3000;
+setInterval(() => {
+  const now = Date.now();
+  for (const s of states.values()) {
+    if (!s.tape.length || (!s.refs && picker.value !== s.root)) continue;
+    const batch = Array.from({length: 10}, (_, i) => fill(s.meta, seq + i, now - (9 - i) * 5));
+    s.tape.push(...batch);
+    if (s.tape.length > 4000) s.tape.splice(0, 1001);
+    s.emit('trades', batch);
+  }
+  seq += 10;
+}, 50);
+</script>
+</body>
+</html>
