@@ -30,6 +30,12 @@ export function constrainAngle(origin, point, stepDeg = 45) {
   return [origin[0] + Math.cos(snapped) * d, origin[1] + Math.sin(snapped) * d];
 }
 
+// The nearest square to a dragged box: the longer side wins and the drag direction is kept.
+export function squarePoint(origin, point) {
+  const dx = point[0] - origin[0], dy = point[1] - origin[1], side = Math.max(Math.abs(dx), Math.abs(dy));
+  return [origin[0] + (dx < 0 ? -side : side), origin[1] + (dy < 0 ? -side : side)];
+}
+
 export function rotatePoint(p, c, ang) {
   const s = Math.sin(ang), co = Math.cos(ang), dx = p[0] - c[0], dy = p[1] - c[1];
   return [c[0] + dx * co - dy * s, c[1] + dx * s + dy * co];
