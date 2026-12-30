@@ -1,6 +1,8 @@
 // The user's scripts: where they are kept, the templates, and how one becomes an indicator on the chart.
 import { loadRegistry, registry, registrySource } from '../../chart/indicators.js';
-import { lowerBound, store, symbolMeta } from '../../util.js';
+import { lowerBound, store, symbolMeta, escapeHTML } from '../../util.js';
+import { replayable } from '../../data/replay.js';
+import { toast } from '../popover.js';
 import { Sandbox, cleanResult, plainBars } from './sandbox.js';
 import { createBroker } from './broker.js';
 
@@ -74,7 +76,7 @@ const between = (v, d, lo, hi) => (Number.isFinite(+v) && v !== null && v !== ''
 /** Account settings of a strategy test. */
 export function cleanTest(t = {}) {
   t = t && typeof t === 'object' ? t : {}; const type = ['fixed', 'percent', 'cash'].includes(t.sizeType) ? t.sizeType : 'fixed';
-  return { equity: between(t.equity, 100000, 1, 1e12), sizeType: type, size: between(t.size, type === 'percent' ? 10 : type === 'cash' ? 10000 : 1, 1e-6, 1e12), commission: between(t.commission, 0, 0, 1e6), commissionPct: between(t.commissionPct, 0, 0, 100), slippage: between(t.slippage, 1, 0, 10000) };
+  return { equity: between(t.equity, 100000, 1, 1e12), sizeType: type, size: between(t.size, type === 'percent' ? 10 : type === 'cash' ? 10000 : 1, 1e-6, 1e12), commission: between(t.commission, 0, 0, 1e6), commissionPct: between(t.commissionPct, 0, 0, 100), slippage: between(t.slippage, 1, 0, 10000), alerts: t.alerts === 1 ? 1 : 0 };
 }
 /** What the simulator needs to know about the account and the symbol. */
 export const brokerOptions = (test, meta, tick) => ({ equity: test.equity, sizing: { type: test.sizeType, value: test.size }, commission: test.commission, commissionPct: test.commissionPct, slippage: test.slippage, tick, pointValue: +meta?.pointValue || 1 });
@@ -100,8 +102,13 @@ export function fitResult(run, bars) {
 }
 const signature = bars => { const b = bars[bars.length - 1]; return [bars.length, bars[0].t, b.t, b.o, b.h, b.l, b.c, b.v].join(); };
 
+function notifyFill({ name, symbol, fill }) {
+  const action = fill.qty > 0 ? 'Buy' : 'Sell';
+  toast(escapeHTML(`Simulated fill · ${name} · ${symbol} · ${action} ${Math.abs(fill.qty)} at ${fill.price}`), 7500);
+}
+
 export class Scripts {
-  constructor({ storage = store, sandbox = newSandbox } = {}) { this.storage = storage; this.sandbox = sandbox; this.live = new Map(); this.list = this.read(); }
+  constructor({ storage = store, sandbox = newSandbox, notify = notifyFill } = {}) { this.notify = notify; this.storage = storage; this.sandbox = sandbox; this.live = new Map(); this.list = this.read(); }
   read() { const v = this.storage.get(KEY, []); return (Array.isArray(v) ? v : []).map(cleanScript).filter(Boolean).slice(0, MAX_SCRIPTS); }
   write() { if (this.storage.set(KEY, this.list) === false) throw new Error('This browser could not store the script. Export it to keep it.'); }
   get(id) { return this.list.find(s => s.id === id); }
@@ -124,7 +131,13 @@ export class Scripts {
   }
   /** Called by the chart, which wants an answer at once: give the last run that fits and start a new one if needed. */
   compute(id, ctx) {
-    const live = this.live.get(id), s = this.get(id), bars = ctx.bars.length > MAX_BARS ? ctx.bars.slice(-MAX_BARS) : ctx.bars, key = [ctx.symbol, ctx.chartTf, JSON.stringify(ctx.inputs)].join('|');
+    const live = this.live.get(id), s = this.get(id), replay = this.app?.replay;
+    const inReplay = replay?.active && replay.ch?.bars === ctx.bars;
+    // The chart and the editor must test the same completed candles. Never seed the live alert cursor from replay.
+    const end = s.test ? replayable(ctx.bars, ctx.chartTf, ctx.symbol, inReplay ? replay.cutoff : Date.now()) : ctx.bars.length;
+    if (!end) return { plots: [], reason: { kind: 'empty', text: 'Waiting for a finished bar' } };
+    const bars = ctx.bars.slice(Math.max(0, end - MAX_BARS), end);
+    const key = [ctx.symbol, ctx.chartTf, JSON.stringify(ctx.inputs), !!inReplay].join('|');
     let e = live.runs.get(key); if (!e) { live.runs.set(key, e = { next: 0 }); if (live.runs.size > 12) live.runs.delete(live.runs.keys().next().value); }
     const sig = signature(bars), stuck = e.error && (e.stopped || e.errorAt === `${bars.length},${bars[0].t}`);
     if (!e.busy && e.sig !== sig && !stuck) {
@@ -133,7 +146,13 @@ export class Scripts {
       else {
         e.busy = true; const own = plainBars(bars);
         live.box.run({ code: s.code, kind: s.kind, inputs: ctx.inputs, bars: own, tick: ctx.tick, symbol: ctx.symbol, tf: ctx.chartTf, broker: s.test && brokerOptions(s.test, symbolMeta(ctx.symbol), ctx.tick) }).then(({ result, ms }) => {
-          const last = own[own.length - 1]; e.run = { result: cleanResult(result, own).result, count: own.length, firstT: own[0].t, lastT: last.t, lastV: last.v ?? 0 }; e.sig = sig; e.error = null; e.next = Date.now() + Math.max(250, ms * 4);
+          const cleaned = cleanResult(result, own), last = own.at(-1), previous = e.run?.lastT;
+          e.run = { result: cleaned.result, count: own.length, firstT: own[0].t, lastT: last.t, lastV: last.v ?? 0 }; e.sig = sig; e.error = null; e.next = Date.now() + Math.max(250, ms * 4);
+          // No historical burst on initial load, reconnect, or replay. Only alert on the next completed bar.
+          if (s.test?.alerts && previous != null && own.at(-2)?.t === previous && !inReplay && !replay?.active &&
+              live.runs.get(key) === e && this.live.get(id) === live && this.usedBy(id).some(ch => ch.bars === ctx.bars)) {
+            for (const fill of cleaned.account?.fills || []) if (fill.t === last.t) this.notify({ name: s.name, symbol: ctx.symbol, fill });
+          }
         }, err => { e.error = err.message; e.stopped = /^Stopped/.test(err.message); e.errorAt = `${own.length},${own[0].t}`; }).then(() => { e.busy = false; if (live.runs.get(key) === e) this.refresh(id); });
       }
     }
