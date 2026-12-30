@@ -86,13 +86,13 @@ test("Cloud 10/20 anchors session VWAP and breaks on CME 18:00 ET, NSE 09:15 IST
   const cmeOpen = Date.UTC(2026, 9, 20, 22, 0);
   const cmeBars = [
     bar(cmeOpen - 2 * M, 100, 103, 97, 100, 2), // hlc3 = 100
-    bar(cmeOpen - M, 102, 108, 102, 108, 2),   // hlc3 = 106 -> cum vwap = 103
+    bar(cmeOpen - M, 102, 108, 102, 108, 2),   // hlc3 = 106; this session's open is not loaded, so no VWAP
     bar(cmeOpen, 110, 113, 107, 110, 1),       // hlc3 = 110 -> reset at index 2
     bar(cmeOpen + M, 120, 123, 117, 120, 3),   // hlc3 = 120 -> (110 + 360) / 4 = 117.5
   ];
   const cmeRes = run({ bars: cmeBars, symbol: "NQZ6" });
   const cmeVwap = plot(cmeRes, "vwap");
-  assertSeriesClose(cmeVwap.values, [100, 103, 110, 117.5]);
+  assertSeriesClose(cmeVwap.values, [NaN, NaN, 110, 117.5]);
   assert.deepEqual(cmeVwap.breaks, [2]);
   assert.equal(cmeVwap.color, alpha("#989AA4", 75));
 
@@ -100,13 +100,13 @@ test("Cloud 10/20 anchors session VWAP and breaks on CME 18:00 ET, NSE 09:15 IST
   const nseOpen = Date.parse("2026-10-23T09:15:00+05:30");
   const nseBars = [
     bar(nseOpen - 2 * M, 25000, 25010, 24990, 25000, 10), // hlc3 = 25000
-    bar(nseOpen - M, 25010, 25020, 25000, 25010, 10),     // hlc3 = 25010 -> 25005
+    bar(nseOpen - M, 25010, 25020, 25000, 25010, 10),     // hlc3 = 25010, open not loaded
     bar(nseOpen, 25100, 25130, 25070, 25100, 4),          // hlc3 = 25100 -> reset at index 2
     bar(nseOpen + M, 25140, 25170, 25110, 25140, 6),      // hlc3 = 25140 -> (25100*4 + 25140*6)/10 = 25124
   ];
   const nseRes = run({ bars: nseBars, symbol: "NIFTYV6" });
   const nseVwap = plot(nseRes, "vwap");
-  assertSeriesClose(nseVwap.values, [25000, 25005, 25100, 25124]);
+  assertSeriesClose(nseVwap.values, [NaN, NaN, 25100, 25124]);
   assert.deepEqual(nseVwap.breaks, [2]);
 
   // Anchor Week keeps accumulating across a mid-week session rollover where Session resets.
