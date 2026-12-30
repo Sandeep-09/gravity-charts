@@ -71,7 +71,7 @@ export const optionsHeatmap = option('optionsHeatmap', 'Exposure Heatmap', ['opt
     if (!all.some(Boolean)) return nothing('No exposure is recorded yet');
     r.board = { kind: 'heat', columns, max: all[Math.floor(all.length * 0.98)] || all.at(-1), opacity: inputs.opacity / 100, up: inputs.up, down: inputs.down, line: inputs.flip ? h.columns.filter(c => c.flip != null && c.method === method).map(c => [c.t, c.flip]) : [] };
     r.status = `${inputs.metric}, ${method === 'flow' ? 'estimated dealer flow' : 'open-interest method'}`; return r;
-  }, { overlay: true });
+  }, { overlay: true, behind: true });
 const plot = (r, id, title, values, color, type = 'line', extra = {}) => { r.plots.push({ id, title, type, color, width: 1.5, values, ...extra }); return r; };
 const recorded = r => (r.plots.some(p => p.values.some(Number.isFinite)) ? r : nothing('Nothing is recorded for these candles yet'));
 

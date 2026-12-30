@@ -67,6 +67,7 @@ import { structureExtraIndicators } from "./structure-extra.js";
 import { trendExtraIndicators } from "./trend-extra.js";
 import { statisticsIndicators } from "./statistics.js";
 import { volatilityRangeIndicators } from "./volatility-range.js";
+import { optionSuite } from "./options-suite.js";
 
 const LIST = [
   sun, sunMain, sunGuide,
@@ -93,7 +94,8 @@ function wrap(def) {
   });
 }
 
-export const INDICATORS = Object.freeze(Object.fromEntries(LIST.map((d) => [d.id, wrap(withTimeframe(d))])));
+// The option suite reads snapshots of the chain, not candles, so it has no calculation timeframe.
+export const INDICATORS = Object.freeze(Object.fromEntries([...LIST.map(withTimeframe), ...optionSuite].map((d) => [d.id, wrap(d)])));
 
 /** Default inputs of an indicator, e.g. for a settings form. */
 export const defaultInputs = (id) => resolveInputs(INDICATORS[id], {});

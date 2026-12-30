@@ -24,7 +24,8 @@ test("every default colour is a theme role and every list entry has a name", () 
 });
 
 // These draw no lines or marks of their own colour: the chart draws them from the theme.
-const DRAWN_BY_CHART = new Set(["gex", "absgex", "optionsoi", "dex", "tpo", "sessiontpo", "marketprofile", "initialbalance", "previoussession"]);
+const DRAWN_BY_CHART = new Set(["gex", "absgex", "optionsoi", "dex", "tpo", "sessiontpo", "marketprofile", "initialbalance", "previoussession",
+  "volatilityContext", "volatilityRegime", "optionStance", "optionsDashboard"]); // text tiles
 test("everything drawn in its own colour has a colour setting", () => {
   for (const def of Object.values(INDICATORS)) {
     if (DRAWN_BY_CHART.has(def.id)) continue;

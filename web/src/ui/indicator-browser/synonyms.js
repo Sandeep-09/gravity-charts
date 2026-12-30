@@ -74,7 +74,7 @@ export const SYNONYM_GROUPS = Object.freeze([
   {
     label: 'Options & gamma',
     terms: ['options', 'option chain', 'gamma', 'gex', 'dex', 'hedging', 'max pain', 'call wall', 'put wall', 'strikes', 'greeks', 'expiry'],
-    ids: ['gex', 'absgex', 'optionsoi', 'dex'],
+    ids: ['gex', 'absgex', 'optionsoi', 'dex', 'gexProfile', 'strikeLanes', 'expectedMove', 'gexCurve', 'greekExposure', 'strikeBreakdown', 'optionsHeatmap', 'optionsDashboard'],
   },
   {
     label: 'Macro & institutional positioning',

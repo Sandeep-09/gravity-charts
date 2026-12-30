@@ -2,7 +2,7 @@
 import { emptyResult, inp } from './lib/common.js';
 import { cash, EXPIRY_CHOICES, METHOD_CHOICES, methodText, pct, short, sourceText, strikeText } from '../ui/options/client.js';
 
-export const GROUP = 'Options';
+export const GROUP = 'Options / GEX';
 export const EXPIRY = () => inp.select('expiry', 'Expiries', EXPIRY_CHOICES[0], EXPIRY_CHOICES);
 export const METHOD = () => inp.select('method', 'Dealer position', METHOD_CHOICES[0], METHOD_CHOICES);
 export const UP = (label = 'Positive') => inp.color('up', 'theme:line2', label);
@@ -27,7 +27,7 @@ export const needsMap = v => (v.ratio ? null : why('unavailable', 'Strikes canno
 /** Wraps a definition: checks the data first, then adds source, age and method to whatever it returns. */
 export function option(id, title, needs, description, inputs, compute, extra = {}) {
   const overlay = extra.overlay === true;
-  return { id, title, group: GROUP, position: overlay ? 'overlay' : 'pane', needs: ['bars', ...needs], description, inputs,
+  return { id, title, group: GROUP, position: overlay ? 'overlay' : 'pane', needs: ['bars', ...needs], behind: extra.behind === true, description, inputs,
     compute(ctx) {
       const v = needs.includes('optView') ? ctx.optView : ctx.optHistory, bad = notReady(v) || (extra.map ? needsMap(v) : null);
       if (bad) return bad;

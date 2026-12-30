@@ -28,7 +28,7 @@ export function isEmptyResult(r) {
   if (!r) return true;
   let empty = known.get(r);
   if (empty === undefined) {
-    empty = !(r.shapes?.length || r.profiles?.length || r.optionsProfile?.rows?.length || r.table?.rows?.length > 1
+    empty = !(r.shapes?.length || r.profiles?.length || r.optionsProfile?.rows?.length || r.board || r.table?.rows?.length > 1
       || (r.plots || []).some(p => p.visible !== false && some(p.values)) || (r.rows || []).some(x => some(x.values)));
     known.set(r, empty);
   }

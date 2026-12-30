@@ -54,7 +54,8 @@ test('plain-word synonym search finds expected indicators locally without exact 
   // "interest rates" -> Economic Series; "hedge funds" -> CFTC COT; "gamma" -> GEX
   assert.ok(topIds('interest rates', 5).includes('ind:economic'));
   assert.ok(topIds('hedge funds', 5).includes('ind:cot'));
-  assert.ok(topIds('gamma', 5).includes('ind:gex'));
+  assert.ok(topIds('gamma', 12).includes('ind:gex'));
+  assert.ok(topIds('gamma', 5).every(k => catalog.find(e => e.key === k).group === 'Options / GEX'), topIds('gamma', 5).join());
   assert.ok(topIds('choppy', 6).includes('ind:adx'));
   assert.ok(topIds('yesterday high', 6).includes('ind:previoussession'));
 

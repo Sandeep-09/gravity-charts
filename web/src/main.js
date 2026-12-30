@@ -34,6 +34,7 @@ import { REGULAR_HOURS as RTH } from './ui/layouts/hours.js';
 import { goTo } from './ui/layouts/navigate.js';
 import { mountStatusTools, renderStatusTools, openGoTo } from './ui/layouts/status-tools.js';
 import { openChartMenu } from './ui/layouts/context-menu.js';
+import { openIndicatorMenu } from './ui/layouts/indicator-menu.js';
 import { openLayoutMenu, openLayoutManager, closeLayoutTab } from './ui/layouts/manager.js';
 import { repairState, openTabs, addLayout, viewState } from './ui/layouts/workspaces.js';
 import { saveScreenshot, openScreenshotMenu } from './ui/layouts/screenshot.js';
@@ -205,11 +206,12 @@ class App extends Emitter {
       ch.index = i;
       this.charts.push(ch); this.sync.attach(ch);
       this.decorateChart(ch);
-      ch.on('settings', () => { this.save(); if (ch === this.active) { this.syncActiveUrl();this.renderTicker(); } this.decorateChart(ch); });
+      ch.on('settings', () => { this.alerts.level3.sync(); this.save(); if (ch === this.active) { this.syncActiveUrl();this.renderTicker(); } this.decorateChart(ch); });
       ch.on('live', () => { if (ch === this.active) this.tickerDirty(); });
       ch.on('data', () => { if (ch === this.active) this.renderTicker(); });
     }
     this.setActive(this.charts[Math.min(this.ws.active || 0, n - 1)], true);
+    this.alerts.level3.sync();
     this.renderTabs();
   }
   decorateChart(ch) {
@@ -931,6 +933,7 @@ class App extends Emitter {
     const options = this.studyOptions(ch, id);
     openSettings({ ...options, title: options.def.title, meta: 'Built in', returnFocus: () => legendButton(ch, `data-sid="${id}"`), apply: v => this.applyStudy(ch, id, v) });
   }
+  openIndicatorMenu(anchor, ch, ind) { openIndicatorMenu(this, ch, ind, anchor); }
   openIndicatorSettings(ch, ind) {
     if (!ind) return;
     this.setActive(ch);

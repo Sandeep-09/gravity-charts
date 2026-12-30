@@ -6,6 +6,7 @@ import { isStockId, cashStockId, cashStockPins } from '../../data/watchlist.js';
 import { symbolName } from '../alerts.js';
 import { STUDY } from '../../chart/studies.js';
 import { escapeHTML, fmtPrice } from '../../util.js';
+import { copyToOtherCharts } from './indicator-menu.js';
 
 export const GRID_MODES = [['none', 'No grid'], ['h', 'Horizontal lines'], ['v', 'Vertical lines'], ['both', 'Both']];
 export const gridMode = s => s.grid ? s.gridMode || 'h' : 'none';
@@ -72,6 +73,7 @@ export function openChartMenu(app, ch, e) {
       const drawings = ch.drawings.items.length, inds = ch.inds.list.length, studies = Object.keys(STUDY).filter(id => ch.studyOn(id)).length;
       if (drawings || inds || studies) sep(menu);
       if (drawings) add(`Remove ${countLabel(drawings, 'drawing')}`, 'trash-2', () => { ch.drawings.clearAll(); const step = app.undo.at(-1); undoToast(`Removed ${countLabel(drawings, 'drawing')}.`, () => { if (app.undo.at(-1) === step) app.undoDrawing(); else toast('Use Undo in the status bar to step back to it.', 3000); }); });
+      if (inds && app.charts.length > 1) add(`Copy ${countLabel(inds, 'indicator')} to the other charts`, 'list-plus', () => copyToOtherCharts(app, ch, ch.inds.list));
       if (inds) add(`Remove ${countLabel(inds, 'indicator')}`, 'trash-2', () => removeIndicators(app, ch));
       if (studies) add(`Remove ${countLabel(studies, 'order-flow study', 'order-flow studies')}`, 'trash-2', () => removeStudies(app, ch));
     }

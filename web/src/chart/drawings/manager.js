@@ -201,7 +201,7 @@ export class Drawings {
   }
   // which shapes are hit by a chart position
   hit(pos) {
-    if (this.app.hideDrawings) return null;
+    if (this.app.hideDrawings || this.ch.inds?.solo) return null;
     for (let k = this.items.length - 1; k >= 0; k--) {
       const item = this.items[k];
       if (!visibleOnTf(item, this.ch.s.tf)) continue;

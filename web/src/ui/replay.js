@@ -128,7 +128,7 @@ export class ReplayEngine extends Emitter {
   /** Indicators that read the live book or outside figures get the recorded book, or say that they cannot run. */
   compute(inds, ind) {
     const run = Object.getPrototypeOf(inds).compute, needs = ind.def.needs || [];
-    if (needs.includes('options') || needs.includes('external')) {
+    if (needs.some(n => ['options', 'optView', 'optHistory', 'external'].includes(n))) {
       ind.error = null; ind.result = { plots: [], reason: { kind: 'unavailable', text: 'Not available in replay', detail: 'Only today’s figures are available, and replay must not show them.' } }; return;
     }
     if (!needs.includes('book')) return run.call(inds, ind);

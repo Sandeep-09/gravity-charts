@@ -26,9 +26,10 @@ export function askToSend({ order, estimate: x }) {
   });
 }
 
-/** Returns {service, overlay}. redraw() asks the charts to paint again. */
-export function mountPaper({ hub, redraw = () => {}, feed = hubFeed(hub) }) {
-  const service = new PaperTrading({ feed, notify, confirm: askToSend }), overlay = new PaperOverlay(service, redraw);
+/** Returns {service, overlay}. redraw() asks the charts to paint again; sound(event) plays for a fill. */
+export function mountPaper({ hub, redraw = () => {}, sound = () => {}, feed = hubFeed(hub) }) {
+  const tell = (kind, detail) => { notify(kind, detail); if (kind === 'fill') sound(detail); };
+  const service = new PaperTrading({ feed, notify: tell, confirm: askToSend }), overlay = new PaperOverlay(service, redraw);
   service.start();
   return { service, overlay };
 }

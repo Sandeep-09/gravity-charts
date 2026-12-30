@@ -39,6 +39,7 @@ hub.feed.on('state', state => sessionProfiles.setConnected(state === 'open'));
 
 export const AXIS_W = 80;
 export const TIME_H = 30;
+const SOLO_HEAD = 46; // the title row above an indicator that is shown alone
 const MIN_SPACING = 1, MAX_SPACING = 420, DEFAULT_SPACING = 6, RIGHT_BARS = 5;
 
 // Trading calendars for the "closed, reopens in" note, fetched once a chart shows it.
@@ -386,10 +387,10 @@ export class Chart extends Emitter {
   layout() {
     const old = new Map(this.panes.map(p => [p.id, p]));
     const subs = [];
-    const parts = new Map();
-    if (this.studyVis('cvd')) parts.set('cvd', { id: 'cvd', kind: 'cvd' });
+    const parts = new Map(), solo = this.inds.solo;
+    if (!solo && this.studyVis('cvd')) parts.set('cvd', { id: 'cvd', kind: 'cvd' });
     const keys = paneKeys(this.inds.list);
-    this.inds.list.forEach((ind, i) => { if (ind.def.position === 'pane') parts.set(keys[i], { id: 'ind:' + ind.uid, kind: 'ind', ind }); });
+    this.inds.list.forEach((ind, i) => { if (ind.def.position === 'pane' && (!solo || solo === ind)) parts.set(keys[i], { id: 'ind:' + ind.uid, kind: 'ind', ind }); });
     for (const group of arrangePanes([...parts.keys()], this.s.paneLayout)) {
       const items = group.map(k => parts.get(k));
       subs.push({ ...items[0], keys: group, items });
@@ -399,6 +400,8 @@ export class Chart extends Emitter {
     const hs = subs.map(s => (s.kind === 'ind' && this.inds.paneHeight(s.ind)) || defH);
     let total = hs.reduce((x, y) => x + y, 0);
     if (total > ph * 0.6) { const k = ph * 0.6 / total; for (let i = 0; i < hs.length; i++) hs[i] = Math.floor(hs[i] * k); total = hs.reduce((x, y) => x + y, 0); }
+    // one indicator alone: its pane takes the chart, and the price pane is only the title row
+    if (solo?.def.position === 'pane') { hs[0] = Math.max(1, ph - SOLO_HEAD); total = hs[0]; }
     const mainH = ph - total;
     const panes = [{ id: 'main', kind: 'main', top: 0, h: mainH }];
     let y = mainH;
@@ -415,7 +418,7 @@ export class Chart extends Emitter {
   canMerge(key) { return key === 'cvd' || this.inds.list[paneKeys(this.inds.list).indexOf(key)]?.def.display !== 'table'; }
   setPaneLayout(groups) { for (const p of this.panes) if (p.kind !== 'main') p.auto = true; this.setOpt('paneLayout', groups); }
   pane(id) { return this.panes.find(p => p.id === id); }
-  paneAt(y) { return this.panes.find(p => y >= p.top && y < p.top + p.h) || null; }
+  paneAt(y) { return (this.inds.solo?.def.position === 'pane' ? this.panes.slice(1) : this.panes).find(p => y >= p.top && y < p.top + p.h) || null; }
 
   // x mapping
   xAt(i) { return this.plotW - (this.bars.length - 1 + this.ro - i + 0.5) * this.spacing; }
@@ -594,6 +597,7 @@ export class Chart extends Emitter {
 
     // main pane; layers that only draw the right way up go through upright() on an inverted scale
     const upright = draw => drawUpright(ctx, mp, draw);
+    const solo = this.inds.solo;
     ctx.save();
     ctx.beginPath(); ctx.rect(0, mp.top, pw, mp.h); ctx.clip();
     if (!hidePrice && (this.studyVis('heatmap') || this.s.type === 'heatmap')) upright(() => this.heat.draw(ctx, mp, a, b));
@@ -611,7 +615,8 @@ export class Chart extends Emitter {
     if (!hidePrice && this.studyVis('dprof')) upright(() => drawDeltaProfile(this, ctx, mp, a, b));
     if (!hidePrice && this.studyVis('obprof')) upright(() => drawBookProfile(this, ctx, mp));
     const fp = !hidePrice && this.fpMode(), fpc = !hidePrice && !fp && this.fpCompact();
-    if (this.s.volume !== false && !fp && !this.inds.hidesVolumeBars()) this.drawVolume(ctx, mp, a, b);
+    if (!solo && this.s.volume !== false && !fp && !this.inds.hidesVolumeBars()) this.drawVolume(ctx, mp, a, b);
+    this.inds.drawBehind?.(ctx, mp, a, b);
     if (hidePrice) { /* The optional TPO surface owns the price pane. */ }
     else if (fp) upright(() => drawFootprint(this, ctx, mp, a, b, this._footprintGeometry));
     else if (fpc) upright(() => drawFootprintCompact(this, ctx, mp, a, b));
@@ -623,9 +628,11 @@ export class Chart extends Emitter {
     const fpHint = !hidePrice && this.s.type === 'footprint' && this.studyIn('footprint').zoomBehavior === 'Always footprint' && !fp;
     if (footprintChanged || this._fpHint !== fpHint) { this._fpHint = fpHint; this.legend.updateThrottled(); }
     this._levels = axisLevels({ s: this.s, bars: this.bars, a, b, root: this.s.root, tf: this.s.tf, prevClose: this.meta?.prevClose, book: this.sym.book });
-    this.drawLevelLines(ctx, mp);
-    if (hasLine(markMode(this.s, 'last'))) this.drawLastLine(ctx, mp);
-    this.drawings.draw(ctx, mp);
+    if (!solo) {
+      this.drawLevelLines(ctx, mp);
+      if (hasLine(markMode(this.s, 'last'))) this.drawLastLine(ctx, mp);
+      this.drawings.draw(ctx, mp);
+    }
     if (marksPane) this.app.paper?.overlay.draw(this, ctx, mp);
     ctx.restore();
 
@@ -854,10 +861,12 @@ export class Chart extends Emitter {
   drawPriceAxes(ctx) {
     const x0 = this.plotW + 9;
     ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    const solo = this.inds.solo, soloPane = solo?.def.position === 'pane';
     for (const p of this.panes) {
+      if (soloPane && p.kind === 'main') continue;
       const { step, ticks, units } = this.priceTicks(p);
-      // no scale beside a pane that shows nothing
-      const blocked = itemsOf(p).every(it => it.kind === 'ind' && this.inds.status(it.ind)?.blocking);
+      // no scale beside a pane that shows nothing, or that draws its own
+      const blocked = itemsOf(p).every(it => it.kind === 'ind' && (this.inds.status(it.ind)?.blocking || (it.ind.result?.board && !it.ind.result.plots?.length)));
       for (const [k, v] of (blocked ? [] : ticks).entries()) {
         const y = this.y(p, v);
         if (y < p.top + 8 || y > p.top + p.h - 8) continue;
@@ -873,8 +882,10 @@ export class Chart extends Emitter {
       }
     }
     const mp = this.panes[0], n = this.bars.length;
+    if (soloPane) return;
     // overlay tags print prices for the main pane; under another kind they use fmtAxis and so follow the scale
     this.inds.drawOverlayTags(ctx, mp.mode && mp.mode !== 'price' ? { ...mp, kind: 'maintag' } : mp);
+    if (solo) return;
     this.drawings.drawAxisLabels(ctx);
     if (!n) return;
     // last price tag, with the countdown below it
@@ -1024,7 +1035,8 @@ export class Chart extends Emitter {
       ctx.stroke(); ctx.setLineDash([]);
     }
     // price label: full axis width, white, square corners
-    if (pane && cmode !== 'default') {
+    const ownScale = pane && pane.kind === 'ind' && itemsOf(pane).every(it => it.ind?.result?.board && !it.ind.result.plots?.length);
+    if (pane && !ownScale && cmode !== 'default') {
       const txt = this.fmtAxis(pane, pane.kind === 'main' ? Math.round(price / this.tick) * this.tick : price);
       this.space(ctx, true);
       ctx.fillStyle = T.crossLabel; ctx.fillRect(this.plotW + 1, Math.round(y - 9), AXIS_W - 1, 18);

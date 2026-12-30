@@ -1,8 +1,10 @@
+import { OPTION_GUIDES } from './options-guides.js';
 import { localGuides } from './local-guides.js';
 // Short how-to-use guides for every indicator in web/src/indicators, plus OF_INDICATORS and built-in studies.
 // Each guide covers: what it shows, how to read it, what data it needs, and its limits (no profit claims).
 
 export const INDICATOR_GUIDES = Object.freeze({
+  ...OPTION_GUIDES,
   ...localGuides,
   zigzag: {
     shows: 'Connects alternating swing highs and lows that reverse by at least the chosen percentage deviation across the pivot leg depth, with optional price, change and cumulative leg volume labels.',

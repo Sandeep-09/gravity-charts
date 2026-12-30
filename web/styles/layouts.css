@@ -137,3 +137,5 @@
 .custom-interval { display:flex; align-items:center; padding:8px; gap:6px; }
 .custom-interval input { min-width:0; flex:1; padding:7px; border:1px solid var(--border); border-radius:6px; color:inherit; background:transparent; font:inherit; }
 .custom-interval button { padding:7px; color:inherit; font-weight:600; }
+/* the sound button needs the room of the range buttons until it is clicked away */
+@media (max-width: 1640px) { .sb-left:has(.sb-sound:not(.hidden)) .sb-ranges { display: none; } }

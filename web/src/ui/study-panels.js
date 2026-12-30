@@ -48,7 +48,8 @@ async function paperPanel(dock) {
   const { app } = dock;
   const { mountPaper, PaperPanel } = await import('./paper/index.js');
   if (!app.paper) {
-    app.paper = mountPaper({ hub, redraw: () => { for (const chart of app.charts) chart.invalidate(); } });
+    app.paper = mountPaper({ hub, redraw: () => { for (const chart of app.charts) chart.invalidate(); },
+      sound: e => app.alerts?.sound.request(`paper:${e.fill.id}`, e.fill.side === 'sell' ? -1 : 1) });
     bindPaper(app, app.paper.overlay);
   }
   return new PaperPanel(dock);

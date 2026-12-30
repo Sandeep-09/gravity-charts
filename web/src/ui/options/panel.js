@@ -4,8 +4,9 @@ import { T } from '../../chart/theme.js';
 import { escapeHTML as esc, store } from '../../util.js';
 import { cash, chainUrl, expiryText, historyUrl, pct, short, sourceText, strikeText, viewUrl, VIEW_TTL } from './client.js';
 import { drawGraph } from './draw.js';
+import { findStrategies, legText } from './strategies.js';
 
-const TABS = [['chain', 'Chain'], ['levels', 'Levels'], ['exposure', 'Exposure'], ['volatility', 'Volatility'], ['flow', 'Flow']];
+const TABS = [['chain', 'Chain'], ['levels', 'Levels'], ['exposure', 'Exposure'], ['volatility', 'Volatility'], ['flow', 'Flow'], ['finder', 'Finder']], ONE_EXPIRY = new Set(['chain', 'finder']);
 const facts = rows => `<dl class="op-facts">${rows.map(([k, v, n]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd>${n ? `<small>${esc(n)}</small>` : ''}</div>`).join('')}</dl>`;
 const seg = (name, label, list, now) => `<div class="op-seg" role="group" aria-label="${label}">${list.map(([id, l, off, tip]) => `<button type="button" data-${name}="${id}" aria-pressed="${id === now}" ${off ? 'disabled' : ''} ${tip ? `title="${esc(tip)}"` : ''}>${l}</button>`).join('')}</div>`;
 const table = (cls, head, rows, label) => `<div class="op-scroll" tabindex="0" role="region" aria-label="${label}"><table class="${cls}"><thead><tr>${head.map(h => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
@@ -14,13 +15,13 @@ const num = (v, d = 2) => (v == null ? '—' : v.toFixed(d)), quote = v => num(v
 export class OptionsPanel {
   constructor(dock, { request = (...a) => fetch(...a) } = {}) {
     this.app = dock.app; this.request = request; this.tab = store.get('optionsTab', 'chain'); if (!TABS.some(t => t[0] === this.tab)) this.tab = 'chain';
-    this.sides = store.get('optionsSides', 'both'); this.method = store.get('optionsMethod', 'oi'); this.grid = 'gex'; this.metric = 'gex'; this.expiry = null; this.chain = null; this.root = null; this.raf = 0; this.serial = 0;
+    this.sides = store.get('optionsSides', 'both'); this.method = store.get('optionsMethod', 'oi'); this.grid = 'gex'; this.metric = 'gex'; this.move = +store.get('optionsMove', 1) || 0; this.picked = 0; this.expiry = null; this.chain = null; this.root = null; this.raf = 0; this.serial = 0;
     this.el = document.createElement('section'); this.el.className = 'panel panel-options'; this.el.setAttribute('aria-label', 'Options');
     this.el.innerHTML = `<div class="panel-head"><span class="panel-title">Options</span><span class="op-sym"></span><span class="sp"></span><button type="button" data-act="refresh" data-tip="Refresh" aria-label="Refresh">${icon('refresh-cw', 13, 1.8)}</button><button type="button" data-act="close" data-tip="Close panel" aria-label="Close panel">${icon('x', 14, 1.8)}</button></div>
       <div class="op-source" role="status"></div><div class="op-tabs" role="tablist" aria-label="Options">${TABS.map(([id, l]) => `<button type="button" role="tab" class="tabbtn" id="op-tab-${id}" data-tab="${id}" aria-controls="op-body">${l}</button>`).join('')}</div>
       <div class="op-strip" role="group" aria-label="Expiry"></div><div class="op-body" id="op-body" role="tabpanel" tabindex="0"></div>`;
     this.el.addEventListener('click', e => this.onClick(e));
-    this.el.addEventListener('change', e => { if (e.target.dataset.in === 'chain') { this.chain = e.target.value; this.expiry = null; this.clear(); this.load(); } });
+    this.el.addEventListener('change', e => { if (e.target.dataset.in === 'move') { const n = parseFloat(e.target.value); if (Number.isFinite(n) && Math.abs(n) <= 50) { this.move = n; store.set('optionsMove', n); this.picked = 0; } return this.render(); } if (e.target.dataset.in === 'chain') { this.chain = e.target.value; this.expiry = null; this.clear(); this.load(); } });
     this.el.querySelector('.op-tabs').addEventListener('keydown', e => { const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!k) return; e.preventDefault(); const at = TABS.findIndex(t => t[0] === this.tab); this.setTab(TABS[(at + k + TABS.length) % TABS.length][0]); this.el.querySelector(`[data-tab="${this.tab}"]`).focus(); });
     this.size = new ResizeObserver(() => this.paint()); this.size.observe(this.el);
     this.timer = setInterval(() => { if (document.hidden) return; if (Date.now() - (this.at || 0) >= VIEW_TTL) this.load(); else this.renderSource(); }, 15000);
@@ -34,11 +35,11 @@ export class OptionsPanel {
   async load() {
     if (!this.root || this.closed) return;
     const mine = ++this.serial, get = async url => { const r = await this.request(url, { cache: 'no-store' }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
-    this.at = Date.now(); const q = { chain: this.chain, expiry: this.expiry || (this.tab === 'chain' ? 'nearest' : 'all'), method: this.method };
+    this.at = Date.now(); const q = { chain: this.chain, expiry: this.expiry || (ONE_EXPIRY.has(this.tab) ? 'nearest' : 'all'), method: this.method };
     try {
-      const [view, extra] = await Promise.all([get(viewUrl(this.root, q)), this.tab === 'chain' ? get(chainUrl(this.root, { chain: this.chain, expiry: this.expiry || 'nearest' })) : this.tab === 'exposure' ? get(historyUrl(this.root, q)) : null]);
+      const [view, extra] = await Promise.all([get(viewUrl(this.root, q)), ONE_EXPIRY.has(this.tab) ? get(chainUrl(this.root, { chain: this.chain, expiry: this.expiry || 'nearest' })) : this.tab === 'exposure' ? get(historyUrl(this.root, q)) : null]);
       if (mine !== this.serial) return;                             // a newer request has started
-      this.view = view; this.failed = false; if (this.tab === 'chain') this.quotes = extra; else if (this.tab === 'exposure') this.history = extra;
+      this.view = view; this.failed = false; if (ONE_EXPIRY.has(this.tab)) this.quotes = extra; else if (this.tab === 'exposure') this.history = extra;
       if (view.status === 'loading') setTimeout(() => { if (mine === this.serial) this.load(); }, 3000);
     } catch { if (mine !== this.serial) return; this.failed = true; }
     this.render();
@@ -57,7 +58,7 @@ export class OptionsPanel {
     this.el.querySelector('.op-sym').textContent = this.root || '';
     for (const [id] of TABS) { const b = this.el.querySelector(`[data-tab="${id}"]`); b.classList.toggle('active', id === this.tab); b.setAttribute('aria-selected', String(id === this.tab)); b.tabIndex = id === this.tab ? 0 : -1; }
     this.el.querySelector('.op-body').setAttribute('aria-labelledby', 'op-tab-' + this.tab); this.renderSource();
-    const one = ready && this.tab === 'chain', now = this.expiry || (one ? v.chosen[0] : 'all');
+    const one = ready && ONE_EXPIRY.has(this.tab), now = this.expiry || (one ? v.chosen[0] : 'all');
     this.set('.op-strip', !ready ? '' : (one ? [] : [['all', 'All', '']]).concat(v.expiries.map(e => [e.id, expiryText(e.id), e.days < 1 ? 'today' : e.days === 1 ? '1 day' : `${e.days} days`])).map(([id, l, s]) => `<button type="button" data-expiry="${esc(id)}" aria-pressed="${id === now}"><b>${esc(l)}</b>${s ? `<span>${s}</span>` : ''}</button>`).join(''));
     if (!ready) return this.set('.op-body', this.failed ? '<p class="op-empty">Option data could not be loaded.</p><button type="button" class="btn" data-act="refresh">Try again</button>' : !v || v.status === 'loading' ? '<p class="op-empty">Loading option data…</p>' : `<p class="op-empty">${esc(v.message || 'Option data is not available.')}</p>`);
     this.set('.op-body', this[this.tab + 'View'](v)); this.paint();
@@ -105,6 +106,7 @@ export class OptionsPanel {
       if (kind === 'smile') drawGraph(x, r, { series: [{ type: 'line', points: v.volatility.smile.map(([k, s]) => [k, s * 100]), color: T.line1 }], marks: [{ x: spot, label: 'Price' }], format: p, xFormat: strikeText, zero: false });
       if (kind === 'term') { const e = v.expiries.filter(o => o.atmIv != null); drawGraph(x, r, { categories: e.map(o => expiryText(o.id)), series: [{ type: 'line', points: e.map((o, i) => [i, o.atmIv * 100]), color: T.line1 }], format: p, zero: false }); }
       if (kind === 'heat') this.paintHeat(x, w, h);
+      if (kind === 'payoff' && this.shown) { const { pick, spot: s, target } = this.shown, lo = Math.min(s, target, ...pick.legs.map(l => l.strike)), hi = Math.max(s, target, ...pick.legs.map(l => l.strike)), pad = Math.max((hi - lo) * 0.35, s * 0.004), xs = [...new Set([...Array.from({ length: 61 }, (_, i) => lo - pad + i * (hi - lo + 2 * pad) / 60), ...pick.legs.map(l => l.strike)])].sort((a, b) => a - b); drawGraph(x, r, { series: [{ type: 'line', points: xs.map(k => [k, pick.profit(k)]), color: T.line1 }], marks: [{ x: s, label: 'Price' }, { x: target, label: 'Target' }], format: n => cash(n, v), xFormat: strikeText }); }
     }
   }
   paintHeat(x, w, h) {
@@ -121,8 +123,25 @@ export class OptionsPanel {
     if (d.expiry) { this.expiry = d.expiry === 'all' ? null : d.expiry; return this.load(); }
     if (d.method) { this.method = d.method; store.set('optionsMethod', d.method); return this.load(); }
     if (d.sides) { this.sides = d.sides; store.set('optionsSides', d.sides); }
+    if (d.pick) this.picked = +d.pick;
     if (d.grid) this.grid = d.grid; if (d.metric) this.metric = d.metric;
     this.render();
+  }
+
+  /** Positions with a limited loss, compared at the price the user expects on the chosen expiry. */
+  finderView(v) {
+    const q = this.quotes, field = `<label class="op-move">Expected move by expiry, % <input type="number" data-in="move" value="${this.move}" min="-50" max="50" step="0.25"></label>`;
+    this.shown = null;
+    if (!q || q.status !== 'ready') return field + '<p class="op-empty">Loading the chain…</p>';
+    const spot = q.spot, target = spot * (1 + this.move / 100), found = findStrategies({ rows: q.rows, spot, target, multiplier: v.multiplier || 1 }), m = q.move;
+    const head = `${field}<p class="op-hint">${esc(v.source.underlying)} from ${strikeText(+spot.toFixed(2))} to ${strikeText(+target.toFixed(2))} on ${expiryText(q.expiry)}.${m ? ` Options price in about ±${pct(m.percent, 2)}.` : ''} Use a minus sign for a fall, 0 for flat.</p>`;
+    if (!found.length) return `${head}<p class="op-empty">Nothing here gains at that price, or the source gives no prices.</p>`;
+    const at = Math.min(this.picked, found.length - 1), pick = found[at]; this.shown = { pick, spot, target };
+    return `${head}${table('op-table op-find', ['Position', 'At target', 'Can lose', 'Gain for each 1 lost'], found.map((s, i) => `<tr class="${i === at ? 'near' : ''}"><th scope="row"><button type="button" data-pick="${i}" aria-pressed="${i === at}">${esc(s.name)}</button></th><td>${cash(s.atTarget, v)}</td><td>${cash(s.maxLoss, v)}</td><td>${num(s.ratio)}</td></tr>`), 'Positions compared')}
+      <h3>${esc(pick.name)}</h3><canvas data-plot="payoff" role="img" aria-label="Profit at expiry by price"></canvas>
+      <ul class="op-legs">${pick.legs.map(l => `<li><span>${legText(l)}</span><b>${quote(l.px)}</b></li>`).join('')}</ul>
+      ${facts([[pick.cost >= 0 ? 'Cost' : 'Received', cash(Math.abs(pick.cost), v)], ['Can gain', pick.maxGain == null ? 'No limit' : cash(pick.maxGain, v)], ['Breaks even at', pick.breakEven.map(b => strikeText(+b.toFixed(2))).join(' and ') || '—'], ['Fits a view of', pick.view]])}
+      <p class="op-hint">A comparison, not advice. It assumes one contract a leg held to expiry, ${pick.lastPrices ? 'uses last prices because there are no quotes, which can be old' : 'buys at the ask and sells at the bid'}, and leaves out fees. A high gain for each 1 lost usually means it is unlikely. The prices are as old as the chain.</p>`;
   }
 
   /** The chain table: calls on the left, puts on the right, the strike in the middle. */

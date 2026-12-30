@@ -14,6 +14,7 @@ import {
 } from './alerts/indicator-eval.js';
 import { computeSuggestedLevels, computeValueAreaFromRows, profileFromBarFootprints } from './alerts/levels.js';
 import { parsePlainAlert, formatDraftSummary } from './alerts/parser.js';
+import { normalizeLevel3 } from './alerts/level3.js';
 
 export {
   DRAWING_LINE_OPS, DRAWING_ZONE_OPS, cleanDrawingRef, drawingOpsFor, drawingSummary,
@@ -56,7 +57,8 @@ const MAX_BIG_LOG = 15; // big trades are frequent: they must not push alert tri
 const KEY = 'alerts';
 const STATUS = ['on', 'paused', 'done', 'expired'];
 const KINDS = ['price', 'indicator', 'drawing', 'pct'];
-const LOG_KINDS = ['price', 'indicator', 'drawing', 'pct', 'big'];
+const LOG_KINDS = ['price', 'indicator', 'drawing', 'pct', 'big', 'level3'];
+const FEED_LOG_MAX = { big: MAX_BIG_LOG, level3: 40 };
 const IND_TOUCH_THROTTLE_MS = 250;
 
 const finite = (v, d = null) => (Number.isFinite(v) ? v : d);
@@ -190,6 +192,7 @@ export function normalizeAlerts(raw, legacyBig = false) {
     version: 2,
     big: typeof d.big === 'boolean' ? d.big : !!legacyBig,
     notify: d.notify === true,
+    level3: normalizeLevel3(d.level3),
     showLines: typeof d.showLines === 'boolean' ? d.showLines : true,
     sound: {
       muted: s.muted === true,
@@ -416,6 +419,7 @@ export class AlertBook extends Emitter {
     });
   }
   setBig(on) { this.update(d => { d.big = !!on; }); }
+  setLevel3(patch) { this.update(d => { d.level3 = normalizeLevel3({ ...d.level3, ...patch }); }); }
   setNotify(on) { this.update(d => { d.notify = !!on; }); }
   setSound(patch) { this.update(d => { d.sound = normalizeAlerts({ sound: { ...d.sound, ...patch } }).sound; }); }
   clearLog() { this.update(d => { d.log = []; }); }
@@ -423,7 +427,7 @@ export class AlertBook extends Emitter {
   record(e) {
     return this.update(d => {
       if (d.log.some(x => x.key === e.key)) return false;
-      if (e.kind !== 'big') {
+      if (!Object.hasOwn(FEED_LOG_MAX, e.kind)) {
         const a = d.items.find(x => x.id === e.id);
         if (!a || a.status !== 'on') return false;
         if (a.expiresAt != null && e.at >= a.expiresAt) { a.status = 'expired'; return false; }
@@ -439,8 +443,8 @@ export class AlertBook extends Emitter {
       }
       const entry = cleanLog(e);
       if (entry) d.log.unshift(entry);
-      let big = 0;
-      d.log = d.log.filter(x => x.kind !== 'big' || ++big <= MAX_BIG_LOG).slice(0, MAX_LOG);
+      const count = {};
+      d.log = d.log.filter(x => !Object.hasOwn(FEED_LOG_MAX, x.kind) || (count[x.kind] = (count[x.kind] || 0) + 1) <= FEED_LOG_MAX[x.kind]).slice(0, MAX_LOG);
       return true;
     });
   }

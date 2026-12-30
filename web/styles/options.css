@@ -50,3 +50,11 @@
 .op-grid td { border: 1px solid var(--bg); }
 .op-grid .pos { background: color-mix(in srgb, var(--up) var(--h), transparent); }
 .op-grid .neg { background: color-mix(in srgb, var(--down) var(--h), transparent); }
+.op-move { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--text); font-size: 12px; }
+.op-move input { width: 84px; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--field); color: var(--text-hi); font-variant-numeric: tabular-nums; }
+.op-move input:focus-visible, .op-find button:focus-visible { outline: 1px solid var(--up); outline-offset: 1px; }
+.op-find button { padding: 2px 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.op-find button[aria-pressed=true] { color: var(--text-hi); text-decoration-color: currentColor; }
+.op-legs { margin: 10px 0; padding: 0; list-style: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.op-legs li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); color: var(--text); }
+.op-legs b { color: var(--text-hi); font-weight: 600; }

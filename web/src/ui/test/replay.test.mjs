@@ -88,7 +88,9 @@ test('no indicator changes when only the future is different', async t => {
     engine.stop(); return out;
   };
   const a = await run(1), b = await run(2);
-  const drawn = ids.filter(id => /"values":\["?[^\]]*\d/.test(a[id]) || /"(shapes|profiles)":\[\{/.test(a[id])); assert.ok(drawn.length > ids.length * .7, `only ${drawn.length} of ${ids.length} drew something`);
+  const drawn = ids.filter(id => /"values":\["?[^\]]*\d/.test(a[id]) || /"(shapes|profiles)":\[\{/.test(a[id])); const live = ids.filter(id => !registry()[id].needs?.some(n => n === 'optView' || n === 'optHistory'));
+  assert.ok(drawn.length > live.length * .7, `only ${drawn.length} of ${live.length} drew something`);
+  for (const id of ids) if (!live.includes(id)) assert.match(a[id], /replay/i, `${id} must say that today's option chain is not used`);
   assert.deepEqual(Object.keys(a).filter(k => a[k] !== b[k]), []); assert.doesNotMatch(a.book, /7777/);
   // the check itself must be able to fail: live, the same two worlds differ
   world = 1; const x = chart(t, ['sma'], 2700); x.ch.inds.recompute(); const one = plain(x.ch.inds.list[0].result); world = 2; const y = chart(t, ['sma'], 2700); y.ch.inds.recompute(); assert.notEqual(one, plain(y.ch.inds.list[0].result));

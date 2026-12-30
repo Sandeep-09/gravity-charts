@@ -13,7 +13,7 @@ export function indicatorArtworkFamily(def = {}) {
   if (/heatmap/.test(text)) return 'heatmap';
   if (/footprint|imbalancecount/.test(text)) return 'footprint';
   if (/bubbles|bigtrades|big trades/.test(text)) return 'bubbles';
-  if (['gex', 'absgex', 'dex', 'optionsoi'].includes(id) || /exposure|options open interest/.test(text)) return 'exposure';
+  if (['gex', 'absgex', 'dex', 'optionsoi'].includes(id) || /exposure|options open interest|options \/ gex/.test(text)) return 'exposure';
   if (/orderbook|order book/.test(text) && !/profile/.test(text)) return 'depth';
   if (/sdzones|zones/.test(text)) return 'zones';
   if (['initialbalance', 'previoussession', 'keylevels'].includes(id)) return 'structure';

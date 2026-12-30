@@ -82,3 +82,32 @@ test('changing the footprint row size recounts at once', t => {
   assert.equal(seen.at(-1).footprintRowTicks, 8);
   assert.ok(registry().imbalancecount);
 });
+test('behind and alone are saved, restored, and only one indicator can be alone', t => {
+  const ch = chart({ indicators: [{ id: 'sma', v: 2, inputs: {}, visible: true, behind: true }, { id: 'rsi', v: 2, inputs: {}, visible: true }] }, t), [sma, rsi] = ch.inds.list;
+  assert.equal(ch.inds.solo, null); assert.equal(ch.inds.hidesPrice(), false);
+  ch.inds.setSolo(rsi.uid); assert.equal(ch.inds.solo, rsi); assert.equal(ch.inds.shown(sma), false); assert.equal(ch.inds.hidesPrice(), true);
+  assert.deepEqual(ch.s.indicators.map(x => [x.behind, x.solo]), [[true, undefined], [undefined, true]]);
+  ch.inds.toggle(rsi.uid); assert.equal(ch.inds.solo, null, 'hiding it brings the chart back'); assert.equal(ch.inds.shown(sma), true);
+  ch.inds.setSolo(sma.uid); assert.deepEqual(ch.inds.list.map(x => x.solo), [true, false]); ch.inds.setSolo(null); assert.equal(ch.inds.solo, null);
+});
+test('one pane indicator alone takes the chart; overlays draw once, on their side of the candles', t => {
+  const ch = chart({ indicators: [{ id: 'sma', v: 2, inputs: {}, behind: true }, { id: 'ema', v: 2, inputs: {} }, { id: 'rsi', v: 2, inputs: {} }, { id: 'macd', v: 2, inputs: {} }] }, t), drawn = [];
+  delete ch.layout; ch.studyVis = () => false; ch.layout(); assert.equal(ch.panes.length, 3);
+  ch.inds.setSolo(ch.inds.list[2].uid); assert.equal(ch.panes.length, 2); assert.ok(ch.panes[0].h < 60 && ch.panes[1].h > 400); assert.equal(ch.paneAt(10), null);
+  ch.inds.setSolo(null); assert.equal(ch.panes.length, 3); assert.equal(ch.paneAt(10).kind, 'main');
+  ch.inds.recompute(); ch.inds.drawResult = (c, p, x) => drawn.push(x.id);
+  ch.inds.drawBehind(null, ch.panes[0], 0, 59); assert.deepEqual(drawn, ['sma']); ch.inds.drawOverlays(null, ch.panes[0], 0, 59); assert.deepEqual(drawn, ['sma', 'ema']);
+});
+test('copying to other charts keeps settings, skips the same one and reports a full chart', async t => {
+  const { copyIndicators, copyMessage } = await import('../../ui/layouts/indicator-menu.js');
+  const a = chart({}, t), b = chart({}, t), full = chart({}, t); a.inds.add('sma', { period: 33 }); a.inds.setBehind(a.inds.list[0].uid, true);
+  for (let i = 0; i < 10; i++) full.inds.add('rsi', { period: 5 + i });
+  const r = copyIndicators([a, b, full], a, a.inds.list); assert.deepEqual(r, { copied: 1, same: 0, full: 1 }); assert.deepEqual([b.inds.list[0].inputs.period, b.inds.list[0].behind, a.inds.list.length], [33, true, 1]);
+  assert.deepEqual(copyIndicators([a, b], a, a.inds.list), { copied: 0, same: 1, full: 0 }); assert.match(copyMessage(r), /Copied 1 indicator\. 1 did not fit/);
+});
+test('an option indicator gets the shared option answer, and says why when there is none', async t => {
+  const ch = chart({}, t), ind = ch.inds.add('gexProfile'); assert.equal(ch.inds.status(ind).kind, 'loading');
+  ch.inds.sources.entries.clear(); ch.inds.sources.request = async () => Response.json({ status: 'off', message: 'Switched off here' });
+  ch.inds.recompute(); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); ch.inds.recompute();
+  assert.equal(ch.inds.status(ind).kind, 'unavailable'); assert.equal(ch.inds.status(ind).detail, 'Switched off here');
+});

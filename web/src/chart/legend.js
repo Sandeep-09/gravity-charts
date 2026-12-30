@@ -7,6 +7,7 @@ import { chartFeedStatus } from '../data/feed-status.js';
 import { tfLabel, fmtPrice, fmtVol, fmtSigned, escapeHTML, isDhanSymbol, fmtHM } from '../util.js';
 import { STUDY, studyTitle, footprintDisplay } from './studies.js';
 import { shownOn } from './indicator-visibility.js';
+import { contractNote } from '../data/contract-expiry.js';
 
 const CONT_NAMES = { NQ: 'E-mini Nasdaq-100 Continuous', GC: 'Gold Continuous', NIFTY: 'Nifty 50 Futures' };
 
@@ -28,14 +29,15 @@ export class Legend {
     return chartFeedStatus(this.ch, hub);
   }
   // One row for every indicator and study, over the price or at the top of its pane.
-  row({ key, title, name, args, visible, blocked, status }) {
+  row({ key, title, name, args, visible, blocked, status, more = false }) {
     const eye = visible ? 'Hide' : 'Show';
     return `<div class="lg-ind${blocked ? ' off' : ''}" ${key}>
       <button class="lg-ind-name" data-act="cfg" aria-label="${escapeHTML(title)} settings">${escapeHTML(name)}${args ? ' <span class="lg-ind-args">(' + escapeHTML(args) + ')</span>' : ''}</button>
       <span class="lg-ind-vals"></span>${statusHTML(status)}
       <span class="lg-ind-btns">
         <button data-act="vis" aria-label="${eye} ${escapeHTML(title)}" data-tip="${eye}">${icon(visible ? 'eye' : 'eye-off', 12, 1.8)}</button>
-        <button data-act="cfg" aria-label="${escapeHTML(title)} settings" data-tip="Settings">${icon('settings-2', 12, 1.8)}</button>
+        <button data-act="cfg" aria-label="${escapeHTML(title)} settings" data-tip="Settings">${icon('settings-2', 12, 1.8)}</button>${more ? `
+        <button data-act="more" aria-label="More for ${escapeHTML(title)}" data-tip="More">${icon('ellipsis', 12, 1.8)}</button>` : ''}
         <button data-act="del" aria-label="Remove ${escapeHTML(title)}" data-tip="Remove">${icon('x', 12, 1.8)}</button>
       </span>
     </div>`;
@@ -45,7 +47,7 @@ export class Legend {
     const names = def.titleInputs || (def.inputs || []).filter(i => i.type === 'number' || i.type === 'source').slice(0, 2).map(i => i.name);
     const args = names.map(nm => ind.inputs[nm]).filter(v => v != null && v !== '').join(', ');
     const status = this.ch.inds.status(ind);
-    return this.row({ key: `data-uid="${ind.uid}"`, title: def.title, name: def.shortTitle || def.title, args, visible: ind.visible, blocked: isOff(status), status });
+    return this.row({ key: `data-uid="${ind.uid}"`, title: def.title, name: def.shortTitle || def.title, args, visible: ind.visible, blocked: isOff(status), status, more: true });
   }
   studyArgs(id) {
     const o = this.ch.studyIn(id);
@@ -80,7 +82,8 @@ export class Legend {
     const future = !stock && !isIndex;
     const fpOn = s.type === 'footprint' && !s.studyHidden?.footprint && shownOn(s.studyTfs?.footprint, s.tf) && !ch.inds.hidesPrice();
     const fp = fpOn ? footprintDisplay(s, ch.footprintView(), ch._fpHint) : null;
-    const live = this.liveState();
+    const live = this.liveState(), roll = contractNote(meta), solo = ch.inds.solo;
+    this.el.classList?.toggle('solo', !!solo);
     const collapsed = !!s.legendCollapsed, indsOpen = s.legendInds === true; // indicator list starts collapsed
     this.el.innerHTML = `
       <div class="lg-title">
@@ -90,7 +93,8 @@ export class Legend {
         <span class="lg-div"></span>
         <button class="lg-tf" data-act="tf" aria-label="Interval">${tfLabel(s.tf)}${icon('chevron-down', 12, 2)}</button>
         <span class="chip lg-live ${live.cls}" data-tip="${escapeHTML(live.detail || (meta.provider === 'Dhan' ? 'Dhan quotes and aggregated MBP depth' : live.cls === 'on' ? 'Live CME data from the Rithmic MBO recorder' : 'Data feed status'))}"><i></i>${live.text}</span>
-        ${stock || isIndex ? '' : `<span class="chip lg-contract" data-tip="Front contract">${escapeHTML(meta.symbol || s.root)}</span>`}
+        ${stock || isIndex ? '' : `<span class="chip lg-contract${roll.soon ? ' soon' : ''}" data-tip="${escapeHTML(roll.tip)}">${escapeHTML(meta.symbol || s.root)}${roll.text ? ` · ${roll.text}` : ''}</span>`}
+        ${solo ? `<button class="chip lg-solo" data-act="unsolo" data-tip="Show the whole chart">Only ${escapeHTML(solo.def.shortTitle || solo.def.title)}${icon('x', 11, 2)}</button>` : ''}
         ${s.root === 'NIFTY' ? `<span class="chip" data-tip="Volumes are raw quantity divided by 10, matching the reference's manual divisor; these are not tradable lots (${meta.lotSize} units per lot). Price rows default to 25 ticks (₹2.50). Footprint, delta and CVD use an estimated tick-rule allocation of received quote-volume increments. Capture gaps and earlier OHLCV contain no recovered flow. Exact GoCharting equality is not verified.">Dhan · qty ÷10 · tick estimate</span>` : ''}
         ${fp ? `<span class="chip lg-fp" data-tip="${escapeHTML(fp.tip)}"><i></i><span class="lg-fp-label">${escapeHTML(fp.text)}</span>${s.studyInputs?.footprint?.zoomBehavior === 'Always footprint' ? `<span class="lg-fp-hint${fp.hint ? '' : ' hidden'}">· Zoom in for numbers</span>` : ''}</span>` : ''}
         ${s.closedNote ? '<span class="chip lg-closed" style="display:none"></span>' : ''}
@@ -202,6 +206,7 @@ export class Legend {
     if (act === 'pin') { s.legendPinned = !s.legendPinned; ch.emit('settings'); return this.render(); }
     if (act === 'fold') { s.legendCollapsed = !s.legendCollapsed; ch.emit('settings'); return this.render(); }
     if (act === 'grp') { s.legendInds = s.legendInds !== true; ch.emit('settings'); return this.render(); }
+    if (act === 'unsolo') return ch.inds.setSolo(null);
     const row = btn.closest('.lg-ind');
     if (act === 'uncompare') return ch.removeCompare(row.dataset.cmp);
     if (row && row.dataset.sid) {
@@ -213,6 +218,7 @@ export class Legend {
     }
     if (!row) return;
     const uid = +row.dataset.uid;
+    if (act === 'more') { ch.app.setActive(ch); return ch.app.openIndicatorMenu(btn, ch, ch.inds.list.find(x => x.uid === uid)); }
     if (act === 'vis') ch.inds.toggle(uid);
     if (act === 'del') { ch.inds.remove(uid); ch.app.renderTicker(); }
     if (act === 'cfg') ch.app.openIndicatorSettings(ch, ch.inds.list.find(x => x.uid === uid));

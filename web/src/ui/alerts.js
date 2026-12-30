@@ -1,6 +1,8 @@
 // Alerts in the app: AlertCenter (toasts, sound, optional browser notifications, tab hand-off, chart alert lines)
 // and the Alerts dock panel (price, indicator, drawing, percent-move, expiry, history, search, bulk actions,
 // suggested levels, and local plain-words entry with mandatory confirmation). Webhooks are intentionally omitted.
+import { Level3Alerts } from './level3-alerts.js';
+import { LEVEL3, LEVEL3_IDS, MAX_SIZE } from '../data/alerts/level3.js';
 import { icon } from '../icons.js';
 import { hub, API } from '../data/hub.js';
 import { loadRegistry, registry, defaultInputsFor } from '../chart/indicators.js';
@@ -66,6 +68,11 @@ export class AlertCenter {
       chartResultFor: (root, tf, op) => this.chartResultFor(root, tf, op),
     });
     this.lines = new AlertChartLines({ app, book: this.book, registry: () => registry() });
+    this.level3 = new Level3Alerts({
+      source: () => app.mboSource, settings: () => this.book.data.level3, now: () => Date.now() + (app.clockSkew || 0),
+      roots: () => (app.charts || []).filter(c => c.s?.root && this.meta(c.s.root)?.kind !== 'INDEX').map(c => c.s.root),
+      report: (root, a) => this.level3Alert(root, a), note: () => this.app.dock?.get('alerts')?.renderToggles?.(),
+    });
     this.shown = new Map(); // alert id -> when its last trigger was shown here
     this.profileCache = new Map(); // root -> { ts, profile, status }
     this.channel?.addEventListener('message', e => { if (e.data?.type === 'trigger') this.show(e.data.event); });
@@ -73,6 +80,8 @@ export class AlertCenter {
 
   start() {
     this.book.expireDue();
+    this.level3.sync();
+    this.offLevel3 = this.book.on('change', () => this.level3.sync());
     this.offFeed = connectAlertFeed({ hub, engine: this.engine, book: this.book });
     this.lines.start();
     this.expiryTimer = setInterval(() => this.book.expireDue(), 5000);
@@ -86,6 +95,7 @@ export class AlertCenter {
   destroy() {
     clearInterval(this.expiryTimer);
     this.offFeed?.();
+    this.offLevel3?.(); this.level3.close();
     this.offDrawings?.();
     this.lines.destroy();
   }
@@ -101,7 +111,7 @@ export class AlertCenter {
     return this._regLoading;
   }
 
-  get inUse() { return this.book.data.big || this.book.armed.length > 0; }
+  get inUse() { return this.book.data.big || this.book.data.level3.on || !!this.app.paper || this.book.armed.length > 0; }
   meta(root) { return hub.meta(root) || hub.sym(root).meta; }
 
   activeChartFor(root) {
@@ -239,6 +249,12 @@ export class AlertCenter {
     const event = { key: `big:${root}:${ts}:${side}:${Math.round(size)}`, kind: 'big', root, at: Date.now(), price: +px, dir: side > 0 ? 1 : -1, decimals, size: Math.round(size) };
     this.book.record(event);
     this.sound.request(event.key, event.dir);
+  }
+
+  setLevel3(patch) { this.book.setLevel3(patch); if (patch.on) this.enableSound(); }
+  level3Alert(root, a) {
+    const m = this.meta(root);
+    this.fire({ key: `level3:${root}:${a.key}`, kind: 'level3', root, at: Date.now(), price: a.pt * (m.tick || 1), dir: a.dir, decimals: m.decimals, size: a.size, summary: a.text });
   }
 
   create(input) {
@@ -454,6 +470,8 @@ export class AlertsPanel {
 
           <div class="obj-sec">Also alert me</div>
           ${toggle('big', 'Big trades')}
+          ${toggle('level3', 'Level 3 order flow')}
+          <div class="al-l3 hidden" role="group" aria-label="Level 3 alert types"></div>
           ${toggle('notify', 'Browser notifications')}
           <p class="al-note">Alerts run locally while Gravity is open and connected in this browser. Closed-bar alerts fire once after a bar finalizes and never from a forming bar. A crossing during a disconnect is not reported.</p>
         </div>
@@ -468,6 +486,7 @@ export class AlertsPanel {
               <button type="button" class="al-chip active" data-hfilter="all">All</button>
               <button type="button" class="al-chip" data-hfilter="alerts">Alerts</button>
               <button type="button" class="al-chip" data-hfilter="big">Big trades</button>
+              <button type="button" class="al-chip" data-hfilter="level3">Level 3</button>
               <span class="sp"></span>
               <button type="button" class="al-text" data-act="clear">Clear</button>
             </div>
@@ -548,6 +567,12 @@ export class AlertsPanel {
 
   onChange(e) {
     const el = e.target;
+    if (el.dataset.l3) {
+      const id = el.dataset.l3, now = this.book.data.level3[id], min = Math.round(+el.value);
+      if (el.type === 'number' && !(min >= 1 && min <= MAX_SIZE)) { el.value = now.min; return; }
+      this.center.setLevel3({ [id]: { ...now, ...(el.type === 'checkbox' ? { on: el.checked } : { min }) } });
+      return;
+    }
     if (el.matches('[data-sel-id]')) {
       const id = el.dataset.selId;
       if (el.checked) this.selected.add(id); else this.selected.delete(id);
@@ -703,6 +728,7 @@ export class AlertsPanel {
       case 'delete': return this.remove(id);
       default:
     }
+    if (b.dataset.k === 'level3') center.setLevel3({ on: !book.data.level3.on });
     if (b.dataset.k === 'big') center.setBig(!book.data.big);
     if (b.dataset.k === 'notify') center.setNotify(!this.notifyOn).then(() => this.renderToggles());
     return undefined;
@@ -1433,6 +1459,17 @@ export class AlertsPanel {
     };
     const m = this.center.meta(this.root), missing = typeof Notification === 'undefined' || !window.isSecureContext, denied = !missing && Notification.permission === 'denied';
     set('big', this.book.data.big, `Symbols on open charts · ${symbolName(this.root)} from ${this.app.chartBigMin(this.root)} ${m.quantityUnit || 'contracts'}`);
+    const l3 = this.book.data.level3, box = this.el.querySelector('.al-l3'), watch = this.center.level3;
+    set('level3', l3.on, watch.summary(this.root));
+    box.classList.toggle('hidden', !l3.on);
+    if (!box.firstChild) box.innerHTML = LEVEL3_IDS.map(id => `<div class="al-l3-row"><label><input type="checkbox" data-l3="${id}"><span><b>${LEVEL3[id].label}</b><small></small></span></label><input type="number" class="al-field" data-l3="${id}" min="1" max="${MAX_SIZE}" step="1" aria-label="${LEVEL3[id].label}, ${LEVEL3[id].hint}"></div>`).join('')
+      + '<p class="al-note">The sizes are starting values, not tuned to a market. One message per symbol and type every 3 seconds. Absorption and strong levels are rules of ours, not something the exchange reports.</p>';
+    for (const row of box.querySelectorAll('.al-l3-row')) {
+      const [check, size] = row.querySelectorAll('input'), id = check.dataset.l3, why = watch.reason(this.root, id);
+      check.checked = l3[id].on; if (document.activeElement !== size) size.value = l3[id].min; size.disabled = !l3[id].on;
+      row.querySelector('small').textContent = why || `${LEVEL3[id].hint}${watch.estimated(this.root, id) ? ' (estimated here)' : ''}`;
+      row.classList.toggle('off', !!why);
+    }
     set('notify', this.notifyOn, missing ? 'Not available in this browser or connection' : denied ? 'Blocked for this site in the browser settings' : 'Alerts while Gravity is in the background', missing || denied);
   }
 
@@ -1444,7 +1481,8 @@ export class AlertsPanel {
     const allLog = this.book.data.log;
     const filtered = allLog.filter(e => {
       if (this.histKind === 'big' && e.kind !== 'big') return false;
-      if (this.histKind === 'alerts' && e.kind === 'big') return false;
+      if (this.histKind === 'level3' && e.kind !== 'level3') return false;
+      if (this.histKind === 'alerts' && (e.kind === 'big' || e.kind === 'level3')) return false;
       if (!q) return true;
       const text = `${symbolName(e.root)} ${e.root} ${e.kind} ${crossedText(e)} ${e.price}`.toLowerCase();
       return text.includes(q);

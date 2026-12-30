@@ -20,6 +20,8 @@ import { indicatorStatus } from './indicator-status.js';
 import { drawBox, drawPaneMessage, roundRectFill, TAG_RADIUS } from './canvas-ui.js';
 import { presets } from '../data/indicator-presets.js';
 import { hasFootprintRows } from './adaptive-footprint.js';
+import { optionInputs } from '../ui/options/client.js';
+import { drawBoard } from '../ui/options/draw.js';
 
 let REG = null, regP = null;
 export function loadRegistry() { return regP || (regP = loadRegistry_()); }
@@ -54,9 +56,9 @@ export class IndicatorSet {
     this.list = [];
     this.lastRun = 0;
     this.timer = 0;
-    this.sourceTimer = setInterval(() => { if (this.list.some(x => this.shown(x) && x.def.needs?.some(n => ['sessionBars', 'options', 'htfBars', 'entryMinutes', 'book', 'external'].includes(n)))) { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); } }, 15000);
+    this.sourceTimer = setInterval(() => { if (this.list.some(x => this.shown(x) && x.def.needs?.some(n => ['sessionBars', 'options', 'htfBars', 'entryMinutes', 'book', 'external', 'optView', 'optHistory'].includes(n)))) { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); } }, 15000);
     this.sources = new IndicatorSources(() => { this.recompute(); this.ch.legend.updateThrottled(); this.ch.invalidate(); });
-    for (const s of ch.s.indicators || []) this.add(s.id, s.inputs, s.visible, true, { tfs: s.tfs, legacy: !(s.v >= SAVE_VERSION) });
+    for (const s of ch.s.indicators || []) this.add(s.id, s.inputs, s.visible, true, { tfs: s.tfs, legacy: !(s.v >= SAVE_VERSION), behind: s.behind, solo: s.solo });
   }
   // `saved` layouts are restored silently. A new indicator without given inputs starts from "my default", if there is one.
   // Colours in `inputs` are the user's own; opts: { tfs, legacy } (see indicator-inputs.js).
@@ -67,7 +69,7 @@ export class IndicatorSet {
     const mine = !silent && !inputs ? presets.defaultFor('ind:' + id) : null;
     const own = mine ? applySnapshot(def, defaults, mine).own : chosenColors(def, inputs, { legacy: opts.legacy });
     const merged = mine ? applySnapshot(def, defaults, mine).inputs : mergeInputs(def, defaults, inputs, own);
-    const ind = { uid: uidSeq++, id, def, inputs: merged, own, tfs: normalizeTfs(mine ? mine.tfs : opts.tfs), visible: visible !== false, result: null, error: null };
+    const ind = { uid: uidSeq++, id, def, inputs: merged, own, tfs: normalizeTfs(mine ? mine.tfs : opts.tfs), visible: visible !== false, behind: typeof opts.behind === 'boolean' ? opts.behind : def.behind === true, solo: opts.solo === true, result: null, error: null };
     if (def.needs?.includes('sessionBars')) {
       if(ind.inputs.display==='Letters')ind.inputs.display='Blocks + letters';
       if (ind.visible && ind.inputs.layout !== 'Compact overlay' && (!silent || ind.inputs._tpoViewVersion !== 2)) { this.profileFitPending = true; ind.inputs._tpoViewVersion = 2; }
@@ -77,10 +79,19 @@ export class IndicatorSet {
     return ind;
   }
   /** Switched on, and meant for the chart's current interval. */
-  shown(ind) { return ind.visible && this.onInterval(ind); }
+  shown(ind) { const solo = this.solo; return ind.visible && this.onInterval(ind) && (!solo || solo === ind); }
+  /** The one indicator this chart shows, or null. It lets go while that indicator is hidden or not meant for the interval. */
+  get solo() { return this.list.find(x => x.solo && x.visible && this.onInterval(x)) || null; }
+  setSolo(uid) {
+    for (const x of this.list) x.solo = x.uid === uid;
+    const x = this.list.find(i => i.uid === uid); if (x) x.visible = true;
+    for (const p of this.ch.panes) p.auto = true;
+    this.changed(true);
+  }
+  setBehind(uid, on) { const x = this.list.find(i => i.uid === uid); if (x) { x.behind = !!on; this.changed(false); } }
   onInterval(ind) { return supportsInterval(ind.def, this.ch.s.tf) && shownOn(ind.tfs, this.ch.s.tf); }
   save() {
-    this.ch.s.indicators = this.list.map(x => ({ id: x.id, inputs: packInputs(x.def, x.inputs, x.own), visible: x.visible, v: SAVE_VERSION, ...(x.tfs ? { tfs: x.tfs } : {}) }));
+    this.ch.s.indicators = this.list.map(x => ({ id: x.id, inputs: packInputs(x.def, x.inputs, x.own), visible: x.visible, v: SAVE_VERSION, ...(x.tfs ? { tfs: x.tfs } : {}), ...(!!x.behind !== (x.def.behind === true) ? { behind: !!x.behind } : {}), ...(x.solo ? { solo: true } : {}) }));
   }
   counted() { return this.list.filter(x => !isOrderFlow(x.def)).length; }
   close() { clearTimeout(this.timer);clearInterval(this.sourceTimer);this.sources.close(); }
@@ -101,7 +112,7 @@ export class IndicatorSet {
     this.ch.invalidate();
     this.ch.emit('settings');
   }
-  hidesPrice() { return this.list.some(x=>this.shown(x) && x.def.needs?.includes('sessionBars') && x.inputs.showCandles !== true && x.inputs.layout !== 'Compact overlay' && x.result?.profiles?.length); }
+  hidesPrice() { return !!this.solo || this.list.some(x=>this.shown(x) && x.def.needs?.includes('sessionBars') && x.inputs.showCandles !== true && x.inputs.layout !== 'Compact overlay' && x.result?.profiles?.length); }
   hidesVolumeBars() { return this.list.some(x=>this.shown(x) && x.result?.profiles?.length && x.result.profileOptions?.showVolumeBars===false); }
   fitProfileView() {
     const ch=this.ch;
@@ -127,6 +138,7 @@ export class IndicatorSet {
       const supported=!ind.def.supportsSymbol || ind.def.supportsSymbol(symbol);
       const session = supported && ind.def.needs?.includes('sessionBars') && ch.s.tf >= 60 && ch.s.tf < 86400 ? this.sources.sessionBars(bars.slice(a,b+1),symbol,ind.inputs) : null;
       const sessionVolume=supported && ind.def.needs?.includes('sessionVolume') && session?this.sources.sessionVolumeProfiles(bars.slice(a,b+1),symbol,ind.inputs):null;
+      const optionData = optionInputs(this.sources, ind.def, ch.s.root, ind.inputs);
       const options = ind.def.needs?.includes('options') ? this.sources.options(symbol) : null;
       const htf = supported && ind.def.needs?.includes('htfBars') && ind.def.zoneFrames ? this.sources.htfBars(symbol, [...new Set(ind.def.zoneFrames(ind.inputs, ch.s.tf).map(ind.def.zoneSourceTf || (x => x)))]) : null;
       const daily = ind.id === 'pivots' && ind.inputs.pivotSource === 'Recorded daily candles'
@@ -135,7 +147,7 @@ export class IndicatorSet {
       ind.result = ind.def.compute({ bars, entryMinutes, inputs: resolveInputColors(ind.def, ind.inputs), tick: ch.tick, trades, symbol, chartTf: ch.s.tf, asOf: ch.sym.lastTs,
         footprintRowTicks: studyInputs(ch.s, 'footprint').rowTicks, // in ticks; 0 = auto, which regroups with zoom
         htfBars: htf?.bars, dailyBars: daily?.value?.bars,
-        sessionBars: session?.bars, sessionVolumeProfiles:sessionVolume?.profiles, options: options?.value }) || null;
+        sessionBars: session?.bars, sessionVolumeProfiles:sessionVolume?.profiles, options: options?.value, ...optionData }) || null;
       if (daily?.status === 'loading' && ind.result) ind.result.status = 'Loading recorded daily candles';
       if (session && ind.result) ind.result.status = [session.status,ind.result.sourceNote,sessionVolume?.status].filter(Boolean).join(' · ');
       if (ind.def.needs?.includes('sessionBars') && (ch.s.tf<60 || ch.s.tf>=86400) && ind.result) { ind.result.profiles = []; ind.result.status = 'Use a minute-based intraday chart for TPO'; }
@@ -221,10 +233,11 @@ export class IndicatorSet {
   paneRange(ind, a, b) { return this.range(ind, a, b, true); }
 
   // ---- drawing
-  drawOverlays(ctx, p, a, b) {
-    this.syncTheme();
-    this.ch._shapeHits = [];
-    for (const x of this.list) if (x.def.position !== 'pane' && this.shown(x) && x.result) this.drawResult(ctx, p, x, a, b);
+  /** Overlays the user put behind the candles. Call before drawOverlays(). */
+  drawBehind(ctx, p, a, b) { if (this.list.some(x => x.behind)) this.drawOverlays(ctx, p, a, b, true); }
+  drawOverlays(ctx, p, a, b, behind = false) {
+    if (behind || !this.list.some(x => x.behind)) { this.syncTheme(); this.ch._shapeHits = []; }
+    for (const x of this.list) if (x.def.position !== 'pane' && !!x.behind === behind && this.shown(x) && x.result) this.drawResult(ctx, p, x, a, b);
   }
   drawPane(ctx, p, ind, a, b) {
     const status = this.status(ind);
@@ -241,6 +254,7 @@ export class IndicatorSet {
   // x of plot index k (may be beyond the data for ext values)
   drawResult(ctx, p, ind, a, b) {
     const ch = this.ch, bars = ch.bars, r = ind.result, n = bars.length;
+    if (r.board) drawBoard(ch, ctx, p, r.board);
     if (r.profiles) drawMarketProfiles(ch,ctx,p,r,a,b);
     if (r.optionsProfile) drawOptionsProfile(ch,ctx,p,r);
     if (r.status && (ind.inputs.timeframe || ind.id === 'pivots' || (r.profiles && !r.profiles.length) || (ind.def.needs?.includes('options') && !r.optionsProfile))) {
