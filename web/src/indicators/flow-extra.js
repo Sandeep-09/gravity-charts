@@ -468,9 +468,9 @@ export function areaOf(volume, count = volume.length, fraction = 0.7) {
 const sessionCache = new WeakMap();
 /** POC and value area of one finished session's recorded volume; null unless every traded bar has its price rows. */
 function sessionLevels(bars, period, flow, step) {
-  const hit = sessionCache.get(bars[period.first]);
-  if (hit && hit.last === bars[period.last] && hit.step === step) return hit.value;
-  const rows = new Map();
+  const hit = sessionCache.get(bars[period.first]), rows = new Map(), read = bars.slice(period.first, period.last + 1);
+  const same = (b, k) => b.fp === hit.fps[k] && Object.is(flow.total[period.first + k], hit.totals[k]) && !flow.gap[period.first + k];
+  if (hit && hit.step === step && hit.fps.length === read.length && read.every(same)) return hit.value;
   for (let i = period.first; i <= period.last; i++) {
     if (flow.gap[i]) return null;
     if (!(flow.total[i] > 0)) continue;
@@ -483,7 +483,7 @@ function sessionLevels(bars, period, flow, step) {
   const list = [...rows.values()].sort((a, b) => a[0] - b[0]);
   if (!list.length) return null;
   const [p, a, z] = areaOf(list.map(x => x[1] + x[2])), value = { poc: list[p][0], val: list[a][0], vah: list[z][0] };
-  sessionCache.set(bars[period.first], { last: bars[period.last], step, value });
+  sessionCache.set(bars[period.first], { step, value, fps: read.map(b => b.fp), totals: flow.total.slice(period.first, period.last + 1) });
   return value;
 }
 const LEVELS = [['poc', 'POC'], ['vah', 'VAH'], ['val', 'VAL']];

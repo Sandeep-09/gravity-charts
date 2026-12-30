@@ -164,6 +164,8 @@ test("profile levels: previous session's value area, and closes that cross it", 
   const blank = run(fx.profileLevelAlerts, holed, { rowTicks: 1 });
   assert.equal(blank.plots.length, 0);
   assert.equal(blank.reason.kind, "history");
+  first[1].flowCoverage = "unavailable"; // the same bar objects lose their flow after the levels were read
+  assert.equal(run(fx.profileLevelAlerts, bars, { rowTicks: 1 }).plots.length, 0);
   assert.deepEqual([fx.crossing(1, 2, 2), fx.crossing(2, 3, 2), fx.crossing(3, 1, 2)], [1, 0, -1]);
 });
 
