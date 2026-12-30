@@ -6,9 +6,11 @@ import { fpRows } from '../data/hub.js';
 import { clamp, fmtVol, sessionStart, lowerBound, tzOffset } from '../util.js';
 import { studyInputs } from './studies.js';
 import { rowGroup, groupPriceRows, formatFootprintVolume } from './footprint-grid.js';
+import { rowImbalance, IMB_RATIO, IMB_MIN } from './footprint-imbalance.js';
 import { hasFootprintRows } from './adaptive-footprint.js';
 
-export const IMB_RATIO = 3, IMB_MIN = 2, VALUE_AREA = 0.7;
+export { IMB_RATIO, IMB_MIN };
+export const VALUE_AREA = 0.7;
 const GROUPS = [1, 2, 4, 5, 10, 20, 25, 50];
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
 export function fmtK(v) {
@@ -63,7 +65,7 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
   const fs = rowPx >= 16 ? 11 : 10;
   const opt = studyInputs(ch.s, 'footprint');
   const blocks = opt.style === 'Full blocks';
-  const mode = opt.mode, ratio = +opt.imbRatio || IMB_RATIO, imbMin = +opt.imbMin || IMB_MIN;
+  const mode = opt.mode, ratio = opt.imbRatio, imbMin = opt.imbMin;
   const one = 1 / ch.dpr;
   let maxCell = 1;
   for (let i = a; i <= b; i++) if (hasFootprintRows(bars[i])) maxCell = Math.max(maxCell, grouped(bars[i], g, opt.va / 100).maxCell);
@@ -72,7 +74,7 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
   for (let i = a; i <= b; i++) {
     const bar = bars[i];
     if (!hasFootprintRows(bar)) { ch.drawPrice(ctx, p, i, i, 'candles'); continue; }
-    const fr = grouped(bar, g);
+    const fr = grouped(bar, g, opt.va / 100);
     const xc = ch.xAt(i);
     const x0 = Math.round(xc - ch.spacing / 2 + 2), x1 = Math.round(xc + ch.spacing / 2 - 2);
     const up = bar.c >= bar.o;
@@ -93,9 +95,7 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
       if (blocks) {
         const fill = blockColor(s, bu, fr.blockRange,fr.maxDelta);
         if (fill) { ctx.fillStyle=fill;ctx.fillRect(cx0,yT,cx1-cx0,yB-yT); }
-        const below=fr.m.get(k-g), above=fr.m.get(k+g);
-        const buyImb=bu>=imbMin && bu>=ratio*Math.max(below?.[0]||0,1);
-        const sellImb=s>=imbMin && s>=ratio*Math.max(above?.[1]||0,1);
+        const {buy:buyImb,sell:sellImb}=rowImbalance(fr.m,k,g,ratio,imbMin);
         // Centre the complete Bid × Ask label; fit each part without crossing row edges.
         const textY=(yT+yB)/2;
         const size=Math.min(fs, Math.max(8,rowPx-2));
@@ -132,10 +132,7 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
       const rs = s / maxCell, rb = bu / maxCell;
       if (s) { ctx.fillStyle = rgba(T.fpSell, 0.25 + 0.6 * rs); const w = Math.max(1, rs * (half - 1)); ctx.fillRect(mid - w, yT + one, w, h); }
       if (bu) { ctx.fillStyle = rgba(T.fpBuy, 0.25 + 0.6 * rb); const w = Math.max(1, rb * (half - 1)); ctx.fillRect(mid, yT + one, w, h); }
-      // diagonal imbalance: buy at p vs sell at p-1, sell at p vs buy at p+1
-      const below = fr.m.get(k - g), above = fr.m.get(k + g);
-      const buyImb = bu >= imbMin && bu >= ratio * Math.max(below ? below[0] : 0, 1);
-      const sellImb = s >= imbMin && s >= ratio * Math.max(above ? above[1] : 0, 1);
+      const { buy: buyImb, sell: sellImb } = rowImbalance(fr.m, k, g, ratio, imbMin);
       if (buyImb) { ctx.fillStyle = rgba(T.fpBuy, 1); ctx.fillRect(cx1 - 2, yT + one, 2, h); }
       if (sellImb) { ctx.fillStyle = rgba(T.fpSell, 1); ctx.fillRect(cx0, yT + one, 2, h); }
       ctx.textAlign = 'center';
