@@ -20,7 +20,7 @@ The Stocks group alert services on Kira stay stopped.
 | A12 | Unreliable speed test | done | up/tests, merged | perf.test.mjs | Compares with a reference workload |
 | A13 | Engine rebuilds all bars per redraw | done (code) | up/engine (nse-quant) | gravity-chart-engine.ts | Custom fix |
 | N1 | Daily F&O stock list | done (live on Kira) | up/fno-list, merged | dhan-universe.js, registry.js, update-fno-universe.mjs, systemd timer | Existing adapter, public Dhan list. 224 stocks. Deploy: install timer, set GC_DHAN_UNIVERSE_FILE and GC_DHAN_CASH_ONLY=1. Optional: universeInfo in server.js status |
-| N2 | Turn off HostBRR tunnel | blocked | - | gravity-chart-tunnel.service | Dependencies mapped; waiting for owner's okay |
+| N2 | Turn off HostBRR tunnel | done | Kira only | gravity-chart-tunnel.service | Stopped and disabled 2026-12-30 with user's okay; unit file kept. Both Mac tunnels stay on |
 | N3 | Remove Kronos | done (code) | up/kronos, merged | server.js, chart.js, studies, docs | Deleted. Server leftovers, all inactive, need approval: gravity-kronos.service and /srv/gravity-kronos (HostBRR); kronos-forecast.service, /home/hermes/projects/kronos, /srv/gravity-kronos, /opt/kronos-plan (Kira) |
 | N4 | Holidays list in app | done (code) | up/holidays, merged | holidays.js, nse-session.js, nse-hours.js, feed-status.js, main.js, panels.js | Panel in Panels menu. NSE official; CME secondary copies, 2027 provisional. F&O close dated: 15:40 from 2026-08-03, 15:45 from 2026-12-07 |
 | N5 | Alerts with sound | done (code) | up/alerts, merged | data/alerts.js, ui/alerts.js, ui/sound.js, main.js | In browser only. Audible output and OS notifications not checked |
