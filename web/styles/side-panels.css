@@ -1,0 +1,48 @@
+/* Shared look of the replay, footprint, stats, journal, script, events and news panels. Colours come from app.css. */
+.side-panel { min-height: 260px; }
+.side-panel .sp-body { display: flex; flex-direction: column; color: var(--text); font-size: 12px; }
+.side-panel .sp-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.side-panel [hidden] { display: none !important; }
+.side-panel .up { color: var(--up); }
+.side-panel .down { color: var(--down); }
+.side-panel h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-hi); }
+.sp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 28px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--field); color: var(--text-hi); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.sp-btn:hover:not(:disabled) { background: var(--hover); }
+.sp-btn:disabled { opacity: .45; cursor: default; }
+.sp-btn.primary, .sp-btn[aria-pressed=true] { background: var(--active); border-color: var(--up); }
+.sp-btn.buy { border-color: var(--up); color: var(--up); }
+.sp-btn.sell { border-color: var(--down); color: var(--down); }
+.side-panel :is(input, select, textarea) { height: 28px; min-width: 0; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--field); color: var(--text); font-size: 12px; }
+.side-panel textarea { height: auto; padding: 8px; resize: vertical; line-height: 1.5; font-family: inherit; }
+.side-panel :is(button, input, select, textarea, a, [tabindex]):focus-visible { outline: 2px solid var(--up); outline-offset: 1px; }
+.sp-empty { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 30px 20px; text-align: center; color: var(--text-muted); font-size: 11.5px; line-height: 1.6; }
+.sp-empty strong { color: var(--text-warm-sub); font-size: 12.5px; font-weight: 600; }
+.sp-empty span { max-width: 300px; }
+.sp-note { margin: 0; color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+.sp-form { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+.sp-form label { color: var(--text-muted); font-size: 11.5px; }
+.sp-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.sp-table th { padding: 5px 4px; color: var(--text-table); font-size: 10px; font-weight: 600; text-align: right; }
+.sp-table td { padding: 5px 4px; border-top: 1px solid var(--border); text-align: right; }
+.sp-table :is(th, td):first-child { text-align: left; }
+
+/* replay */
+.rp { display: flex; flex-direction: column; gap: 11px; padding: 12px; }
+.rp-now { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; align-items: baseline; }
+.rp-state, .rp-pos { color: var(--text-muted); font-size: 11px; text-align: right; }
+.rp-time { font-size: 17px; font-weight: 600; color: var(--text-hi); }
+.side-panel .rp-slider { width: 100%; height: 18px; padding: 0; border: 0; background: none; accent-color: var(--up); }
+.rp-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rp-main .primary { min-width: 44px; }
+.rp-main [data-r=exit] { margin-left: auto; }
+.rp-jump { display: flex; gap: 6px; }
+.rp-jump input { flex: 1; }
+.rp-msg { min-height: 17px; margin: 0; color: var(--text-warm-sub); font-size: 11.5px; line-height: 1.45; }
+.rp-account { display: flex; flex-direction: column; gap: 9px; padding-top: 12px; border-top: 1px solid var(--border); }
+.rp-kv { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.rp-kv span { color: var(--text-muted); }
+.rp-kv b { font-weight: 600; text-align: right; }
+.rp-qty { display: flex; gap: 6px; align-items: center; color: var(--text-muted); font-size: 11.5px; }
+.rp-qty input { width: 62px; }
+#rp-balance { width: 100px; }
+.replay-pick canvas { cursor: crosshair !important; }

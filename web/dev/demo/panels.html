@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8"><base href="/">
+  <title>Panel demo</title>
+  <link rel="stylesheet" href="styles/app.css">
+  <link rel="stylesheet" href="styles/chart-presentation.css">
+  <link rel="stylesheet" href="styles/drawings.css">
+  <link rel="stylesheet" href="styles/alerts.css">
+  <link rel="stylesheet" href="styles/side-panels.css">
+</head>
+<body>
+  <!-- The real app with the new panels wired in from outside: /dev/demo/panels.html?panel=replay&theme=light -->
+  <div id="app" class="app">
+    <header class="topbar" id="topbar"></header>
+    <div class="tickerbar" id="tickerbar"></div>
+    <main class="body">
+      <nav class="drawbar" id="drawbar" aria-label="Drawing tools"></nav>
+      <section class="charts" id="charts" aria-label="Charts"></section>
+      <aside class="dock hidden" id="dock" aria-label="Panels"></aside>
+    </main>
+    <footer class="statusbar" id="statusbar"></footer>
+  </div>
+  <div id="layer"></div>
+  <div id="alert-live" class="sr-only" role="status" aria-live="assertive"></div>
+  <script type="module" src="dev/demo/panels.js"></script>
+</body>
+</html>
