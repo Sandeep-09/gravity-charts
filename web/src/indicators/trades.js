@@ -87,12 +87,17 @@ export function barIndexer(bars) {
 
 // ---------------------------------------------------------------- Big Trades
 
+// Stored in saved charts, so the value never changes; optionLabels holds the text to show for it.
+const COMBINE_SAME_PRICE = "One order + icebergs";
+
 export const bigTrades = {
   id: "bigtrades", title: "Big Trades", group: "Order Flow", position: "overlay", needs: ["bars", "trades"],
+  description: "Large aggressive orders. Fills from one order are joined, then same-side fills at the same price inside a short window. Same-price fills are not proof of an iceberg: they can come from different orders.",
   inputs: [
     inp.num("min_size", "Min size", 10, { min: 1, max: 1e9, step: 1, group: "Detection" }),
-    inp.select("combine", "Combine fills", "One order + icebergs", ["Off", "One order", "One order + icebergs", "Same price · 1 ms", "Same price · 1000 ms"], "Detection"),
-    inp.num("iceberg_ms", "Iceberg window (ms)", 100, { min: 0, max: 5000, step: 10, group: "Detection" }),
+    { ...inp.select("combine", "Combine fills", COMBINE_SAME_PRICE, ["Off", "One order", COMBINE_SAME_PRICE, "Same price · 1 ms", "Same price · 1000 ms"], "Detection"),
+      optionLabels: { [COMBINE_SAME_PRICE]: "One order + same-price fills" } },
+    inp.num("iceberg_ms", "Same-price fills window (ms)", 100, { min: 0, max: 5000, step: 10, group: "Detection" }),
     inp.num("max_per_bar", "Biggest per candle", 5, { min: 1, max: 200, step: 1, group: "Detection" }),
     inp.select("look", "Look", "Bubble", ["Bubble", "Soft dot", "Ring", "Square"], "Style"),
     inp.num("bubble_size", "Bubble size", 5, { min: 1, max: 10, step: 1, group: "Style" }),
@@ -110,7 +115,7 @@ export const bigTrades = {
     const merged = mergeBigTrades(trades, {
       minSize,
       byOrder: !windowMs && inputs.combine !== "Off",
-      periodMs: windowMs ?? (inputs.combine === "One order + icebergs" ? inputs.iceberg_ms : 0),
+      periodMs: windowMs ?? (inputs.combine === COMBINE_SAME_PRICE ? inputs.iceberg_ms : 0),
     });
     // Group by bar, keep each bar's biggest (a tie keeps the earlier trade), biggest first.
     const indexOf = barIndexer(bars);
