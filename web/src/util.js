@@ -152,7 +152,7 @@ export function fmtCrosshairTime(ts, tz, tf) {
   const p = localParts(ts, tz);
   const date = DOWS[p.dow] + ', ' + p.d + ' ' + MONTHS[p.mo] + ' ' + p.y;
   if (tf >= 86400) return date;
-  return date + ' ' + pad2(p.h) + ':' + pad2(p.mi) + (tf < 60 ? ':' + pad2(p.s) : '');
+  return date + ' ' + pad2(p.h) + ':' + pad2(p.mi) + (tf < 60 || typeof tf !== 'number' ? ':' + pad2(p.s) : '');
 }
 export { MONTHS };
 

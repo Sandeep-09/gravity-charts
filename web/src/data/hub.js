@@ -1,8 +1,15 @@
 import { applyIndexPrice, markIndexHistory } from './index-price.js';
 // Data layer: REST helpers, the WebSocket feed, per-symbol live state and per-(symbol, tf) bar series.
-import { Emitter, barTime, sessionStart, lowerBound, store, registerSymbolMeta, isDhanSymbol, isNseSymbol, symbolMeta } from '../util.js';
+import { Emitter, barTime, sessionStart, lowerBound, store, registerSymbolMeta, isDhanSymbol, isNseSymbol, symbolMeta, TFS, tradeInterval } from '../util.js';
 import { projectResponse, projectFrame, canonicalQuantity } from './volume-display.js';
 import { recordWatchReceipts } from './feed-status.js';
+import { fpRows, sessionDelta } from './intervals/bars.js';
+import { baseInterval, isInterval } from './intervals/parse.js';
+import { MergedSeries } from './intervals/merged-series.js';
+import { TradeSeries } from './intervals/trade-series.js';
+import { isFormula } from './intervals/formula.js';
+import { FormulaSeries, FormulaSymbol, formulaSymbols } from './intervals/formula-series.js';
+export { fpRows };
 
 // requests started by the inline script in index.html before any module loaded
 const PF = (typeof window !== 'undefined' && window.__prefetch) || null;
@@ -230,10 +237,11 @@ export class Series extends Emitter {
       this.loading = 'tape'; this.emit('loading');
       if (!timing.bars) timing.bars = Math.round(performance.now());
       this.emit('reset');
+      const formingAt = this.bars[this.bars.length - 1]?.t;
       await this.rebuildLast();
       this.computeCVD(Math.max(0, this.bars.length - 2));
       this.loading = null; this.emit('loading');
-      this.emit('update', false);
+      this.emit('update', false, formingAt); // the last argument is the time of the first bar that changed
       // backfill older history without blocking anything
       setTimeout(() => this.loadSessions(gen, this.bars.length < 1200), 1500); // after the other first-load layers
     } catch (e) { this.loading = null; this.error = String(e.message || e); this.emit('error', this.error); this.emit('loading'); setTimeout(() => this.load(), 3000); }
@@ -288,7 +296,7 @@ export class Series extends Emitter {
       this.bars.splice(i, this.bars.length - i, ...fresh);
       await this.rebuildLast();
       this.computeCVD(Math.max(0, i - 1));
-      this.emit('update', true);
+      this.emit('update', true, from);
     } catch {
       const buf = this.buffer; this.buffer = null;
       if (buf && buf.length) this.applyLive(buf); // keep the bars we have, plus what arrived meanwhile
@@ -337,7 +345,7 @@ export class Series extends Emitter {
   onPrice(m) {
     if (this.buffer || !this.ready) { this.priceBuffer.push(m); if (this.priceBuffer.length > 5000) this.priceBuffer.shift(); return; }
     const appended = applyIndexPrice(this.bars, m, this.tf, this.root);
-    this.emit('update', appended > 0);
+    this.emit('update', appended > 0, barTime(m.t, this.tf, this.root));
   }
   onTrades(data) {
     if (this.buffer) { this.buffer.push(...data); return; }
@@ -348,9 +356,9 @@ export class Series extends Emitter {
     let appended = 0, first = Infinity;
     for (const t of data) { appended += this.applyTrade(t); if (t[0] < first) first = t[0]; }
     // a late print changes the delta of its own bar and so of every bar after it
-    const late = lowerBound(this.bars, barTime(first, this.tf, this.root), b => b.t);
+    const since = barTime(first, this.tf, this.root), late = lowerBound(this.bars, since, b => b.t);
     this.computeCVD(Math.max(0, Math.min(this.bars.length - 1 - appended, late)));
-    this.emit('update', appended > 0);
+    this.emit('update', appended > 0, since);
   }
   applyTrade(tr) {
     const [ts, price, size, side] = tr;
@@ -377,28 +385,13 @@ export class Series extends Emitter {
     b.fpDirty = true;
     return added;
   }
-  // session-anchored cumulative volume delta
+  // Session cumulative delta: blank until the session open is loaded (see sessionDelta). Daily bars hold whole
+  // sessions and keep one running total from the first loaded day.
   computeCVD(from) {
-    const bars = this.bars;
-    let cum = from > 0 && Number.isFinite(bars[from - 1].cvd) ? bars[from - 1].cvd : 0;
-    let sess = from > 0 ? (this.tf >= 86400 ? -1 : sessionStart(bars[from - 1].t, this.root)) : -2;
-    for (let i = from; i < bars.length; i++) {
-      const b = bars[i];
-      if (this.tf < 86400) { const s = sessionStart(b.t, this.root); if (s !== sess) { cum = 0; sess = s; } }
-      b.cvo = cum; cum += b.bv - b.sv; b.cvd = cum;
-      if (b.flowCoverage === 'unavailable') { b.cvo = NaN; b.cvd = NaN; }
-    }
+    const bars = this.bars, daily = this.tf >= 86400, first = bars[0];
+    sessionDelta(bars, from, daily ? () => 0 : t => sessionStart(t, this.root), daily || !first || first.t <= sessionStart(first.t, this.root));
   }
   release() { if (--this.refs <= 0) { for (const u of this._unsub) u(); this.hub.dropSeries(this); } }
-}
-
-// footprint rows of a bar (sorted [pt, sell, buy])
-export function fpRows(b) {
-  if (b.fpm && b.fpDirty) {
-    b.fp = [...b.fpm.entries()].sort((x, y) => x[0] - y[0]).map(([p, v]) => [p, v[0], v[1]]);
-    b.fpDirty = false;
-  }
-  return b.fp || [];
 }
 
 // ------------------------------------------------------------------ hub
@@ -450,6 +443,7 @@ class Hub extends Emitter {
       const st = this.states.get(m.root);
       if (st) { st.meta = m; if (Number.isFinite(m.lastPrice) && (st.lastPrice == null || (Number.isFinite(m.lastTs) && m.lastTs > (st.lastTs || 0)))) { st.lastPrice = m.lastPrice; st.lastTs = m.lastTs; } }
     }
+    for (const st of this.states.values()) st.followSession?.();
     this.emit('symbols');
   }
   byContract(c) {
@@ -459,6 +453,7 @@ class Hub extends Emitter {
   meta(root) { return this.symbols.get(root); }
   sym(root) {
     let s = this.states.get(root);
+    if (!s && isFormula(root)) this.states.set(root, s = new FormulaSymbol(this, root));
     if (!s) {
       const meta = this.symbols.get(root) || { ...symbolMeta(root), root, symbol: root, tick: symbolMeta(root)?.tick || (root === 'GC' ? .1 : .25), decimals: root === 'GC' ? 1 : 2, name: root, exchange: symbolMeta(root)?.exchange || 'CME' };
       s = new SymbolState(this, meta);
@@ -466,16 +461,24 @@ class Hub extends Emitter {
     }
     return s;
   }
-  focus(root) { this.feed.focus = root; this.feed.send({ op: 'focus', symbol: root || null }); }
+  /** Server symbols behind a chart root: the root itself, or each symbol of a formula. */
+  feedSymbols(root) { return isFormula(root) ? formulaSymbols(root) : [root]; }
+  focus(root) { root = root ? this.feedSymbols(root)[0] : root; this.feed.focus = root; this.feed.send({ op: 'focus', symbol: root || null }); }
   pin(symbols) { this.pins = symbols; this.feed.send({ op: 'pin', symbols }); this.emit('watch', {}); }
-  subscribe(root) { this.sym(root); this.feed.subscribe(root); }
-  unsubscribe(root) { this.feed.unsubscribe(root); }
+  subscribe(root) { this.sym(root); for (const s of this.feedSymbols(root)) { this.sym(s); this.feed.subscribe(s); } }
+  unsubscribe(root) { for (const s of this.feedSymbols(root)) this.feed.unsubscribe(s); }
   getSeries(root, tf) {
     const k = root + '|' + tf;
     let s = this.series.get(k);
-    if (!s) { s = new Series(this, root, tf); this.series.set(k, s); }
+    if (!s) this.series.set(k, s = this.openSeries(root, tf));
     s.refs++;
     return s;
+  }
+  openSeries(root, tf) {
+    if (isFormula(root)) return new FormulaSeries(this, root, tf);
+    if (tradeInterval(tf)) return new TradeSeries(this, root, tf, API);
+    const base = !TFS.includes(tf) && isInterval(tf) ? baseInterval(tf, root) : tf;
+    return base === tf ? new Series(this, root, tf) : new MergedSeries(this, root, tf, base);
   }
   dropSeries(s) { this.series.delete(s.root + '|' + s.tf); }
 }
