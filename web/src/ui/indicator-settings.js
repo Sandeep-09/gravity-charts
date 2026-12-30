@@ -4,22 +4,82 @@ import { icon } from '../icons.js';
 import { openDialog, toast } from './popover.js';
 import { TFS, escapeHTML } from '../util.js';
 import { presets, cleanName, NAME_MAX } from '../data/indicator-presets.js';
-import { applySnapshot, takeSnapshot } from '../chart/indicator-inputs.js';
+import { applySnapshot, takeSnapshot, textMaxLength, symbolMaxLength, validateText, validateSymbol } from '../chart/indicator-inputs.js';
 import { normalizeTfs, supportsInterval } from '../chart/indicator-visibility.js';
 import { isColorInput, toHexColor, withOpacityOf } from '../chart/theme-roles.js';
-import { TABS, fieldsHTML, visibilityHTML, templateOptionsHTML, colorState, readNumber } from './settings-form.js';
+import { TABS, tabOf, fieldsHTML, visibilityHTML, templateOptionsHTML, colorState, readNumber } from './settings-form.js';
 
 let seq = 0, lastTab = 'inputs';
+const MAX_SUGGESTIONS = 50;
+const isExtraInput = i => i?.type === 'text' || i?.type === 'symbol';
+const optAttr = (name, v) => (v == null ? '' : ` ${name}="${escapeHTML(String(v))}"`);
+
+/**
+ * Filter, validate and deduplicate caller-provided symbol suggestions for `query`.
+ * Accepts strings or `{ symbol | value, label | name }` objects; invalid or overlong symbols are dropped.
+ */
+export function resolveSuggestions(input, source, query = '') {
+  const max = symbolMaxLength(input);
+  const q = typeof query === 'string' ? query.trim().toUpperCase() : '';
+  const picked = input?.suggestions !== undefined ? input.suggestions
+    : typeof source === 'function' || Array.isArray(source) ? source
+    : source && typeof source === 'object' ? source[input?.name] : [];
+  let list = [];
+  if (typeof picked === 'function') {
+    try { list = picked(q, input); } catch { list = []; }
+  } else if (Array.isArray(picked)) {
+    list = picked;
+  }
+  if (!Array.isArray(list)) return [];
+  const seen = new Set(), prefix = [], contains = [];
+  for (const item of list) {
+    const rawVal = typeof item === 'string' ? item : item && typeof item === 'object' ? (item.symbol ?? item.value) : null;
+    if (typeof rawVal !== 'string') continue;
+    const checked = validateSymbol({ maxLength: max, required: true }, rawVal);
+    if (!checked.ok || seen.has(checked.value)) continue;
+    seen.add(checked.value);
+    const rawLabel = item && typeof item === 'object' ? (item.label ?? item.name ?? '') : '';
+    const label = typeof rawLabel === 'string' ? rawLabel : '';
+    if (!q || checked.value.startsWith(q)) prefix.push({ value: checked.value, label });
+    else if (checked.value.includes(q) || label.toUpperCase().includes(q)) contains.push({ value: checked.value, label });
+  }
+  return [...prefix, ...contains].slice(0, MAX_SUGGESTIONS);
+}
+
+/** Inner HTML for a `text` or `symbol` field wrapper (every interpolated value is escaped). */
+export function extraFieldHTML(i, value, id) {
+  const safeId = escapeHTML(id), safeName = escapeHTML(i.name), label = i.label || i.name;
+  const raw = value == null ? '' : String(value), escapedVal = escapeHTML(raw);
+  const max = i.type === 'symbol' ? symbolMaxLength(i) : textMaxLength(i);
+  const placeholder = optAttr('placeholder', i.placeholder);
+  if (i.type === 'symbol') {
+    return `<input id="${safeId}" type="text" data-n="${safeName}" data-kind="symbol" data-start="${escapedVal}" value="${escapedVal}" maxlength="${max}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${safeId}-list" autocomplete="off" spellcheck="false" autocapitalize="characters"${placeholder}>` +
+      `<ul id="${safeId}-list" role="listbox" aria-label="${escapeHTML(label)} suggestions" hidden style="position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;margin:0;padding:4px;list-style:none;max-height:180px;overflow-y:auto;background:var(--popover);border:1px solid var(--border-3);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.35)"></ul>` +
+      `<div id="${safeId}-err" class="set-error" data-err="${safeName}" role="alert" hidden style="margin:4px 0 0;font-size:11.5px;line-height:1.35"></div>`;
+  }
+  return `<input id="${safeId}" type="text" data-n="${safeName}" data-kind="text" data-start="${escapedVal}" value="${escapedVal}" maxlength="${max}" autocomplete="off"${placeholder}>` +
+    `<div id="${safeId}-err" class="set-error" data-err="${safeName}" role="alert" hidden style="margin:4px 0 0;font-size:11.5px;line-height:1.35"></div>`;
+}
+
+/** Escaped listbox option markup for symbol suggestions. */
+export function suggestionItemsHTML(items, inputId, active = -1) {
+  const safeId = escapeHTML(inputId);
+  return items.map((opt, idx) => {
+    const on = idx === active;
+    return `<li id="${safeId}-opt-${idx}" role="option" aria-selected="${on ? 'true' : 'false'}" data-sym="${escapeHTML(opt.value)}" style="padding:6px 8px;border-radius:6px;cursor:pointer;font-size:12.5px;color:var(--text);display:flex;justify-content:space-between;gap:8px;${on ? 'background:var(--active);' : ''}"><span>${escapeHTML(opt.value)}</span>${opt.label ? `<span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHTML(opt.label)}</span>` : ''}</li>`;
+  }).join('');
+}
 
 /**
  * Draw the settings into `host`.
- *   key        'ind:<id>' or 'study:<id>', for defaults and templates
- *   def        the definition (its `inputs`, `needs` and `intervals` drive the form)
- *   defaults() the indicator's own default inputs
- *   settings   { inputs, own, tfs } now in use, or null for a new one (starts from "my default")
- *   actions    [{ id, label, primary, disabled, run(settings) }]; `run` gets the form's settings
+ *   key         'ind:<id>' or 'study:<id>', for defaults and templates
+ *   def         the definition (its `inputs`, `needs` and `intervals` drive the form)
+ *   defaults()  the indicator's own default inputs
+ *   settings    { inputs, own, tfs } now in use, or null for a new one (starts from "my default")
+ *   actions     [{ id, label, primary, disabled, run(settings) }]; `run` gets the form's settings
+ *   suggestions optional symbol suggestions: array, `{ [inputName]: array }`, or `(query, input) => array`
  */
-export function mountSettings(host, { key, def, defaults, settings, actions }) {
+export function mountSettings(host, { key, def, defaults, settings, actions, suggestions }) {
   const px = 'set' + ++seq, title = def.title || def.id;
   const fresh = snapshot => {
     const d = defaults();
@@ -42,14 +102,102 @@ export function mountSettings(host, { key, def, defaults, settings, actions }) {
     <div class="sr-only" role="status"></div>
   </form>`;
   const form = host.querySelector('form'), $ = s => form.querySelector(s), $$ = s => [...form.querySelectorAll(s)];
+  const doc = host.ownerDocument || document;
   const say = text => { $('[role=status]').textContent = text; toast(escapeHTML(text), 1800); };
-  const inputOf = name => def.inputs.find(i => i.name === name);
+  const inputOf = name => (def.inputs || []).find(i => i.name === name);
+  const fieldWidgets = new Map();
+
+  // ---- text & symbol helpers
+  const activeWidget = target => {
+    const wrap = target?.closest?.('.set-field-wrap');
+    if (!wrap) return null;
+    for (const st of fieldWidgets.values()) if (st.wrap === wrap) return st;
+    return null;
+  };
+  function setFieldError(st, error) {
+    if (!st?.err) return;
+    if (error) {
+      st.err.textContent = error;
+      st.err.hidden = false;
+      st.el.setAttribute('aria-invalid', 'true');
+      st.el.setAttribute('aria-describedby', st.err.id);
+    } else {
+      st.err.textContent = '';
+      st.err.hidden = true;
+      st.el.removeAttribute('aria-invalid');
+      st.el.removeAttribute('aria-describedby');
+    }
+  }
+  function validateField(st, { live = false } = {}) {
+    const rule = live ? { ...st.i, required: false } : st.i;
+    const res = st.i.type === 'symbol' ? validateSymbol(rule, st.el.value) : validateText(rule, st.el.value);
+    setFieldError(st, res.ok ? '' : res.error);
+    return res;
+  }
+  function closeList(st) {
+    if (!st?.list || st.list.hidden) return;
+    st.list.hidden = true;
+    st.list.innerHTML = '';
+    st.items = [];
+    st.active = -1;
+    st.el.setAttribute('aria-expanded', 'false');
+    st.el.removeAttribute('aria-activedescendant');
+  }
+  function renderList(st, active = -1) {
+    if (!st?.list) return;
+    const items = resolveSuggestions(st.i, suggestions, st.el.value);
+    st.items = items;
+    if (!items.length) { closeList(st); return; }
+    st.active = active >= 0 && active < items.length ? active : -1;
+    st.list.innerHTML = suggestionItemsHTML(items, st.el.id, st.active);
+    st.list.hidden = false;
+    st.el.setAttribute('aria-expanded', 'true');
+    if (st.active >= 0) {
+      st.el.setAttribute('aria-activedescendant', `${st.el.id}-opt-${st.active}`);
+      st.list.querySelectorAll('li')[st.active]?.scrollIntoView?.({ block: 'nearest' });
+    } else {
+      st.el.removeAttribute('aria-activedescendant');
+    }
+  }
+  function pickSuggestion(st, value) {
+    const res = validateSymbol(st.i, value);
+    if (!res.ok) return;
+    st.el.value = res.value;
+    setFieldError(st, '');
+    closeList(st);
+  }
+  function enhanceExtraFields(panel) {
+    const extras = (def.inputs || []).filter(isExtraInput);
+    if (!extras.length) return;
+    for (const ph of [...panel.querySelectorAll('input[type="number"][data-n]')]) {
+      const i = extras.find(x => x.name === ph.dataset.n);
+      if (!i) continue;
+      const wrap = doc.createElement('div');
+      wrap.className = 'set-field-wrap';
+      wrap.style.cssText = 'position:relative;min-width:0';
+      wrap.innerHTML = extraFieldHTML(i, state.inputs[i.name], ph.id);
+      ph.replaceWith(wrap);
+      const el = wrap.querySelector('input');
+      const err = wrap.querySelector('[data-err]');
+      const list = i.type === 'symbol' ? wrap.querySelector('[role="listbox"]') : null;
+      fieldWidgets.set(i.name, { i, wrap, el, list, err, items: [], active: -1 });
+    }
+  }
 
   // ---- form <-> settings
   function draw() {
-    const data = { ...state, defaults: defaults() };
-    $('[data-panel=inputs]').innerHTML = fieldsHTML(def, 'inputs', data, px + '-i');
-    $('[data-panel=style]').innerHTML = fieldsHTML(def, 'style', data, px + '-s');
+    fieldWidgets.clear();
+    const rawInputs = { ...state.inputs };
+    const cleanDef = (def.inputs || []).some(isExtraInput)
+      ? { ...def, inputs: def.inputs.map(i => (isExtraInput(i) ? { ...i, min: undefined, max: undefined } : i)) }
+      : def;
+    for (const i of def.inputs || []) if (isExtraInput(i)) rawInputs[i.name] = '';
+    const data = { ...state, inputs: rawInputs, defaults: defaults() };
+    const inputsPanel = $('[data-panel=inputs]'), stylePanel = $('[data-panel=style]');
+    inputsPanel.innerHTML = fieldsHTML(cleanDef, 'inputs', data, px + '-i');
+    stylePanel.innerHTML = fieldsHTML(cleanDef, 'style', data, px + '-s');
+    enhanceExtraFields(inputsPanel);
+    enhanceExtraFields(stylePanel);
     $('[data-panel=visibility]').innerHTML = visibilityHTML(def, state.tfs, px + '-v');
   }
   function read() {
@@ -58,6 +206,11 @@ export function mountSettings(host, { key, def, defaults, settings, actions }) {
       if (isColorInput(i)) {
         const chosen = $$('.color-field').filter(f => f.dataset.n === i.name).map(f => f.dataset.own ?? null);
         if (chosen.some(c => c != null)) own[i.name] = i.type === 'color' ? chosen[0] : chosen;
+        continue;
+      }
+      const widget = fieldWidgets.get(i.name);
+      if (widget) {
+        inputs[i.name] = i.type === 'symbol' ? validateSymbol(i, widget.el.value).value : widget.el.value;
         continue;
       }
       const el = $$('input[data-n], select[data-n]').find(e => e.dataset.n === i.name); if (!el) continue;
@@ -71,6 +224,21 @@ export function mountSettings(host, { key, def, defaults, settings, actions }) {
     return { inputs, own, tfs: all ? null : normalizeTfs(picked) };
   }
   function valid() {
+    let firstBad = null;
+    for (const i of def.inputs || []) {
+      if (!isExtraInput(i)) continue;
+      const st = fieldWidgets.get(i.name);
+      if (!st) continue;
+      const res = validateField(st, { live: false });
+      if (res.ok && i.type === 'symbol') st.el.value = res.value;
+      if (!res.ok && !firstBad) firstBad = st;
+    }
+    if (firstBad) {
+      closeList(firstBad);
+      showTab(tabOf(firstBad.i));
+      firstBad.el.focus();
+      return false;
+    }
     const bad = !$('[data-all-tf]').checked && !$$('[data-tf]').some(c => c.checked);
     $('[data-tf-error]').hidden = !bad;
     if (bad) { showTab('visibility'); $('[data-all-tf]').focus(); }
@@ -79,6 +247,7 @@ export function mountSettings(host, { key, def, defaults, settings, actions }) {
 
   // ---- tabs
   function showTab(id, focus) {
+    for (const st of fieldWidgets.values()) closeList(st);
     tab = lastTab = id;
     for (const b of $$('[data-tab]')) {
       const on = b.dataset.tab === id;
@@ -105,15 +274,90 @@ export function mountSettings(host, { key, def, defaults, settings, actions }) {
   }
   form.addEventListener('input', e => {
     const f = e.target.closest('.color-field');
-    if (f) setColor(f, withOpacityOf(e.target.value, f.dataset.own ?? f.dataset.default));
+    if (f) { setColor(f, withOpacityOf(e.target.value, f.dataset.own ?? f.dataset.default)); return; }
+    const st = activeWidget(e.target);
+    if (!st) return;
+    if (st.i.type === 'symbol') {
+      const before = st.el.value, upper = before.toUpperCase();
+      if (upper !== before) {
+        const start = st.el.selectionStart, end = st.el.selectionEnd;
+        st.el.value = upper;
+        if (upper.length === before.length && typeof start === 'number' && typeof end === 'number' && typeof st.el.setSelectionRange === 'function') {
+          st.el.setSelectionRange(start, end);
+        }
+      }
+      validateField(st, { live: true });
+      renderList(st);
+    } else {
+      validateField(st, { live: true });
+    }
   });
   form.addEventListener('change', e => {
+    const st = activeWidget(e.target);
+    if (st) {
+      const res = validateField(st, { live: false });
+      if (st.i.type === 'symbol' && res.ok) st.el.value = res.value;
+      return;
+    }
     const i = e.target.type === 'number' && inputOf(e.target.dataset.n);
     if (i && e.target.value !== e.target.dataset.start) e.target.value = readNumber(i, e.target.value, state.inputs[i.name]); // show what will be used
     if (e.target.matches('[data-all-tf]')) $('.set-intervals').hidden = e.target.checked;
     if (e.target.matches('[data-all-tf], [data-tf]')) $('[data-tf-error]').hidden = true;
   });
+  form.addEventListener('keydown', e => {
+    const st = activeWidget(e.target);
+    if (!st?.list || e.target !== st.el) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (st.list.hidden) renderList(st, 0);
+      else if (st.items.length) renderList(st, (st.active + 1) % st.items.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (st.list.hidden) {
+        const items = resolveSuggestions(st.i, suggestions, st.el.value);
+        if (items.length) renderList(st, items.length - 1);
+      } else if (st.items.length) {
+        renderList(st, st.active <= 0 ? st.items.length - 1 : st.active - 1);
+      }
+    } else if (e.key === 'Enter' && !st.list.hidden && st.active >= 0 && st.items[st.active]) {
+      e.preventDefault();
+      pickSuggestion(st, st.items[st.active].value);
+    } else if (e.key === 'Escape' && !st.list.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeList(st);
+    } else if (e.key === 'Tab') {
+      closeList(st);
+    }
+  });
+  form.addEventListener('focusout', e => {
+    const st = activeWidget(e.target);
+    if (!st) return;
+    if (!st.wrap.contains(e.relatedTarget)) {
+      closeList(st);
+      if (st.el.value !== '' || st.i.required || !st.err.hidden) validateField(st, { live: false });
+    }
+  });
+  form.addEventListener('mousedown', e => {
+    const opt = e.target.closest?.('li[data-sym]');
+    if (!opt) return;
+    const st = activeWidget(opt);
+    if (!st) return;
+    e.preventDefault();
+    pickSuggestion(st, opt.dataset.sym);
+  });
   form.addEventListener('click', e => {
+    const opt = e.target.closest?.('li[data-sym]');
+    if (opt) {
+      const st = activeWidget(opt);
+      if (st && !st.list.hidden) pickSuggestion(st, opt.dataset.sym);
+      return;
+    }
+    if (e.target.matches?.('input[data-kind="symbol"]')) {
+      const st = activeWidget(e.target);
+      if (st?.list?.hidden) renderList(st);
+      return;
+    }
     const b = e.target.closest('[data-color-reset]'); if (!b) return;
     const f = b.closest('.color-field'); setColor(f, null); f.querySelector('input').focus();
   });
@@ -165,8 +409,12 @@ export function mountSettings(host, { key, def, defaults, settings, actions }) {
   };
   form.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) act[b.dataset.a](); });
   nameEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); act['tpl-save'](); } });
-  // the first Escape closes the name box, the next one the dialog
-  form.addEventListener('dialog-escape', e => { if (!nameBox.hidden) { e.preventDefault(); naming(false); } });
+  // the first Escape closes an open suggestion list or the name box, the next one the dialog
+  form.addEventListener('dialog-escape', e => {
+    const st = activeWidget(e.target);
+    if (st?.list && !st.list.hidden) { e.preventDefault(); closeList(st); return; }
+    if (!nameBox.hidden) { e.preventDefault(); naming(false); }
+  });
 
   // ---- actions
   const run = a => { if (a && !a.disabled && (!a.primary || valid())) a.run(read()); };

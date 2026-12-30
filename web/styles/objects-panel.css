@@ -1,0 +1,306 @@
+/* Unified Objects panel enhancements (D20). Complements base rules in drawings.css using app.css theme tokens. */
+.panel-objects {
+  min-height: 280px;
+}
+
+.obj-controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-page);
+}
+
+.obj-searchbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--field);
+  border: 1px solid var(--border-3);
+  color: var(--text-muted);
+}
+
+.obj-searchbar:focus-within {
+  border-color: var(--up);
+  color: var(--text);
+}
+
+.obj-search {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-hi);
+  font-size: 11.5px;
+}
+
+.obj-search::placeholder {
+  color: var(--text-faint);
+}
+
+.obj-search-clear {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.obj-search-clear:hover {
+  background: var(--hover);
+  color: var(--text-hi);
+}
+
+.obj-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.obj-fbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.obj-fbtn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.obj-fbtn.active {
+  background: var(--active);
+  color: var(--text-hi);
+  font-weight: 600;
+}
+
+.obj-fbtn span {
+  font-size: 9.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.obj-fbtn.active span {
+  color: var(--text-muted);
+}
+
+.panel-objects .obj-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 0 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.panel-objects .obj-sec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 10px 4px 8px;
+}
+
+.obj-sec-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--text-table);
+}
+
+.obj-sec-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.obj-sec-cnt {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-objects .obj-row {
+  height: auto;
+  min-height: 32px;
+  padding: 5px 8px 5px 6px;
+  gap: 6px;
+}
+
+.panel-objects .obj-row:focus-visible {
+  outline: 1.5px solid var(--up);
+  outline-offset: -1px;
+}
+
+.obj-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.obj-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.obj-sub {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.obj-pane-idx {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-faint);
+}
+
+.obj-price {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-hi);
+  flex: none;
+}
+
+.obj-pct {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.obj-pct.up { color: var(--up); }
+.obj-pct.down { color: var(--down); }
+
+.obj-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.obj-dot.on { background: var(--live); }
+.obj-dot.warn { background: var(--amber); }
+.obj-dot.bad { background: var(--danger); }
+.obj-dot.idle { background: var(--text-faint); opacity: .65; }
+
+.obj-age {
+  margin-left: auto;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-warm-sub);
+}
+
+.obj-feed-st {
+  font-weight: 600;
+}
+
+.obj-feed-st.on { color: var(--live); }
+.obj-feed-st.warn { color: var(--amber); }
+.obj-feed-st.bad { color: var(--danger); }
+.obj-feed-st.idle { color: var(--text-muted); }
+
+.obj-reason {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  background: var(--field);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.obj-reason.warn {
+  color: var(--amber);
+  border-color: var(--border-2);
+}
+
+.obj-reason.danger {
+  color: var(--danger);
+  border-color: var(--border-2);
+}
+
+.obj-reason.muted {
+  color: var(--text-muted);
+}
+
+.obj-sub-tag {
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+.obj-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-faint);
+}
+
+.panel-objects .obj-btn {
+  opacity: .32;
+}
+
+.panel-objects .obj-row:hover .obj-btn,
+.panel-objects .obj-row.sel .obj-btn,
+.panel-objects .obj-row:focus-within .obj-btn,
+.panel-objects .obj-btn.on {
+  opacity: 1;
+}
+
+.panel-objects .obj-btn:disabled,
+.panel-objects .obj-row:hover .obj-btn:disabled,
+.panel-objects .obj-row:focus-within .obj-btn:disabled {
+  opacity: .22;
+  cursor: not-allowed;
+}
+
+.obj-clear-btn {
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--field);
+  color: var(--text-hi);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.obj-clear-btn:hover {
+  background: var(--hover);
+}

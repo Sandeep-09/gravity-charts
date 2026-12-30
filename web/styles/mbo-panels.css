@@ -1,0 +1,39 @@
+.mbo-panel { background:var(--bg); color:var(--text); font:12px/1.45 var(--font); font-variant-numeric:tabular-nums; min-width:0 }
+.mbo-panel[hidden], .mbo-panel [hidden] { display:none }
+.mbo-scroll { overflow:auto; padding:10px 12px; flex:1 }
+.mbo-mode, .mbo-panel small, .mbo-tip, .mbo-note { font-size:11px; color:var(--text-muted) }
+.mbo-mode, .mbo-note:not(:empty), .mbo-panel form:not(:empty) { margin-bottom:12px }
+.mbo-panel form { display:flex; align-items:end; gap:8px; flex-wrap:wrap }
+.mbo-panel label { display:grid; gap:4px; color:var(--text-muted); font-size:11px }
+.mbo-panel :is(input,select,form button,.mbo-note button), .mbo-demo header :is(select,button) {
+  border:1px solid var(--border-strong); border-radius:5px; padding:4px 6px; font:12px var(--font);
+  height:30px; background:var(--field); color:var(--text)
+}
+.mbo-panel input[type=number] { width:80px }
+.mbo-panel form button, .mbo-demo header button { background:var(--active) }
+.mbo-panel button:hover { background:var(--hover) }
+.mbo-panel :focus-visible, .mbo-demo header :focus-visible { outline:2px solid var(--up); outline-offset:-2px }
+.mbo-line, .mbo-level, .mbo-tool, .mbo-legend {
+  display:grid; width:100%; grid-template-columns:1fr .7fr 1fr .7fr 1fr; align-items:center; gap:4px;
+  padding:7px 2px; border-bottom:1px solid var(--border); font:inherit; text-align:right; color:inherit
+}
+.mbo-line > :first-child, .mbo-level > :first-child { text-align:left }
+.mbo-line { min-width:260px; font-size:11px }
+.mbo-tool { grid-template-columns:1fr auto; text-align:left }
+.mbo-tool small { grid-column:1/-1 }
+.mbo-level { grid-template-columns:90px 1fr auto; font-size:11px }
+.mbo-Bid, .mbo-level:has(.mbo-Bid) .mbo-blocks { color:var(--up) }
+.mbo-Ask, .mbo-level:has(.mbo-Ask) .mbo-blocks { color:var(--down) }
+.mbo-blocks { display:flex; gap:1px; height:14px }
+.mbo-blocks i { flex:1; max-width:16px; background:currentColor; border-radius:1px }
+.mbo-blocks i.inspected { outline:1px solid var(--text) }
+.mbo-tip { min-height:38px; padding:4px 0 }
+.mbo-result { background:var(--chrome-bg); padding:8px; margin-bottom:8px }
+.mbo-legend { display:flex; justify-content:space-between; flex-wrap:wrap }
+.mbo-panel svg { display:block; width:100%; fill:none; stroke:var(--border-strong) }
+.mbo-panel polyline { stroke:currentColor; stroke-linecap:round; stroke-width:1.8 }
+.mbo-panel .mbo-Ask:is(polyline) { stroke-dasharray:5 3 }
+body.mbo-demo { overflow:auto; height:auto; padding:16px; background:var(--bg-page); color:var(--text); font:13px var(--font) }
+.mbo-demo header { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:14px }
+.mbo-demo main { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:12px }
+.mbo-demo .panel { height:440px; border:1px solid var(--border-strong); border-radius:8px }

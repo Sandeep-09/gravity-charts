@@ -1,7 +1,10 @@
-export const isStockId = id => /^(EQ|FUT):[^\s:]+$/.test(id || '');
-// NIFTY is the separate index-futures chart, never a stock FUT:* alias.
-export const cashStockId = id => isStockId(id) ? id.replace(/^FUT:/, 'EQ:') : id;
-export const cashStockPins = pins => [...new Set((Array.isArray(pins) ? pins : []).filter(isStockId).map(cashStockId))];
+import { isStockId, cashStockId, cashStockPins } from './watchlist/state.js';
+
+export { isStockId, cashStockId, cashStockPins };
+export * from './watchlist/state.js';
+export * from './watchlist/query.js';
+export * from './watchlist/io.js';
+
 export function cashWatchlistControls(saved = {}) {
  const controls={search:'',filter:'All',sort:'underlying',direction:1,...saved,kind:'EQ'};
  controls.search=typeof controls.search==='string'?controls.search:'';
@@ -20,6 +23,33 @@ export function watchlistEmpty({loading=false,error=false,total=0,search='',filt
  if(loading)return {title:'Loading cash stocks…',detail:'Fetching the F&O stock list from Dhan.'};
  if(auth==='expired')return {title:'Dhan data unavailable',detail:'The Dhan token has expired. Reconnect Dhan to load cash stock data.'};
  return {title:'Cash stock list unavailable',detail:error?'The stock list could not be loaded. Check the data connection and retry.':'Waiting for the Dhan cash stock directory.'};
+}
+export function watchlistEmptyMessage({
+ loading=false,
+ error=false,
+ totalInList=0,
+ isCustomList=false,
+ listName='this list',
+ search='',
+ filter='All',
+ flagFilter=null,
+ hasFacetFilter=false,
+ auth,
+}={}) {
+ if (totalInList > 0) {
+  if (search.trim()) return { title: 'No matching symbols', detail: 'Try another ticker, company, sector, or note keyword, or clear your filters.', canReset: true };
+  if (flagFilter) return { title: `No ${flagFilter}-flagged symbols`, detail: 'Flag symbols with this colour or switch back to All.', canReset: true };
+  if (filter === 'Pinned') return { title: 'No pinned symbols', detail: 'Star symbols in the list to keep them here.', canReset: true };
+  if (filter === 'Flagged') return { title: 'No flagged symbols', detail: 'Click the flag column on any row to tag symbols by colour.', canReset: true };
+  if (filter === 'Notes') return { title: 'No symbols with notes', detail: 'Select a symbol to add a note in the details pane.', canReset: true };
+  if (hasFacetFilter || filter !== 'All') return { title: 'No symbols in this filter', detail: 'Adjust or clear the active filters to view symbols in this list.', canReset: true };
+ }
+ if (isCustomList) {
+  return { title: `${listName} is empty`, detail: 'Add symbols from the directory or import a watchlist file.', canAdd: true };
+ }
+ if (loading) return { title: 'Loading symbols…', detail: 'Fetching the instrument directory and watchlist quotes.' };
+ if (auth === 'expired') return { title: 'Dhan data unavailable', detail: 'The Dhan token has expired. Reconnect Dhan to load NSE data.' };
+ return { title: 'Watchlist unavailable', detail: error ? 'The watchlist could not be loaded. Check the connection and retry.' : 'Waiting for symbols from the data feed.', canRetry: Boolean(error) };
 }
 export function watchlistRows(rows, {search='',filter='All',sort='underlying',direction=1,pins=[]}={}) {
  const starred=new Set(cashStockPins(pins)),query=search.trim().toLocaleLowerCase();
