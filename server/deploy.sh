@@ -40,8 +40,10 @@ OLD_LOCK=$(ssh "$HOST" "sha256sum $DEST/server/package-lock.json 2>/dev/null | c
 rsync -az --delete --exclude data/ --exclude node_modules/ --exclude .DS_Store "$HERE/" "$HOST:$DEST/server/"
 # The maintained holiday calendar is source-controlled metadata, even though data/ is excluded.
 rsync -az "$HERE/data/nse-holidays.json" "$HOST:$DEST/server/data/nse-holidays.json"
+rsync -az "$HERE/data/cme-holidays.json" "$HOST:$DEST/server/data/cme-holidays.json"
 if [ "$DATA_DIR" != "$DEST/server/data" ]; then
   rsync -az "$HERE/data/nse-holidays.json" "$HOST:$DATA_DIR/nse-holidays.json"
+  rsync -az "$HERE/data/cme-holidays.json" "$HOST:$DATA_DIR/cme-holidays.json"
 fi
 NEW_LOCK=$(ssh "$HOST" "sha256sum $DEST/server/package-lock.json | cut -d' ' -f1")
 ssh "$HOST" "mkdir -p $DEST/server/data && chown -R $DEPLOY_USER:$DEPLOY_USER $DEST/server"

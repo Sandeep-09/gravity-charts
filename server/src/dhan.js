@@ -29,12 +29,13 @@ export class DhanInstrumentState {
   resetConnection() { this.tracker.reset(); this.session = 'dhan:' + randomUUID(); this.seq = 0; }
   quote(q, now) {
     if (this.instrument.kind === 'INDEX') return this.price(q, now);
-    const ns = nseSession(now), previous = this.state.lastQuoteMs;
+    const session = ts => nseSession(ts, undefined, this.instrument.kind === 'EQ' ? 'cash' : 'fo');
+    const ns = session(now), previous = this.state.lastQuoteMs;
     if (this.state.date !== ns.date) {
       Object.assign(this.state, { date: ns.date, dayDelta: 0, cvdCaptured: 0, capturedVolume: 0, recordingStartedAt: null });
       this.resetConnection();
     }
-    if (previous && now - previous > 60000 && ns.open && nseSession(previous).open && istDate(previous) === ns.date) {
+    if (previous && now - previous > 60000 && ns.open && session(previous).open && istDate(previous) === ns.date) {
       this.state.gaps.push({ from: previous, to: now }); this.state.gaps = this.state.gaps.slice(-20);
       this.resetConnection();
     }
@@ -361,8 +362,8 @@ export class DhanConnectionManager {
       this.lastRefresh=now;
       for(const s of this.states.values())if(!s.instrument.kind||s.instrument.kind==='INDEX'||this.pins.includes(s.symbol)||this.open.includes(s.symbol))this.queueHistory(s,false);
     }
-    const ns=nseSession(now);
-    if(ns.minute>=930 && ns.state!=='Market holiday' && new Date(now+19800000).getUTCDay()%6!==0 && this.closedRefresh!==ns.date){
+    const ns=nseSession(now,undefined,'fo');
+    if(ns.minute>=ns.closeMinute && ns.state!=='Market holiday' && new Date(now+19800000).getUTCDay()%6!==0 && this.closedRefresh!==ns.date){
       this.closedRefresh=ns.date;for(const s of this.states.values())this.queueHistory(s,false);
     }
   }
@@ -376,7 +377,7 @@ export class DhanConnectionManager {
       const c=credentials(),response=await fetch('https://api.dhan.co/v2/charts/intraday',{
         method:'POST',headers:{'access-token':c.token,'client-id':c.id,'Content-Type':'application/json'},
         body:JSON.stringify({securityId:i.securityId,exchangeSegment:i.segment,instrument:i.kind==='INDEX'?'INDEX':i.kind==='EQ'?'EQUITY':i.kind==='FUT'?'FUTSTK':'FUTIDX',interval:'1',oi:i.kind!=='EQ'&&i.kind!=='INDEX',
-          fromDate:istDate(now-(initial?(i.kind?CONFIG.dhanStockHistoryDays:7):1)*86400000)+' 09:15:00',toDate:istDate(now)+' 15:30:00'}),signal:AbortSignal.timeout(25000)});
+          fromDate:istDate(now-(initial?(i.kind?CONFIG.dhanStockHistoryDays:7):1)*86400000)+' 09:15:00',toDate:istDate(now)+(i.kind==='EQ'||i.kind==='INDEX'?' 15:30:00':' 15:45:00')}),signal:AbortSignal.timeout(25000)});
       if([401,403].includes(response.status)){this.expired(response.status);throw new Error('auth');}
       if(response.status===429){this.historyQueue.pause(60000);throw new Error('rate');}
       if(!response.ok)throw new Error('history');
@@ -410,7 +411,7 @@ export class DhanConnectionManager {
       unmatchedUnderlyings:this.directory.unmatched,excludedTestUnderlyings:this.directory.excludedTests || [],historyQueueDepth:this.historyQueue.depth,
       quotes:{fresh:stocks.length-stale.length,stale:stale.length,stalest:[...stocks].sort((a,b)=>(b.lastQuoteAgeMs??Infinity)-(a.lastQuoteAgeMs??Infinity)).slice(0,10).map(s=>({symbol:s.symbol,ageMs:s.lastQuoteAgeMs}))},
       gaps:stocks.filter(s=>s.gaps.length || s.lastQuoteAgeMs>60000 && nseSession(now).open).map(s=>({symbol:s.symbol,recorded:s.gaps,openFrom:s.lastQuoteAgeMs>60000&&nseSession(now).open?now-s.lastQuoteAgeMs:null})),
-      tokenFileMtime:this.tokenFileMtime??null,market:nseSession(now),pins:this.pins,errors:this.errors };
+      tokenFileMtime:this.tokenFileMtime??null,market:{...nseSession(now),fo:nseSession(now,undefined,'fo')},pins:this.pins,errors:this.errors };
   }
   stop() {this.stopped=true;this.universe?.stop();this.historyQueue.stop();clearInterval(this.interval);clearInterval(this.resolveInterval);for(const t of this.timers)clearTimeout(t);for(const [kind] of this.sockets)this.closeSocket(kind);}
 }

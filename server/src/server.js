@@ -14,7 +14,8 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { CONFIG, META, TFS, rootOf, isContract, tickOf, niftyInstrument } from './config.js';
-import { stockInstruments, meta, isDhan } from './registry.js';
+import { stockInstruments, meta, isDhan, universeInfo } from './registry.js';
+import { holidaysPayload } from './holidays.js';
 import { openDb } from './db.js';
 import { HistoryReader } from './history.js';
 import { sessionStart } from './time.js';
@@ -271,6 +272,7 @@ function localStatusPayload() {
       historyReady: history.ready, historyQueued: history.queue.length, historyBusy: !!history.active,
     },
     ws: { clients: clients.size },
+    fnoList: universeInfo(),
     backfill: backfillStatus,
   };
   eld.reset();
@@ -374,6 +376,8 @@ async function api(req, res, url) {
       return sendJson(req, res, 200, symbols());
     case '/api/options':
       return sendJson(req, res, 200, await dhanOptions.get(symParam(q)));
+    case '/api/holidays':
+      return sendJson(req, res, 200, holidaysPayload());
     case '/api/watchlist':
       return sendJson(req, res, 200, ingestStatus.watchlist || []);
     case '/api/status':
