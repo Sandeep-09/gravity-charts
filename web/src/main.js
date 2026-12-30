@@ -1,3 +1,4 @@
+import { installStudyPanels } from './ui/study-panels.js';
 import { setupUpgrade } from './ui/upgrade.js';
 import { EXTRA_TYPES, EXTRA_TYPE_ICONS } from './chart/types/index.js';
 import { parseInterval, isInterval } from './data/intervals/parse.js';
@@ -136,6 +137,7 @@ class App extends Emitter {
 
     for (const [root, min] of Object.entries(this.state.bigMin || {})) hub.sym(root).setBigMin(min);
     await this.agents.initialize();
+    installStudyPanels(this);
     this.mountCharts();
     this.alerts.start(); this.renderSoundState();
     if (this.requestedStock) { const requested = this.requestedStock; this.requestedStock = null; await this.openStock(requested, true); }

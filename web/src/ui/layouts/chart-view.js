@@ -1,3 +1,4 @@
+import { withChartTheme, applyChartCellColors } from '../themes/per-chart.js';
 // The chart as the layouts use it: grid modes, regular hours, on-screen options and light mode on top of Chart.
 // Every option is off or absent in an old saved chart, and then this draws exactly what Chart draws.
 import { Chart } from '../../chart/chart.js';
@@ -90,14 +91,19 @@ export class LayoutChart extends Chart {
     this.dirtyMain = this.dirtyOver = true; this._painted = 0; this.frame();
   }
   frame() {
-    if (!this.light || !this.dirtyMain) return super.frame();
+    const palette = this.s?.colors ? JSON.stringify([T.name, this.s.colors]) : '';
+    if (palette !== this._palette) {
+      applyChartCellColors(this.el, this.s?.colors);
+      this._palette = palette;
+    }
+    if (!this.light || !this.dirtyMain) return withChartTheme(this.s?.colors, () => super.frame());
     const now = performance.now(), wait = LIGHT_PAINT_MS - (now - (this._painted || 0));
     if (this._painted && wait > 0 && (this._touched == null || now - this._touched > 400)) {
-      this.dirtyMain = false; super.frame(); this.dirtyMain = true; // the crosshair stays quick
+      this.dirtyMain = false; withChartTheme(this.s?.colors, () => super.frame()); this.dirtyMain = true; // the crosshair stays quick
       this._lightTimer ||= setTimeout(() => { this._lightTimer = 0; this.invalidateOverlay(); }, wait);
       return;
     }
-    this._painted = now; super.frame();
+    this._painted = now; withChartTheme(this.s?.colors, () => super.frame());
   }
   destroy() { clearTimeout(this._lightTimer); stopGoal(this); super.destroy(); }
 }

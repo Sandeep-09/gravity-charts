@@ -1,3 +1,4 @@
+import { createPanelRoutes } from './panel-routes.js';
 import { DhanOptions } from './dhan-options.js';
 import { MarketGateway } from './market-gateway.js';
 import { createAgentProxy } from './agent-proxy.js';
@@ -597,6 +598,7 @@ function serveStatic(req, res, url) {
   s.pipe(res);
 }
 
+const panelRoutes = createPanelRoutes({ dataDir: CONFIG.dataDir, dhanOptions, tickOf, log });
 const proxyAgents = createAgentProxy();
 const server = http.createServer((req, res) => {
   let url;
@@ -605,6 +607,7 @@ const server = http.createServer((req, res) => {
     proxyAgents(req, res, url).catch(() => { if (!res.headersSent) sendJson(req, res, 503, { error: 'Agent service unavailable' }); else res.destroy(); });
     return;
   }
+  if (panelRoutes(req, res, url)) return;
   if (url.pathname.startsWith('/api/')) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(req, res, 405, { error: 'method not allowed' });
     api(req, res, url).catch((e) => {
