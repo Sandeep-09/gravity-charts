@@ -19,7 +19,7 @@ The Stocks group alert services on Kira stay stopped.
 | A11 | Missing tests | done (code) | up/tests, merged | hub, heatmap, backfill, fastdepth, segreader | Fixed the bugs the tests found |
 | A12 | Unreliable speed test | done | up/tests, merged | perf.test.mjs | Compares with a reference workload |
 | A13 | Engine rebuilds all bars per redraw | done (code) | up/engine (nse-quant) | gravity-chart-engine.ts | Custom fix |
-| N1 | Daily F&O stock list | done (code; not installed) | up/fno-list, merged | dhan-universe.js, registry.js, update-fno-universe.mjs, systemd timer | Existing adapter, public Dhan list. 224 stocks. Deploy: install timer, set GC_DHAN_UNIVERSE_FILE and GC_DHAN_CASH_ONLY=1. Optional: universeInfo in server.js status |
+| N1 | Daily F&O stock list | done (live on Kira) | up/fno-list, merged | dhan-universe.js, registry.js, update-fno-universe.mjs, systemd timer | Existing adapter, public Dhan list. 224 stocks. Deploy: install timer, set GC_DHAN_UNIVERSE_FILE and GC_DHAN_CASH_ONLY=1. Optional: universeInfo in server.js status |
 | N2 | Turn off HostBRR tunnel | blocked | - | gravity-chart-tunnel.service | Dependencies mapped; waiting for owner's okay |
 | N3 | Remove Kronos | done (code) | up/kronos, merged | server.js, chart.js, studies, docs | Deleted. Server leftovers, all inactive, need approval: gravity-kronos.service and /srv/gravity-kronos (HostBRR); kronos-forecast.service, /home/hermes/projects/kronos, /srv/gravity-kronos, /opt/kronos-plan (Kira) |
 | N4 | Holidays list in app | done (code) | up/holidays, merged | holidays.js, nse-session.js, nse-hours.js, feed-status.js, main.js, panels.js | Panel in Panels menu. NSE official; CME secondary copies, 2027 provisional. F&O close dated: 15:40 from 2026-08-03, 15:45 from 2026-12-07 |
@@ -34,3 +34,9 @@ The Stocks group alert services on Kira stay stopped.
 - `ingest-worker.js` can mark a damaged recording as finished, so backfill never retries it.
 - `hub.js` does not retry a failed resync; the last CME bar is dropped on load when it has broker data but no trades.
 - Older builds fail to start if a layout was saved with the Alerts panel open (matters for rollback).
+
+## Deployed to Kira, 2026-12-30 17:11 IST
+- One restart of `gravity-chart.service`. HostBRR, the tunnel, SSH settings and Kronos leftovers untouched.
+- Backup: `/home/hermes/backups/gravity-chart-20261230-predeploy` (code, small data files, unit files; not the 6 GB database, whose layout did not change).
+- Added `40-fno-list.conf` drop-in and the enabled `gravity-fno-universe.timer`.
+- Roll back: close the Alerts panel, restore `app.tgz`, remove `40-fno-list.conf`, daemon-reload, restart.
