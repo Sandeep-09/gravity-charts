@@ -1,0 +1,87 @@
+{
+  "exchange": "CME",
+  "label": "CME Globex",
+  "timezone": "America/Chicago",
+  "products": {
+    "equity": "Equity index",
+    "metals": "Metals"
+  },
+  "years": {
+    "2026": {
+      "status": "published",
+      "verifiedAt": "2026-12-30",
+      "note": "Taken from published copies of the CME calendar because cmegroup.com blocks automated access. The copies disagree on equity index hours for Good Friday, 3 April 2026; the 08:15 CT early close is used here.",
+      "sources": [
+        {
+          "title": "Hello Weekends copy of the CME 2026 calendar",
+          "url": "https://www.helloweekends.com/hours/cme-holiday-calendar-2026",
+          "kind": "secondary"
+        },
+        {
+          "title": "PipBack CME holiday schedule",
+          "url": "https://pipback.com/tools/cme-holiday-schedule",
+          "kind": "secondary"
+        }
+      ],
+      "days": [
+        {"date": "2026-01-01", "name": "New Year's Day", "type": "closed", "reopen": "17:00"},
+        {"date": "2026-01-19", "name": "Martin Luther King Jr. Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2026-01-19", "name": "Martin Luther King Jr. Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2026-02-16", "name": "Presidents' Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2026-02-16", "name": "Presidents' Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2026-04-03", "name": "Good Friday", "type": "early-close", "close": "08:15", "products": ["equity"]},
+        {"date": "2026-04-03", "name": "Good Friday", "type": "closed", "products": ["metals"]},
+        {"date": "2026-05-25", "name": "Memorial Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2026-05-25", "name": "Memorial Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2026-06-19", "name": "Juneteenth", "type": "early-close", "close": "12:00"},
+        {"date": "2026-07-03", "name": "Independence Day (observed)", "type": "early-close", "close": "12:00"},
+        {"date": "2026-09-07", "name": "Labor Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2026-09-07", "name": "Labor Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2026-11-26", "name": "Thanksgiving", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2026-11-26", "name": "Thanksgiving", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2026-11-27", "name": "Day after Thanksgiving", "type": "early-close", "close": "12:15", "products": ["equity"]},
+        {"date": "2026-11-27", "name": "Day after Thanksgiving", "type": "early-close", "close": "13:45", "products": ["metals"]},
+        {"date": "2026-12-24", "name": "Christmas Eve", "type": "early-close", "close": "12:15", "products": ["equity"]},
+        {"date": "2026-12-24", "name": "Christmas Eve", "type": "early-close", "close": "12:45", "products": ["metals"]},
+        {"date": "2026-12-25", "name": "Christmas", "type": "closed"}
+      ]
+    },
+    "2027": {
+      "status": "provisional",
+      "verifiedAt": "2026-12-30",
+      "note": "Taken from two matching copies of the CME calendar because cmegroup.com blocks automated access. CME finalizes hours about two weeks before each holiday; confirm at cmegroup.com/trading-hours.html.",
+      "sources": [
+        {
+          "title": "CrossTrade copy of the CME 2027 calendar",
+          "url": "https://crosstrade.io/blog/cme-trading-hours-2027",
+          "kind": "secondary"
+        },
+        {
+          "title": "PipBack CME holiday schedule",
+          "url": "https://pipback.com/tools/cme-holiday-schedule",
+          "kind": "secondary"
+        }
+      ],
+      "days": [
+        {"date": "2027-01-01", "name": "New Year's Day", "type": "closed"},
+        {"date": "2027-01-18", "name": "Martin Luther King Jr. Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2027-01-18", "name": "Martin Luther King Jr. Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2027-02-15", "name": "Presidents' Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2027-02-15", "name": "Presidents' Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2027-03-26", "name": "Good Friday", "type": "closed"},
+        {"date": "2027-05-31", "name": "Memorial Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2027-05-31", "name": "Memorial Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2027-06-18", "name": "Juneteenth (observed)", "type": "early-close", "close": "12:00"},
+        {"date": "2027-07-05", "name": "Independence Day (observed)", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2027-07-05", "name": "Independence Day (observed)", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2027-09-06", "name": "Labor Day", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2027-09-06", "name": "Labor Day", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2027-11-25", "name": "Thanksgiving", "type": "early-close", "close": "12:00", "reopen": "17:00", "products": ["equity"]},
+        {"date": "2027-11-25", "name": "Thanksgiving", "type": "early-close", "close": "13:30", "reopen": "17:00", "products": ["metals"]},
+        {"date": "2027-11-26", "name": "Day after Thanksgiving", "type": "early-close", "close": "12:15", "products": ["equity"]},
+        {"date": "2027-11-26", "name": "Day after Thanksgiving", "type": "early-close", "close": "13:45", "products": ["metals"]},
+        {"date": "2027-12-24", "name": "Christmas (observed)", "type": "closed"}
+      ]
+    }
+  }
+}
