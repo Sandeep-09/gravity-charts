@@ -1,13 +1,14 @@
 // Volume-based indicators: Volume, OBV, Accumulation/Distribution Line, Chaikin Money Flow.
 
 import { nan, sma, source } from "./lib/math.js";
-import { alpha, LEVEL_COLOR, pick } from "./lib/color.js";
+import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
+import { colorList } from "./tone.js";
 
 export const volume = {
   id: "volume", title: "Volume", group: "Volume", position: "pane", needs: ["bars"],
   inputs: [
-    inp.width(), inp.colors(["#A7BE94", "#AF6870", "#E0A064"]), inp.bool("showMa", "Show MA", true),
+    inp.width(), colorList(["theme:up", "Up bar"], ["theme:down", "Down bar"], ["theme:line2", "Average"]), inp.bool("showMa", "Show MA", true),
     inp.num("maLength", "MA Length", 20, { min: 1, step: 1 }), inp.bool("colorByPrevClose", "Color by previous close", false),
     inp.bool("highlightSpikes", "Highlight Spikes", true),
   ],
@@ -33,7 +34,7 @@ export const volume = {
 
 export const obv = {
   id: "obv", title: "OBV", group: "Volume", position: "pane", needs: ["bars"],
-  inputs: [inp.colors(["#6C9BD2"]), inp.smooth(), inp.width()],
+  inputs: [colorList(["theme:line1", "OBV"]), inp.smooth(), inp.width()],
   compute({ bars, inputs }) {
     const out = new Float64Array(bars.length);
     for (let i = 1; i < bars.length; i++) {
@@ -55,7 +56,7 @@ function moneyFlowVolume(b) {
 
 export const adl = {
   id: "adl", title: "ADL", group: "Volume", position: "pane", needs: ["bars"],
-  inputs: [inp.colors(["#6C9BD2"]), inp.width(), inp.smooth()],
+  inputs: [colorList(["theme:line1", "ADL"]), inp.width(), inp.smooth()],
   compute({ bars, inputs }) {
     const out = new Float64Array(bars.length);
     let acc = 0;
@@ -68,7 +69,7 @@ export const adl = {
 
 export const cmf = {
   id: "cmf", title: "Chaikin Money Flow", group: "Volume", position: "pane", needs: ["bars"], titleInputs: ["length"],
-  inputs: [inp.colors(["#6C9BD2"]), inp.width(), inp.num("length", "Length", 20, { min: 1, step: 1 }), inp.smooth()],
+  inputs: [colorList(["theme:line1", "Money flow"]), inp.width(), inp.num("length", "Length", 20, { min: 1, step: 1 }), inp.smooth()],
   compute({ bars, inputs }) {
     const n = bars.length;
     const len = inputs.length;
@@ -83,7 +84,7 @@ export const cmf = {
     }
     const r = emptyResult();
     r.plots.push(line("cmf", "CMF", out, pick(inputs.colors, 0), inputs.width, { smooth: inputs.smooth }));
-    r.levels.push({ value: 0, color: LEVEL_COLOR, dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/70", dash: true });
     return r;
   },
 };

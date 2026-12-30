@@ -1,13 +1,14 @@
 // Trend and volatility: ATR, ADX, Parabolic SAR, Supertrend, Ichimoku Cloud.
 
 import { atr as atrSeries, crossover, crossunder, ema, highest, lowest, nan, rma, sma, source, trueRange, wma } from "./lib/math.js";
-import { alpha, CLEAR, LEVEL_COLOR, pick } from "./lib/color.js";
+import { alpha, CLEAR, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
+import { colorList } from "./tone.js";
 
 export const atrInd = {
   id: "atr", title: "ATR", group: "Volatility", position: "pane", needs: ["bars"], titleInputs: ["period", "smoothing"],
   inputs: [
-    inp.colors(["#E0A064"], "Color"), inp.width(), inp.num("period", "Period", 14, { min: 1, step: 1 }),
+    colorList(["theme:line2", "ATR"]), inp.width(), inp.num("period", "Period", 14, { min: 1, step: 1 }),
     inp.select("smoothing", "Smoothing", "RMA", ["RMA", "SMA", "EMA", "WMA"]), inp.smooth(),
   ],
   compute({ bars, inputs }) {
@@ -62,7 +63,7 @@ export function adxSeries(bars, p) {
 export const adx = {
   id: "adx", title: "ADX", group: "Trend", position: "pane", needs: ["bars"], titleInputs: ["period"],
   inputs: [
-    inp.colors(["#E0A064", "#A7BE94", "#AF6870"]), inp.width(), inp.num("period", "Period", 14, { min: 1, step: 1 }), inp.smooth(),
+    colorList(["theme:line2", "ADX"], ["theme:up", "+DI"], ["theme:down", "-DI"]), inp.width(), inp.num("period", "Period", 14, { min: 1, step: 1 }), inp.smooth(),
     inp.num("threshold", "Trend Threshold", 25, { group: "Levels" }), inp.bool("showCloud", "DI Cloud", true, "Levels"),
   ],
   compute({ bars, inputs }) {
@@ -79,7 +80,7 @@ export const adx = {
       for (let i = 0; i < bars.length; i++) colors[i] = plus[i] >= minus[i] ? pc : mc;
       r.fills.push({ from: "plusDi", to: "minusDi", color: pc, colors });
     }
-    r.levels.push({ value: inputs.threshold, color: LEVEL_COLOR, dash: true });
+    r.levels.push({ value: inputs.threshold, color: "theme:muted/70", dash: true });
     return r;
   },
 };
@@ -127,7 +128,7 @@ export function psarSeries(bars, start, inc, maxAf) {
 export const psar = {
   id: "psar", title: "Parabolic SAR", group: "Trend", position: "overlay", needs: ["bars"], titleInputs: ["start", "increment", "maxValue"],
   inputs: [
-    inp.colors(["#A7BE94", "#AF6870"]), inp.width(2), inp.num("start", "Start", 0.02, { min: 0.001, step: 0.001 }),
+    colorList(["theme:up", "Up trend"], ["theme:down", "Down trend"]), inp.width(2), inp.num("start", "Start", 0.02, { min: 0.001, step: 0.001 }),
     inp.num("increment", "Increment", 0.02, { min: 0.001, step: 0.001 }), inp.num("maxValue", "Max Increment", 0.2, { min: 0.01, step: 0.01 }),
   ],
   compute({ bars, inputs }) {
@@ -178,7 +179,7 @@ export function supertrendSeries(bars, atrPeriod, factor) {
 export const supertrend = {
   id: "supertrend", title: "Supertrend", group: "Trend", position: "overlay", needs: ["bars"], titleInputs: ["atrPeriod", "factor"],
   inputs: [
-    inp.colors(["#A7BE94", "#AF6870"]), inp.width(), inp.num("atrPeriod", "ATR Period", 10, { min: 1, step: 1 }),
+    colorList(["theme:up", "Up trend"], ["theme:down", "Down trend"]), inp.width(), inp.num("atrPeriod", "ATR Period", 10, { min: 1, step: 1 }),
     inp.num("factor", "Factor", 3, { min: 0.01, step: 0.01 }), inp.num("fillOpacity", "Trend Fill Opacity", 10, { min: 0, max: 100, step: 1 }),
   ],
   compute({ bars, inputs }) {
@@ -219,7 +220,7 @@ export const ichimoku = {
   id: "ichimoku", title: "Ichimoku Cloud", group: "Trend", position: "overlay", needs: ["bars"],
   titleInputs: ["conversionPeriod", "basePeriod", "laggingSpanPeriod", "displacement"],
   inputs: [
-    inp.colors(["#6C9BD2", "#E0A064", "#A7BE94", "#AF6870", "#D6A2E8"]), inp.width(), inp.smooth(),
+    colorList(["theme:line1", "Tenkan"], ["theme:line2", "Kijun"], ["theme:up", "Rising cloud and signals"], ["theme:down", "Falling cloud and signals"], ["theme:line4", "Chikou"]), inp.width(), inp.smooth(),
     inp.num("conversionPeriod", "Conversion Period", 9, { min: 1, step: 1 }), inp.num("basePeriod", "Base Period", 26, { min: 1, step: 1 }),
     inp.num("laggingSpanPeriod", "Lagging Span Period", 52, { min: 1, step: 1 }), inp.num("displacement", "Displacement", 26, { min: 1, step: 1 }),
     inp.num("cloudOpacity", "Cloud Opacity", 16, { min: 0, max: 100, step: 1, group: "Cloud" }),

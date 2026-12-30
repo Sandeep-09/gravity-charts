@@ -128,7 +128,7 @@ test("oscillator zone, levels and extreme colouring (RSI)", () => {
   assert.deepEqual(r.levels.map((l) => l.value), [70, 50, 30]);
   assert.deepEqual([r.fills[0].from, r.fills[0].to], [70, 30]);
   assert.equal(r.plots[0].values[39], 100);
-  assert.equal(r.plots[0].colors[39], "#A7BE94");
+  assert.equal(r.plots[0].colors[39], "theme:up");
   const sm = run("rsi", { bars, inputs: { smoothingType: "SMA + Bollinger Bands" } });
   assert.deepEqual(sm.plots.map((p) => p.id), ["rsi", "ma", "maUpper", "maLower"]);
 });

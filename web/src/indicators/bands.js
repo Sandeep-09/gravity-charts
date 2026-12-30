@@ -3,9 +3,10 @@
 import { atr, ema, highest, lowest, rma, shiftBack, sma, source, stdev, trueRange } from "./lib/math.js";
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line } from "./lib/common.js";
+import { colorList } from "./tone.js";
 
 const opacityInput = () => inp.num("bandOpacity", "Band Opacity", 6, { min: 0, max: 100, step: 1 });
-const BAND_COLORS = ["#6C9BD2", "#E0A064", "#6C9BD2"];
+const bandColors = () => colorList(["theme:line1", "Upper band and fill"], ["theme:line2", "Middle line"], ["theme:line1", "Lower band"]);
 
 function channel(inputs, upper, basis, lower, titles) {
   const r = emptyResult();
@@ -22,7 +23,7 @@ function channel(inputs, upper, basis, lower, titles) {
 export const bollinger = {
   id: "bb", title: "Bollinger Bands", group: "Bands & Channels", position: "overlay", needs: ["bars"], titleInputs: ["period", "stdDev"],
   inputs: [
-    inp.colors(BAND_COLORS), inp.width(1, "Line Width"), inp.num("period", "Period", 20, { min: 1, step: 1 }),
+    bandColors(), inp.width(1, "Line Width"), inp.num("period", "Period", 20, { min: 1, step: 1 }),
     inp.num("stdDev", "Standard Deviation", 2, { min: 0, step: 0.1 }), inp.smooth(), opacityInput(), inp.source(),
   ],
   compute({ bars, inputs }) {
@@ -43,7 +44,7 @@ export const bollinger = {
 export const keltner = {
   id: "keltner", title: "Keltner Channels", group: "Bands & Channels", position: "overlay", needs: ["bars"], titleInputs: ["period", "multiplier", "source"],
   inputs: [
-    inp.colors(BAND_COLORS), inp.num("period", "Period", 20, { min: 1, step: 1 }), inp.num("multiplier", "Multiplier", 2, { step: 0.1 }),
+    bandColors(), inp.num("period", "Period", 20, { min: 1, step: 1 }), inp.num("multiplier", "Multiplier", 2, { step: 0.1 }),
     inp.bool("useEma", "Exponential Basis", true),
     inp.select("bandStyle", "Band Style", "Average True Range", ["Average True Range", "True Range", "Range"]),
     inp.num("atrPeriod", "ATR Period", 10, { min: 1, step: 1 }), inp.width(1, "Line Width"), inp.smooth(), opacityInput(), inp.source(),
@@ -72,7 +73,7 @@ export const keltner = {
 export const donchian = {
   id: "donchian", title: "Donchian Channels", group: "Bands & Channels", position: "overlay", needs: ["bars"], titleInputs: ["period"],
   inputs: [
-    inp.colors(BAND_COLORS), inp.num("period", "Period", 20, { min: 1, step: 1 }), inp.num("offset", "Offset", 0, { min: 0, max: 500, step: 1 }),
+    bandColors(), inp.num("period", "Period", 20, { min: 1, step: 1 }), inp.num("offset", "Offset", 0, { min: 0, max: 500, step: 1 }),
     inp.width(1, "Line Width"), inp.smooth(), opacityInput(),
   ],
   compute({ bars, inputs }) {
