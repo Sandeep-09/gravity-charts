@@ -16,6 +16,7 @@ import { Agents } from './ui/agents.js';
 import { loadRegistry, registry, registrySource, defaultInputsFor, MAX_INDICATORS, isOrderFlow } from './chart/indicators.js';
 import { STUDIES, STUDY, studyDefaults, studyTitle, studyDescription } from './chart/studies.js';
 import { Dock } from './ui/panels.js';
+import { AlertCenter } from './ui/alerts.js';
 import { openPopover, closePopover, sec, sep, item, toggleItem, openDialog, toast, initTooltips } from './ui/popover.js';
 import { Emitter, store, TFS, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtHMS, fmtPriceComma, fmtVol, fmtPrice, escapeHTML, tzOffset, isDhanSymbol } from './util.js';
 
@@ -95,6 +96,9 @@ class App extends Emitter {
     this.undo = []; this.redo = [];
     this.marketOpen = true;
     this.agents = new Agents(this);
+    this.alerts = new AlertCenter(this);
+    this.alerts.book.on('change', () => this.alertsChanged());
+    this.alerts.sound.on('state', () => this.renderSoundState());
   }
   get ws() { return this.state.workspaces[this.state.ws] || this.state.workspaces[0]; }
   get tz() { return this.state.tz === 'local' ? LOCAL_TZ : this.state.tz; }
@@ -112,6 +116,7 @@ class App extends Emitter {
     for (const [root, min] of Object.entries(this.state.bigMin || {})) hub.sym(root).setBigMin(min);
     await this.agents.initialize();
     this.mountCharts();
+    this.alerts.start(); this.renderSoundState();
     if (this.requestedStock) { const requested = this.requestedStock; this.requestedStock = null; await this.openStock(requested, true); }
     this.save();
     if (!needsLib) { // after the first candles (or 2.5 s), when the connections are free
@@ -193,6 +198,8 @@ class App extends Emitter {
         this.decorateChart(ch);
       });
       ch.el.append(ctl);
+      // capture: the chart's own handler cancels an unfinished drawing, and that right-click should not open a menu
+      ch.el.addEventListener('contextmenu', e => { if (e.target === ch.over && this.tool === 'cursor' && !this.zoomMode && !ch.drawings.creating) { this.setActive(ch); this.alerts.chartMenu(ch, e); } }, true);
       // floating nav toolbar (spec §14)
       const nav = document.createElement('div'); nav.className = 'nav-bar';
       nav.innerHTML = `<div class="grp"><button class="chart-btn" data-n="out" aria-label="Zoom out" data-tip="Zoom out">${icon('minus', 14, 1.5)}</button><button class="chart-btn" data-n="in" aria-label="Zoom in" data-tip="Zoom in">${icon('plus', 14, 1.5)}</button></div>
@@ -287,7 +294,7 @@ class App extends Emitter {
     if(!target)return;
     target.s.studyInputs={...target.s.studyInputs,bubbles:{...target.studyIn('bubbles'),min}};
     this.syncBigTradeThresholds();this.save();target.legend.render();target.invalidate();
-    for(const id of ['big','tape'])this.dock?.get(id)?.schedule();
+    for(const id of ['big','tape','alerts'])this.dock?.get(id)?.schedule();
   }
   // Drawing history retains the chart slot and symbol even across workspace remounts.
   recordDrawing(ch, before, after, root = ch.s.root) {
@@ -396,7 +403,7 @@ class App extends Emitter {
         <button class="tk-ibtn" data-k="bubbles" data-tip="Big trade bubbles" aria-label="Big trade bubbles">${icon('circle-dot', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="book" data-tip="Orderbook" aria-label="Orderbook">${icon('book-open', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="tape" data-tip="Tape" aria-label="Tape">${icon('scroll-text', 13, 1.8)}</button>
-        <button class="tk-ibtn" data-k="alerts" data-tip="Big trade alerts" aria-label="Big trade alerts">${icon('bell', 13, 1.8)}</button>
+        <button class="tk-ibtn" data-k="alerts" data-tip="Alerts" data-kbd="⌥A" aria-label="Alerts">${icon('bell', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="cvd" data-tip="CVD pane" aria-label="CVD pane">${icon('activity', 12, 1.6)}</button>
         <button class="tk-btn" data-k="watchlist" aria-label="F&O Watchlist">Watchlist</button><button class="tk-btn" data-k="panels">${icon('panels-top-left', 12, 1.5)}<span class="lbl">Panels</span><i class="tk-dot hidden"></i></button>
       </div>`;
@@ -413,7 +420,7 @@ class App extends Emitter {
     el.querySelector('[data-k=cvd]').onclick = () => this.active && this.active.setStudy('cvd', !this.active.studyVis('cvd'));
     el.querySelector('[data-k=book]').onclick = () => this.togglePanel('book');
     el.querySelector('[data-k=tape]').onclick = () => this.togglePanel('tape');
-    el.querySelector('[data-k=alerts]').onclick = () => { this.state.bigAlerts = !this.state.bigAlerts; this.save(); this.renderTicker(); toast(this.state.bigAlerts ? 'Big trade alerts <b>on</b>' : 'Big trade alerts <b>off</b>', 1800); };
+    el.querySelector('[data-k=alerts]').onclick = () => this.togglePanel('alerts');
     this.bigTradeOffs = new Map();
     const listen = () => { for (const root of hub.symbols.keys()) if (!this.bigTradeOffs.has(root)) this.bigTradeOffs.set(root, hub.sym(root).on('bigtrade', row => this.onBigTrade(root, row))); };
     listen(); hub.on('symbols', listen);
@@ -445,7 +452,7 @@ class App extends Emitter {
     el.querySelector('[data-k=cvd]').classList.toggle('on', ch.studyVis('cvd'));
     el.querySelector('[data-k=book]').classList.toggle('on', this.state.panels.includes('book'));
     el.querySelector('[data-k=tape]').classList.toggle('on', this.state.panels.includes('tape'));
-    el.querySelector('[data-k=alerts]').classList.toggle('on', !!this.state.bigAlerts);
+    el.querySelector('[data-k=alerts]').classList.toggle('on', this.alerts.inUse);
     el.querySelector('[data-k=panels]').classList.toggle('on', this.state.panels.length > 0);
     const folded = this.state.panels.length > 0;
     $('#app').classList.toggle('folded', folded);
@@ -518,6 +525,7 @@ class App extends Emitter {
         <span class="sb-src">Rithmic · CME</span>
       </div>
       <div class="sb-right">
+        <button class="sb-btn sb-sound hidden" data-k="sound" data-tip="The browser blocks alert sounds until you click">Click to enable sound</button>
         <span class="sb-item" data-k="feed"><span class="dot idle"></span><span class="t">Connecting</span></span>
         <span class="sb-sep sb-hide-sm"></span>
         <span class="sb-item sb-hide-sm" data-k="event"></span>
@@ -530,6 +538,7 @@ class App extends Emitter {
     const sb = $('#statusbar');
     sb.querySelector('[data-open-agents]').onclick = () => this.agents.open();
     this.agents.updateBadge();
+    sb.querySelector('[data-k=sound]').onclick = () => this.alerts.sound.unlock();
     sb.querySelector('[data-k=undo]').onclick = () => this.undoDrawing();
     sb.querySelector('[data-k=redo]').onclick = () => this.redoDrawing();
     const tz = sb.querySelector('[data-k=tz]');
@@ -690,7 +699,8 @@ class App extends Emitter {
       item(col2, { label: 'Heatmap', ic: g('flame'), sel: ch.studyVis('heatmap'), kbd: ['⌥', '⇧', 'H'], onClick: () => { ch.setStudy('heatmap', !ch.studyVis('heatmap')); this.renderTicker(); close(); } });
       item(col2, { label: 'Volume Footprint', ic: g('layers'), sel: ch.studyVis('footprint'), kbd: ['⌥', '⇧', 'F'], onClick: () => { ch.setStudy('footprint', !ch.studyVis('footprint')); this.renderTicker(); close(); } });
       sec(col2, 'Yours');
-      item(col2, { label: 'Big trade alerts', ic: g('bell'), sel: !!this.state.bigAlerts, onClick: () => { this.state.bigAlerts = !this.state.bigAlerts; this.save(); this.renderTicker(); close(); } });
+      item(col2, { label: 'Alerts', ic: g('bell'), sel: this.state.panels.includes('alerts'), kbd: ['⌥', 'A'], onClick: () => { this.togglePanel('alerts'); close(); } });
+      // A new dock panel (holidays is next) needs its entry here and its two entries in ui/panels.js.
       sep(el);
       item(el, { label: 'Hide panels', ic: g('panels-top-left'), disabled: !this.state.panels.length, onClick: () => { this.state.panels = []; this.save(); this.dock.sync([], ch.s.root); this.renderTicker(); this.resizeAll(); close(); } });
     }, { align: 'right' });
@@ -917,7 +927,7 @@ class App extends Emitter {
   openAbout() {
     openDialog((d, close) => {
       d.classList.add('card'); d.style.width = 'min(560px, calc(100vw - 32px))';
-      const rows = [['Symbol search', '/ or type a letter'], ['Indicators', '⌘ K'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
+      const rows = [['Symbol search', '/ or type a letter'], ['Indicators', '⌘ K'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Price alert', 'Right-click a price, or ⌥A'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
       d.innerHTML = `<div class="dlg-head">Keyboard shortcuts<span class="sp"></span><button aria-label="Close">${icon('x', 16, 1.8)}</button></div>
         <div class="form" style="grid-template-columns:1fr auto;padding:4px 20px 12px">${rows.map(([a, b]) => `<label>${a}</label><span class="kbdh">${b}</span>`).join('')}</div>
         <div style="padding:0 20px 18px;color:var(--text-faint);font-size:11.5px">Gravity Chart · live CME order flow from the Rithmic MBO recorder. Icons: Lucide (ISC). Fonts: Inter, Barlow Semi Condensed (OFL).</div>`;
@@ -926,17 +936,18 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- misc
+  // Only symbols on an open chart: a price alert can keep another symbol's feed open.
   onBigTrade(root, row) {
-    if (!this.state.bigAlerts || row[2]<this.chartBigMin(root)) return;
-    const meta = hub.meta(root) || hub.sym(root).meta;
-    toast(`<span class="${row[3] > 0 ? 'buy' : 'sell'}">${row[3] > 0 ? 'BUY' : 'SELL'}</span> <b>${Math.round(row[2])}</b> ${root} @ ${fmtPriceComma(+row[1], meta.decimals)}`, 5000);
-    try {
-      const ac = this._ac || (this._ac = new AudioContext());
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = row[3] > 0 ? 880 : 620; g.gain.value = 0.05;
-      o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.12);
-    } catch { /* audio blocked */ }
+    if (this.charts.some(c => c.s.root === root) && row[2] >= this.chartBigMin(root)) this.alerts.bigTrade(root, row);
   }
+  alertsChanged() {
+    // state.bigAlerts is only a copy for older builds; gravity.alerts holds the setting
+    const big = this.alerts.book.data.big;
+    if (this.state.bigAlerts !== big) { this.state.bigAlerts = big; this.save(); }
+    $('#tickerbar [data-k=alerts]')?.classList.toggle('on', this.alerts.inUse);
+    this.renderSoundState();
+  }
+  renderSoundState() { $('#statusbar [data-k=sound]')?.classList.toggle('hidden', !(this.alerts.inUse && this.alerts.sound.state === 'blocked')); }
   screenshot() {
     const host = $('#charts');
     const r = host.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -975,6 +986,7 @@ class App extends Emitter {
         if (e.shiftKey && e.code === 'KeyH') { ch.setStudy('heatmap', !ch.studyVis('heatmap')); this.renderTicker(); e.preventDefault(); return; }
         if (e.shiftKey && e.code === 'KeyF') { ch.setStudy('footprint', !ch.studyVis('footprint')); this.renderTicker(); e.preventDefault(); return; }
         if (e.shiftKey && e.code === 'KeyR') { this.setTool('rect'); e.preventDefault(); return; }
+        if (!e.shiftKey && e.code === 'KeyA') { this.alerts.openForm(ch); e.preventDefault(); return; }
         const map = { KeyT: 'trend', KeyH: 'hline', KeyR: 'ray', KeyX: 'text' };
         if (map[e.code]) { this.setTool(map[e.code]); e.preventDefault(); return; }
       }

@@ -316,6 +316,7 @@ input, select { font: inherit; color: var(--text); }
 .switch { width: 26px; height: 14px; border-radius: 7px; background: var(--border); position: relative; flex: none; transition: background .15s; }
 .switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: #9a9ca4; transition: transform .15s, background .15s; }
 .switch.on { background: rgba(255,255,255,.35); }
+:root[data-theme="light"] .switch.on { background: var(--border-strong); }
 .switch.on::after { transform: translateX(12px); background: var(--text-warm); }
 .menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; width: 522px; }
 .menu-grid .mi { min-height: 32px; border-radius: 6px; }
