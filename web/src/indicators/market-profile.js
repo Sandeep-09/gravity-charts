@@ -2,6 +2,8 @@
 // regardless of volume. Unobserved minutes and prices between gaps add nothing.
 import { sessionProfileRange } from '../data/session-profile.js';
 import { inp, emptyResult, line } from './lib/common.js';
+import { anchoredPeriods, barOpens, barStep, fillWindow, priorPeriods, sessionHistory } from './lib/coverage.js';
+import { nan } from './lib/math.js';
 import { periodId } from './lib/session.js';
 import { symbolMeta } from '../util.js';
 function rangeAt(t, symbol, rthOnly, cache) {
@@ -68,6 +70,8 @@ export function buildTPO(bars, { tick = .25, rowTicks = 30, bracket = 30, va = 7
       if ((!composite || start === g.start) && b.t < start + 3600000) { ibHigh = Math.max(ibHigh, Math.floor((b.h+step*1e-7)/step)*step); ibLow = Math.min(ibLow, Math.floor((b.l+step*1e-7)/step)*step); }
     }
     const rows = [...cells].sort((a,b) => a[0] - b[0]).map(([row, letters]) => ({ price: +(row * step).toPrecision(12), count: letters.size, letters: [...letters] }));
+    // An opening hour with its first minutes missing is not an initial balance.
+    if (g.bars[0].b.t > g.start) { ibHigh = -Infinity; ibLow = Infinity; }
     return { start: g.start, end: g.end, mode: g.mode, rows, step, rowTicks: ticks, brackets: brackets.size,
       ...profileValueArea(rows, va / 100, vaMethod), ibHigh: isFinite(ibHigh) ? ibHigh : null, ibLow: isFinite(ibLow) ? ibLow : null,
       firstObserved: g.bars[0].b.t, lastObserved: g.bars.at(-1).b.t, partial: g.bars[0].b.t > g.start,
@@ -100,31 +104,43 @@ export const tpo = tpoDefinition('tpo', 'TPO (Market Profile)', false);
 export const sessionTpo = tpoDefinition('sessiontpo', 'Session TPO', false);
 
 export const initialBalance = {
-  id:'initialbalance', title:'Initial Balance', group:'Market Profile', position:'overlay', needs:['bars'],
-  description:'High and low of observed bars in the opening 60 minutes. Developing values use no future bars. NSE 09:15, CME session or regular-session anchor.',
+  id:'initialbalance', title:'Initial Balance', group:'Market Profile', position:'overlay', needs:['bars','entryMinutes'],
+  description:'High and low of the opening 60 minutes, from 1-minute history when chart bars do not line up with that window. Developing values use no future bars. Left blank when the opening is not recorded. NSE 09:15, CME session or regular-session anchor.',
+  entryMinutes:sessionHistory({minutes:true}),
   inputs:[inp.num('minutes','Opening minutes',60,{min:5,max:240,step:5}),inp.bool('rthOnly','Regular session only',false),inp.bool('extensions','1× range extensions',true)],
-  compute({bars,inputs,symbol}) {
-    const r=emptyResult(), keys=['high','low',...(inputs.extensions?['upper','lower']:[])], values=Object.fromEntries(keys.map(k=>[k,new Float64Array(bars.length).fill(NaN)]));
-    const breaks=[],ranges=new Map();let key=null, hi=-Infinity,lo=Infinity;
-    bars.forEach((b,i)=>{ const range=rangeAt(b.t,symbol,inputs.rthOnly,ranges);
-      if(range.start!==key){key=range.start;hi=-Infinity;lo=Infinity;breaks.push(i);}
-      if(b.t<range.start||b.t>=range.end)return;
-      if(b.t<range.start+inputs.minutes*60000){hi=Math.max(hi,b.h);lo=Math.min(lo,b.l);}
-      if(!isFinite(hi)||!isFinite(lo))return;
-      values.high[i]=hi;values.low[i]=lo;
-      if(inputs.extensions){values.upper[i]=hi+(hi-lo);values.lower[i]=lo-(hi-lo);}
-    });
-    keys.forEach((k,i)=>r.plots.push(line(k,`IB ${k}`,values[k],i<2?'#d6a45c':'#7aa2f7',1,{breaks})));return r;
+  compute({bars,inputs,symbol,chartTf,entryMinutes:history}) {
+    const r=emptyResult(), n=bars.length, high=nan(n), low=nan(n), upper=nan(n), lower=nan(n);
+    const step=barStep(bars,chartTf), layout=barOpens(bars,step,symbol), sessions=anchoredPeriods(bars,'session',symbol,step,layout), ranges=new Map();
+    let known=true;
+    for (const period of sessions) {
+      const range=rangeAt(period.t,symbol,inputs.rthOnly,ranges), stop=range.start+inputs.minutes*60000;
+      const found=fillWindow({bars,layout,step,period,from:range.start,to:stop,minutes:history?.minutes?.get(range.sessionStart),high,low});
+      known=found.range || bars[period.last].t+step<=range.start;
+      for (let i=period.first;i<=period.last;i++) {
+        if (layout.opens[i]>=range.end) high[i]=low[i]=NaN;
+        upper[i]=high[i]+(high[i]-low[i]); lower[i]=low[i]-(high[i]-low[i]);
+      }
+    }
+    const breaks=sessions.map(p=>p.first), plots=[['high',high],['low',low],...(inputs.extensions?[['upper',upper],['lower',lower]]:[])];
+    plots.forEach(([k,values],i)=>r.plots.push(line(k,`IB ${k}`,values,i<2?'#d6a45c':'#7aa2f7',1,{breaks})));
+    if (!known) r.status=history?.loading?'Loading 1-minute history':'Opening minutes not available';
+    return r;
   }
 };
 
 export const previousSession = {
-  id:'previoussession',title:'Previous Session OHLC',group:'Market Profile',position:'overlay',needs:['bars'],inputs:[],
-  description:'Previous observed trading session high, low, open and close. Breaks at session boundaries; never substitutes the current session.',
-  compute({bars,symbol}){
-    const r=emptyResult(), keys=['h','l','o','c'], vals=keys.map(()=>new Float64Array(bars.length).fill(NaN));let key=null,current=null,previous=null;const breaks=[];
-    bars.forEach((b,i)=>{const id=periodId(b.t,'session',symbol);if(id!==key){previous=current;current={...b};key=id;breaks.push(i);}else{current.h=Math.max(current.h,b.h);current.l=Math.min(current.l,b.l);current.c=b.c;}
-      if(previous)keys.forEach((k,j)=>vals[j][i]=previous[k]);});
-    keys.forEach((k,i)=>r.plots.push(line(k,`Previous ${k.toUpperCase()}`,vals[i],['#d6a45c','#7aa2f7','#979aa5','#bb9af7'][i],1,{breaks})));return r;
+  id:'previoussession',title:'Previous Session OHLC',group:'Market Profile',position:'overlay',needs:['bars','entryMinutes'],inputs:[],
+  description:'Previous observed trading session high, low, open and close. Breaks at session boundaries; never substitutes the current session, and stays blank unless the whole previous session is known.',
+  entryMinutes:sessionHistory({hours:true}),
+  compute({bars,symbol,chartTf,entryMinutes:history}){
+    const r=emptyResult(), sessions=anchoredPeriods(bars,'session',symbol,barStep(bars,chartTf)), prior=priorPeriods(sessions,'session',symbol,history?.hours);
+    const breaks=sessions.map(p=>p.first);
+    ['h','l','o','c'].forEach((k,j)=>{
+      const values=nan(bars.length);
+      sessions.forEach((p,i)=>{if(prior[i])values.fill(prior[i][k],p.first,p.last+1);});
+      r.plots.push(line(k,`Previous ${k.toUpperCase()}`,values,['#d6a45c','#7aa2f7','#979aa5','#bb9af7'][j],1,{breaks}));
+    });
+    if(sessions.length&&!prior.at(-1))r.status=history?.loading?'Loading previous session':'Previous session not fully loaded';
+    return r;
   }
 };
