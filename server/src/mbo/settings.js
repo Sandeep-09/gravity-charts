@@ -40,6 +40,15 @@ export const MBO_DEFAULTS = Object.freeze({
   reloadMinRatio: 2,         // traded size against the largest size shown
   reloadMinRefills: 2,
 
+  // Large orders (switches are 1 or 0)
+  largeOn: 1,
+  largeMinSize: 50,          // displayed size of one order
+  largeEmitMs: 250,          // changes of one order are gathered this long
+  largeMaxActive: 2000,      // followed at once per symbol
+  estLargeTimes: 5,          // sizes per price only: against the middle size of the shown levels on that side
+  estLargeMinSize: 0,
+  estLargeMinLevels: 5,      // fewer levels than this say nothing about what is usual
+
   // Confidence
   lossyPenalty: 0.15,        // taken off while the recorder reports dropped updates
 });

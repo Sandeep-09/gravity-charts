@@ -1,6 +1,7 @@
 // Estimates for feeds that give sizes per price but no order IDs. Everything emitted here carries
 // `estimate: true`: a size change can hide several orders, and prints are volume steps between quotes.
 import { FlowWindows, Fifo, columnRows } from './flow.js';
+import { LargeLevels } from './large.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 const keyOf = (bid, pt) => pt * 2 + (bid ? 1 : 0);
@@ -15,6 +16,7 @@ export class EstimateEngine {
       const rows = columnRows(map, lo, hi);
       if (rows.b.length || rows.a.length) onColumn({ t, ...rows });
     }));
+    this.large = settings.largeOn ? new LargeLevels(settings, (e) => this.onEvent(e)) : null;
     this._clear();
   }
 
@@ -29,6 +31,7 @@ export class EstimateEngine {
   reset(reason, ms = this.now) {
     if (ms > this.now) this.now = ms;
     this._endBurst();
+    this.large?.clear(this.now);
     this.flow.flush(); this._clear(); this.flow.clear();
     this.counts.resets++; this.lastReset = { t: this.now, reason };
     this.onEvent({ k: 'reset', id: `R:${this.now}:${reason}`, t: this.now, t2: this.now, reason, estimate: true });
@@ -41,10 +44,11 @@ export class EstimateEngine {
     while ((p = this.pendQ.peek()) && p.due <= ms) {
       this.pendQ.shift();
       if (this.pends.get(p.key) === p) this.pends.delete(p.key);
-      if (p.qty > 0) this.flow.push(ms, p.bid, p.pt, -p.qty);
+      if (p.qty > 0) { this.flow.push(ms, p.bid, p.pt, -p.qty); this.large?.pulled(p.bid, p.pt, p.qty); }
     }
     if (this.burst && ms - this.burst.seen > this.s.burstGapMs) this._endBurst();
     this.flow.advance(ms);
+    this.large?.clock(ms);
   }
 
   // ---------------- book ----------------
@@ -60,6 +64,7 @@ export class EstimateEngine {
     const nb = new Map(bids.map((r) => [r[0], r[1]])), na = new Map(asks.map((r) => [r[0], r[1]]));
     if (!fresh) { this._side(true, this.bids, nb, levels); this._side(false, this.asks, na, levels); }
     this.bids = nb; this.asks = na; this.levels = levels; this.bookAt = ms;
+    this.large?.side(true, nb, levels, ms); this.large?.side(false, na, levels, ms);
   }
 
   _side(bid, was, is, levels) {
@@ -126,6 +131,7 @@ export class EstimateEngine {
       this.reloads.set(key, (r = { t: ts, shown: (book?.get(pt) || 0) + (p ? Math.min(size, size - left) : 0), traded: 0, seen: 0, refills: 0 }));
       if (this.reloads.size > 2000) this.reloads.delete(this.reloads.keys().next().value);
     }
+    this.large?.traded(bid, pt, size);
     r.traded += size; r.last = ms; r.lastTs = ts; r.shown = Math.max(r.shown, book?.get(pt) || 0);
 
     const b = this.burst, last = b && b.pts[b.pts.length - 1];

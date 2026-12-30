@@ -122,6 +122,7 @@ const OPS = {
   flow: ({ sym }) => flowNow(sym),
   state: ({ sym }) => { const s = symbolStatus(sym); return { ready: s.ready, lastReset: s.lastReset, flow: flowNow(sym) }; },
   settings: ({ sym }) => settingsOf(sym),
+  large: ({ sym }) => { const e = engineOf(sym); return { t: e?.now || null, ready: !!e?.known, orders: e?.large?.list() || [] }; },
   status: () => ({
     symbols: [...readers.keys(), ...estimators.keys()].map(symbolStatus), errors,
     store: { queued: store.queue.length, dropped: store.dropped, retentionDays: CONFIG.mboRetentionDays, maxRows: store.maxRows },
