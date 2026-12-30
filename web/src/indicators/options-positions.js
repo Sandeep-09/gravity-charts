@@ -73,10 +73,10 @@ export const optionsHeatmap = option('optionsHeatmap', 'Exposure Heatmap', ['opt
     r.status = `${inputs.metric}, ${method === 'flow' ? 'estimated dealer flow' : 'open-interest method'}`; return r;
   }, { overlay: true });
 const plot = (r, id, title, values, color, type = 'line', extra = {}) => { r.plots.push({ id, title, type, color, width: 1.5, values, ...extra }); return r; };
-const recorded = r => (r.plots.some(p => p.values.some(x => x != null)) ? r : nothing('Nothing is recorded for these candles yet'));
+const recorded = r => (r.plots.some(p => p.values.some(Number.isFinite)) ? r : nothing('Nothing is recorded for these candles yet'));
 
 export const spotExposures = option('spotExposures', 'Exposure Through the Day', ['optHistory'], 'Total exposure at each recorded time.', [METRIC(), UP(), DOWN()],
-  ({ h, bars, inputs }, r) => { const values = onBars(bars, h.columns, c => c[METRICS[inputs.metric]], HOUR / 2); plot(r, 'exposure', inputs.metric, values, inputs.up, 'histogram', { colors: values.map(x => (x < 0 ? inputs.down : inputs.up)) }); r.status = h.columns.at(-1)?.method === 'flow' ? 'Estimated dealer flow' : 'Open-interest method'; return recorded(r); });
+  ({ h, bars, inputs }, r) => { const values = onBars(bars, h.columns, c => c[METRICS[inputs.metric]], HOUR / 2); plot(r, 'exposure', inputs.metric, values, inputs.up, 'histogram', { colors: Array.from(values, x => (x < 0 ? inputs.down : inputs.up)) }); r.status = h.columns.at(-1)?.method === 'flow' ? 'Estimated dealer flow' : 'Open-interest method'; return recorded(r); });
 
 export const exposureHistory = option('exposureHistory', 'Exposure by Day', ['optHistory'], 'The last recorded net gamma exposure of each day.', [UP(), DOWN()],
   ({ h, inputs }, r) => { const d = h.days.filter(x => x.gex != null).slice(-60); return d.length ? graph(r, { categories: d.map(x => expiryText(x.date)), series: [{ type: 'bars', points: d.map((x, i) => [i, x.gex]), color: inputs.up, down: inputs.down }], format: money(h) }) : nothing('No day is recorded yet'); });

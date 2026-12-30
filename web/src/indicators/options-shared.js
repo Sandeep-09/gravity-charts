@@ -14,7 +14,7 @@ export const COLOR = (label = 'Line', role = 'line1') => inp.color('color', 'the
 export const METRICS = { 'Gamma (GEX)': 'gex', 'Delta (DEX)': 'dex', 'Vanna (VEX)': 'vex', 'Charm, one day': 'charm' };
 export const METRIC = () => inp.select('metric', 'Exposure', 'Gamma (GEX)', Object.keys(METRICS));
 
-const why = (kind, text, detail = '') => { const r = emptyResult(); r.reason = { kind, text, detail }; return r; };
+const why = (kind, text, detail = '') => { const r = emptyResult(); r.reason = { kind, text, detail }; r.status = text; return r; };
 export const nothing = (text, detail) => why('empty', text, detail);
 /** The answer is not usable yet: say so in plain words. Null when it is. */
 export function notReady(v) {
@@ -57,5 +57,5 @@ export const LEVEL_INPUTS = () => [inp.bool('walls', 'Call and put walls', true)
 /** Puts recorded values on the bars. A value is carried forward for `keep` ms and never backward. */
 export function onBars(bars, rows, pick, keep) {
   let i = -1;
-  return bars.map((b, k) => { const end = bars[k + 1]?.t ?? b.t + (k ? b.t - bars[k - 1].t : 60000); while (i + 1 < rows.length && rows[i + 1].t < end) i++; const row = rows[i]; if (!row || end - row.t > keep + (end - b.t)) return null; return pick(row) ?? null; });
+  return Float64Array.from(bars, (b, k) => { const end = bars[k + 1]?.t ?? b.t + (k ? b.t - bars[k - 1].t : 60000); while (i + 1 < rows.length && rows[i + 1].t < end) i++; const row = rows[i]; if (!row || end - row.t > keep + (end - b.t)) return NaN; return pick(row) ?? NaN; });
 }

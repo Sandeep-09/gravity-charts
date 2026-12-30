@@ -20,7 +20,7 @@ export function drawBoard(ch, ctx, pane, board) {
   else if (board.kind === 'cone') cone(ctx, board, y, ch);
   else if (board.kind === 'cloud') cloud(ctx, box, board, y);
   else if (board.kind === 'marks') marks(ctx, board, y, ch);
-  if (board.levels) levels(ctx, box, board.levels, y, board.kind === 'cone' || board.kind === 'cloud' ? w * 0.35 : 6); // two studies at once keep their labels apart
+  if (board.levels) levels(ctx, box, board.levels, y, board.kind === 'cone' || board.kind === 'cloud' ? w * 0.55 : w * 0.3); // clear of the legend, the order labels and each other
   if (board.note) note(ctx, box, board.note);
   const inner = { x: PAD, y: pane.top + 26, w: w - PAD * 2, h: pane.h - 30 };
   if (board.kind === 'graph') drawGraph(ctx, inner, board); else if (board.kind === 'grid') drawGrid(ctx, inner, board); else if (board.kind === 'tiles') drawTiles(ctx, inner, board);

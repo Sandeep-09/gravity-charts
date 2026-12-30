@@ -22,7 +22,7 @@ async function world({ side = false, drop = {}, days = 0 } = {}) {
   return { optView: await ask('view', 'oi'), optFlow: await ask('view', 'flow'), optHistory: await ask('history', 'oi') };
 }
 const run = (def, data, over = {}) => def.compute({ bars, tz: 'UTC', inputs: { ...resolveInputColors(def, Object.fromEntries(def.inputs.map(i => [i.name, i.default]))), ...over }, ...data });
-const drawn = r => !!r.board || r.plots.some(p => p.values.some(v => v != null));
+const drawn = r => !!r.board || r.plots.some(p => p.values.some(Number.isFinite));
 function canvas() { const calls = { n: 0, bad: [], text: [] }; const check = (name, a) => { calls.n++; if (a.some(v => typeof v === 'number' && !Number.isFinite(v))) calls.bad.push(name); };
   return { calls, ctx: new Proxy({ measureText: s => ({ width: String(s).length * 6 }) }, { get: (t, k) => k in t ? t[k] : (...a) => { check(k, a); if (k === 'fillText') calls.text.push(String(a[0])); }, set: (t, k, v) => { if (/Style/.test(k)) assert.ok(typeof v === 'string' && v && !v.startsWith('theme:'), `${k}=${v}`); return true; } }) }; }
 const host = { plotW: 900, spacing: 7, bars, xAtTime: t => 850 + (t - bars.at(-1).t) / MIN * 7, y: (p, v) => p.top + p.h / 2 - (v - 25250) / 10 };

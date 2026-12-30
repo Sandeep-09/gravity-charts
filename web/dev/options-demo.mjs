@@ -25,7 +25,7 @@ function draw() {
   panes.forEach((def, i) => {
     const p = { top: main.h + i * low / panes.length, h: low / panes.length }, out = compute(def); ctx.fillStyle = T.border; ctx.fillRect(0, p.top, r.width, 1); ctx.font = font(11, 600); ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillStyle = T.text; ctx.fillText(def.title + (out.reason ? `: ${out.reason.text}. ${out.reason.detail || ''}` : ''), 8, p.top + 8);
     drawBoard(host, ctx, p, out.board);
-    const all = out.plots.flatMap(l => l.values.filter(v => v != null)); if (all.length) { const lo = Math.min(0, ...all), hi = Math.max(0, ...all); for (const l of out.plots) { ctx.strokeStyle = l.color; ctx.beginPath(); l.values.forEach((v, k) => { if (v != null) ctx.lineTo(x(bars[k].t), p.top + p.h - 8 - (v - lo) / (hi - lo || 1) * (p.h - 36)); }); ctx.stroke(); } }
+    const all = out.plots.flatMap(l => [...l.values].filter(Number.isFinite)); if (all.length) { const lo = Math.min(0, ...all), hi = Math.max(0, ...all); for (const l of out.plots) { ctx.strokeStyle = l.color; ctx.beginPath(); l.values.forEach((v, k) => { if (Number.isFinite(v)) ctx.lineTo(x(bars[k].t), p.top + p.h - 8 - (v - lo) / (hi - lo || 1) * (p.h - 36)); }); ctx.stroke(); } }
   });
 }
 addEventListener('resize', draw); draw();
