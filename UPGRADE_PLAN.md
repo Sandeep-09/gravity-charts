@@ -34,6 +34,13 @@ The Stocks group alert services on Kira stay stopped.
 - Older builds fail to start if a layout was saved with the Alerts panel open (matters for rollback).
 - Fixed 2026-12-31: damaged recordings marked finished, failed resyncs not retried, last CME bar dropped on load.
 
+## Deployed to Kira, 2026-12-31 13:21 IST (cycle 2, commit 7d7c68d)
+- Approved by the owner. One restart of `gravity-chart.service`. HostBRR and GitHub untouched; packages and unit files unchanged.
+- Backup: `/home/hermes/backups/gravity-chart-20261231-predeploy` (`app.tgz`, unit files, and `gravity.db`, 6 GB, integrity checked).
+- Checked live: NQ and GC candles, order book (no mismatches), Level 3 events and sweep, stacking, pulling and absorption alerts in a browser, no browser or service errors. Iceberg, large-order and strong-level alerts had no event to show in a quiet hour.
+- Level 3 events now persist in the new `server/data/mbo.db`.
+- Roll back: close the Alerts panel, restore `app.tgz`, restart. The databases can stay.
+
 ## Deployed to Kira, 2026-12-30 17:11 IST
 - One restart of `gravity-chart.service`. HostBRR, the tunnel, SSH settings and Kronos leftovers untouched.
 - Backup: `/home/hermes/backups/gravity-chart-20261230-predeploy` (code, small data files, unit files; not the 6 GB database, whose layout did not change).
