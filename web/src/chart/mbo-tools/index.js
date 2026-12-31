@@ -1,5 +1,5 @@
-import { T } from '../theme.js';
 import { store } from '../../util.js';
+import { openDialog } from '../../ui/popover.js';
 import { available, createMboSource } from '../../data/mbo-tools.js';
 import { depthSeries } from './model.js';
 import { drawDepth, drawMarks, tooltip } from './draw.js';
@@ -11,7 +11,7 @@ export const settings = [
   { name: 'depth', label: 'Filtered depth' },
 ].map(d => ({ ...d, type: 'boolean', default: false })).concat([
   { name: 'min', label: 'Minimum size', type: 'number', min: 0, default: 10 },
-  { name: 'max', label: 'Maximum size (blank for any)', type: 'number', min: 0, default: null },
+  { name: 'max', label: 'Maximum size', type: 'number', min: 0, default: null },
 ]);
 
 function controls(container, values, change) {
@@ -25,6 +25,7 @@ function controls(container, values, change) {
       input.min = d.min;
       input.required = d.name === 'min';
       input.value = values[d.name] ?? '';
+      if (d.name === 'max') input.placeholder = 'Any';
     } else input.checked = values[d.name];
     input.onchange = () => {
       input.setCustomValidity('');
@@ -231,22 +232,16 @@ export function mountMboTools(chart, container, { source = shared, storageKey = 
 
   // Without an inline host, defer both the dialog and capability lookup until opened.
   function openSettings() {
-    if (container || closed) return;
-    if (!dialog) {
-      dialog = document.createElement('dialog');
-      const title = document.createElement('h3'), rows = document.createElement('div');
-      title.textContent = 'Order book marks';
-      rows.style.cssText = 'display:grid;gap:12px;margin-bottom:16px';
-      const done = document.createElement('button');
-      done.textContent = 'Done';
-      done.onclick = () => dialog.close();
-      dialog.append(title, rows, done);
-      chart.el.append(dialog);
-      update = controls(rows, values, changed);
-    }
-    dialog.style.cssText = 'background:' + T.bg + ';color:' + T.text + ';border:1px solid ' + T.border;
+    if (container || closed || dialog) return;
+    dialog = openDialog((d, close) => {
+      d.classList.add('card');
+      d.setAttribute('aria-label', 'Order book marks');
+      d.innerHTML = '<div class="dlg-head">Order book marks</div><div class="mark-fields"></div><div class="dlg-foot"><button class="btn primary">Done</button></div>';
+      d.querySelector('button').onclick = close;
+      update = controls(d.querySelector('.mark-fields'), values, changed);
+      update(caps, notes);
+    }, { width: 430, onClose() { dialog = null; update = null; } });
     discover();
-    dialog.showModal();
   }
 
   let view;
@@ -272,6 +267,6 @@ export function mountMboTools(chart, container, { source = shared, storageKey = 
       hits = drawMarks(ctx, view, state);
     },
     tooltip(ctx) { tooltip(ctx, hits, chart); },
-    close() { closed = true; request?.abort(); stop?.(); dialog?.remove(); container?.replaceChildren(); },
+    close() { closed = true; request?.abort(); stop?.(); dialog?.close(); container?.replaceChildren(); },
   };
 }

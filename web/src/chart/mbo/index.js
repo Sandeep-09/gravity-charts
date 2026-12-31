@@ -143,12 +143,7 @@ export function mountMbo(chart, feed, container) {
         d.innerHTML = '<div class="dlg-head">Order flow marks</div><div class="mark-fields"></div><div class="dlg-foot"><button class="btn primary">Done</button></div>';
         d.querySelector('button').onclick = close;
         const fields = d.querySelector('.mark-fields');
-        fields.style.cssText = 'display:grid;gap:14px;padding:18px;max-height:60vh;overflow:auto';
         settings(fields);
-        for (const row of fields.children) {
-          row.style.cssText = 'display:grid;grid-template-columns:1fr minmax(0,110px);gap:4px 12px;align-items:center';
-          row.querySelector('small').style.cssText = 'grid-column:1/-1;color:var(--text-muted)';
-        }
       }, { width: 430, onClose() { dialog = null; update = null; } });
     },
     // Reuse base-resolution history only. Coarser columns store maxima,

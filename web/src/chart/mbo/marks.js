@@ -42,9 +42,23 @@ export function describe(e) {
   }
 }
 
+// Sweeps can come many a minute, so only those with room get a label: the largest first, then the newest.
+// The rest keep a fainter mark and explain themselves on hover. items: [{ size, t, places: [{ x, y, w }] }]
+export const LABEL_H = 16;
+const GAP_X = 14, GAP_Y = 5;
+export function placeLabels(items, taken) {
+  const used = [...taken], chosen = new Map();
+  const free = r => !used.some(u => r.x < u.x + u.w + GAP_X && u.x < r.x + r.w + GAP_X && Math.abs(r.y - u.y) < LABEL_H + GAP_Y);
+  for (const item of [...items].sort((a, b) => b.size - a.size || b.t - a.t)) {
+    const spot = item.places.find(free);
+    if (spot) { used.push(spot); chosen.set(item, spot); }
+  }
+  return chosen;
+}
+
 // x takes epoch ms, y takes ticks. Draw after axes so badges can use the margin.
 export function drawMarks(ctx, { x, y, top, height, width, price }, state, options) {
-  const hits = [], badges = [];
+  const hits = [], badges = [], taken = [], sweeps = [];
   const bottom = top + height;
   ctx.save();
   ctx.font = font(11, 600);
@@ -56,6 +70,7 @@ export function drawMarks(ctx, { x, y, top, height, width, price }, state, optio
     ctx.fillRect(left, cy - 8, w, 16);
     ctx.fillStyle = color;
     ctx.fillText(text, left + 4, cy);
+    taken.push({ x: left, y: cy, w });
     return left + w;
   }
   ctx.save();
@@ -110,11 +125,13 @@ export function drawMarks(ctx, { x, y, top, height, width, price }, state, optio
       if (notes.length) caption(notes.join(' '), cy, ink);
       if (options.badge) badges.push([price(e.pt), cy, ink]);
     } else if (e.k === 'sweep') {
-      ctx.beginPath(); ctx.moveTo(left, cy); ctx.lineTo(right, endY); ctx.stroke();
-      const d = Math.sign(cy - endY) || e.side;
-      ctx.beginPath(); ctx.moveTo(right, endY); ctx.lineTo(right - 4, endY + d * 6);
-      ctx.lineTo(right + 4, endY + d * 6); ctx.fill();
-      caption(e.size + ' · ' + e.prices + ' prices' + (estimate ? ' · estimate' : ''), endY, color);
+      const text = e.size + (estimate ? ' · estimate' : ''), w = ctx.measureText(text).width + 8;
+      const places = [];
+      if (right + 5 + w <= width) places.push({ x: right + 5, y: endY, w });
+      if (left - 5 - w >= 0) places.push({ x: left - 5 - w, y: endY, w });
+      sweeps.push({ size: e.size, t: e.t2 ?? e.t, places, text, color, left, right, low, high, cy, endY,
+        d: Math.sign(cy - endY) || e.side, event: estimate ? { ...e, estimate } : e });
+      continue;
     } else {
       const r = Math.min(15, 5 + Math.sqrt(e.size) / 3);
       const cx = right;
@@ -130,6 +147,21 @@ export function drawMarks(ctx, { x, y, top, height, width, price }, state, optio
     }
     hits.push({ left: left - 5, right: right + 5, low, high, event: estimate ? { ...e, estimate } : e });
   }
+  const labelled = placeLabels(sweeps, taken);
+  // faint ones first, so a labelled sweep is never covered
+  for (const s of [...sweeps].sort((a, b) => labelled.has(a) - labelled.has(b))) {
+    const spot = labelled.get(s);
+    ctx.globalAlpha = spot ? 1 : .4;
+    ctx.fillStyle = ctx.strokeStyle = s.color;
+    ctx.lineWidth = spot ? 2 : 1;
+    ctx.beginPath(); ctx.moveTo(s.left, s.cy); ctx.lineTo(s.right, s.endY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(s.right, s.endY); ctx.lineTo(s.right - 4, s.endY + s.d * 6);
+    ctx.lineTo(s.right + 4, s.endY + s.d * 6); ctx.fill();
+    hits.push({ left: Math.min(s.left, spot?.x ?? s.left) - 5, right: Math.max(s.right, spot ? spot.x + spot.w : s.right) + 5,
+      low: s.low, high: s.high, event: s.event });
+  }
+  ctx.globalAlpha = 1;
+  for (const [s, spot] of labelled) label(s.text, spot.x, spot.y, s.color);
   ctx.restore();
   for (const [text, cy, ink] of badges) label(text, width + 1, cy, ink);
   ctx.restore();

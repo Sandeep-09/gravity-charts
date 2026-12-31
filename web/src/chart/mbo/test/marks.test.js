@@ -100,3 +100,20 @@ test('tooltip ignores pointer coordinates outside the plot bounds', () => {
     assert.equal(calls.length, 0);
   }
 });
+
+test('sweep labels never overlap, the largest win, and every sweep can still be hovered', async () => {
+  const { placeLabels, LABEL_H } = await import('../marks.js');
+  const events = Array.from({ length: 400 }, (_, i) => ({ k: 'sweep', id: i, side: i % 2 ? 1 : -1, t: i, t2: i, pt: 100 + (i * 7) % 40, pt2: 103 + (i * 7) % 40, size: 5 + (i * 13) % 97, prices: 3 }));
+  const labels = [], ctx = new Proxy({ measureText: s => ({ width: s.length * 7 }) }, {
+    get: (obj, key) => obj[key] ?? ((...args) => { if (key === 'fillText') labels.push({ text: args[0], x: args[1] - 4, y: args[2], w: args[0].length * 7 + 8 }); }) });
+  const view = { top: 0, width: 800, height: 300, x: t => t * 2, y: pt => 300 - pt * 2, price: String };
+  const hits = drawMarks(ctx, view, { ...exact, events }, { ...defaults, sweeps: true });
+  assert.equal(hits.length, 400);
+  assert.ok(labels.length > 5 && labels.length < 100, String(labels.length));
+  for (const a of labels) for (const b of labels) if (a !== b)
+    assert.ok(a.x >= b.x + b.w || b.x >= a.x + a.w || Math.abs(a.y - b.y) >= LABEL_H, a.text + ' over ' + b.text);
+  assert.ok(labels.some(l => l.text === String(Math.max(...events.map(e => e.size)))));
+  const big = { size: 90, t: 1, places: [{ x: 0, y: 0, w: 20 }] }, small = { size: 5, t: 2, places: [{ x: 4, y: 0, w: 20 }] };
+  assert.deepEqual([...placeLabels([small, big], []).keys()], [big]);
+  assert.equal(placeLabels([big], [{ x: 0, y: 0, w: 20 }]).size, 0);
+});
