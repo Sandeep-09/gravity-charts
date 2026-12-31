@@ -15,5 +15,6 @@ test-results/
 playwright-report/
 /server/data/*
 !/server/data/nse-holidays.json
+!/server/data/cme-holidays.json
 /artifacts/
 /.agent-logs/

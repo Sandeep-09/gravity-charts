@@ -39,6 +39,7 @@ export class GzReader {
     this.src = fs.createReadStream(file, { highWaterMark: 1 << 20 });
     this.z = zlib.createGunzip({ chunkSize: 1 << 20 });
     this.src.on('error', (e) => { this.error = e; this.z.destroy(e); });
+    this.z.on('error', (e) => { this.error ??= e; }); // an error may arrive before the first read()
     this.it = this.src.pipe(this.z)[Symbol.asyncIterator]();
   }
 

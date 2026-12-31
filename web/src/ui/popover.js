@@ -77,13 +77,27 @@ export function openDialog(build, opts = {}) {
   bd.append(dlg);
   layer().append(bd);
   const prevFocus = document.activeElement;
-  const close = () => { bd.remove(); document.removeEventListener('keydown', onKey, true); opts.onClose && opts.onClose(); if (prevFocus && prevFocus.focus) prevFocus.focus(); };
-  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); } };
+  const close = () => { bd.remove(); document.removeEventListener('keydown', onKey, true); opts.onClose && opts.onClose(); const back = prevFocus?.isConnected ? prevFocus : opts.returnFocus?.(); back?.focus?.(); };
+  const onKey = e => {
+    if (e.key === 'Tab') return keepFocusIn(dlg, e);
+    if (e.key !== 'Escape') return;
+    e.stopPropagation(); e.preventDefault();
+    // something open inside the dialog may take the first Escape
+    if (!dlg.contains(document.activeElement) || document.activeElement.dispatchEvent(new CustomEvent('dialog-escape', { bubbles: true, cancelable: true }))) close();
+  };
   bd.addEventListener('pointerdown', e => { if (e.target === bd) close(); });
   document.addEventListener('keydown', onKey, true);
   build(dlg, close);
-  const f = dlg.querySelector('input, button'); if (f) f.focus();
+  const f = dlg.querySelector('[data-autofocus]') || dlg.querySelector('input, button'); if (f) f.focus();
   return { el: dlg, close };
+}
+// Tab and Shift+Tab stay inside the open dialog
+function keepFocusIn(dlg, e) {
+  if (!dlg.contains(document.activeElement) && document.activeElement !== document.body) return; // a menu opened over the dialog
+  const all = [...dlg.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.checkVisibility());
+  if (!all.length) return;
+  const first = all[0], last = all[all.length - 1], at = document.activeElement;
+  if (e.shiftKey ? at === first || !dlg.contains(at) : at === last || !dlg.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
 }
 
 export function toast(html, ms = 4000) {

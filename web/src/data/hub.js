@@ -1,8 +1,15 @@
 import { applyIndexPrice, markIndexHistory } from './index-price.js';
 // Data layer: REST helpers, the WebSocket feed, per-symbol live state and per-(symbol, tf) bar series.
-import { Emitter, barTime, sessionStart, lowerBound, store, registerSymbolMeta, isDhanSymbol, symbolMeta } from '../util.js';
+import { Emitter, barTime, sessionStart, lowerBound, store, registerSymbolMeta, isDhanSymbol, isNseSymbol, symbolMeta, TFS, tradeInterval } from '../util.js';
 import { projectResponse, projectFrame, canonicalQuantity } from './volume-display.js';
 import { recordWatchReceipts } from './feed-status.js';
+import { fpRows, sessionDelta } from './intervals/bars.js';
+import { baseInterval, isInterval } from './intervals/parse.js';
+import { MergedSeries } from './intervals/merged-series.js';
+import { TradeSeries } from './intervals/trade-series.js';
+import { isFormula } from './intervals/formula.js';
+import { FormulaSeries, FormulaSymbol, formulaSymbols } from './intervals/formula-series.js';
+export { fpRows };
 
 // requests started by the inline script in index.html before any module loaded
 const PF = (typeof window !== 'undefined' && window.__prefetch) || null;
@@ -160,17 +167,25 @@ class SymbolState extends Emitter {
     this.big = a.slice(0, i).concat(rows, a.slice(k));
   }
   // Full tape (every print) only for studies that need it (Large Prints). Live prints stay in this.tape.
-  ensureTape(from) {
-    from = Math.max(from, Date.now() - 12 * 3600000);
+  // It goes back 12 hours at most, or to `open` for a study that adds up from the session open.
+  ensureTape(from, open = null) {
+    const now = Date.now();
+    from = Math.max(from, now - 12 * 3600000);
+    if (open != null) from = Math.min(from, Math.max(open, now - 24 * 3600000));
     if (this.tapeLoading || (this.tapeFrom != null && from >= this.tapeFrom) || Date.now() < (this.tapeRetryAt || 0)) return;
     const to = this.tapeFrom != null ? this.tapeFrom - 1 : null, LIMIT = 50000;
     this.tapeLoading = true; this.emit('loading');
     // pages walk backwards from the newest print (without `from` the server returns the last `limit` up to `to`)
     API('trades', { symbol: this.root, to, limit: LIMIT }).then(r => {
-      const rows = r.trades || [];
+      let rows = r.trades || [];
+      const full = rows.length >= LIMIT;
+      if (full) { // the page may cut through prints of one millisecond: leave that one whole for the next page
+        const k = rows.findIndex(t => t[0] > rows[0][0]);
+        if (k > 0) rows = rows.slice(k);
+      }
       if (to == null) { this.tapeHist = rows; this.tapeHistEnd = rows.length ? rows[rows.length - 1][0] : 0; }
       else this.tapeHist = rows.concat(this.tapeHist || []);
-      this.tapeFrom = rows.length < LIMIT ? 0 : rows[0][0];
+      this.tapeFrom = full ? rows[0][0] : 0;
       this.tapeLoading = false;
       this.emit('tapeload');
     }).catch(e => { console.warn('trades', e); this.tapeLoading = false; this.tapeRetryAt = Date.now() + 15000; })
@@ -192,6 +207,8 @@ class SymbolState extends Emitter {
 }
 
 // ------------------------------------------------------------------ bar series
+// Background history for session studies (VWAP, previous session, daily pivots) stops at this many bars.
+const SESSION_BARS_MAX = 6000;
 export class Series extends Emitter {
   constructor(hub, root, tf) {
     super();
@@ -211,12 +228,13 @@ export class Series extends Emitter {
   // first page fits the screen; older history is fetched in the background right after the first draw
   limitFor() { return Math.min(1500, Math.max(400, this.hub.barsHint || 0)); }
   async load() {
-    this.gen = (this.gen || 0) + 1; this.loadingMore = false;
+    clearTimeout(this.retryTimer);
+    const gen = this.gen = (this.gen || 0) + 1;
+    this.loadingMore = false;
     this.ready = false; this.buffer = [];
     this.loading = 'bars'; this.emit('loading');
     try {
       const pf = takePrefetch('bars', p => p.root === this.root && p.tf === this.tf);
-      const gen = this.gen;
       const r = await (pf || API('bars', { symbol: this.root, tf: this.tf, limit: this.limitFor(), fp: 1 }));
       if (gen !== this.gen) return;
       this.bars = r.bars || [];
@@ -228,16 +246,23 @@ export class Series extends Emitter {
       this.loading = 'tape'; this.emit('loading');
       if (!timing.bars) timing.bars = Math.round(performance.now());
       this.emit('reset');
-      await this.rebuildLast();
+      const formingAt = this.bars[this.bars.length - 1]?.t;
+      await this.rebuildLast(() => gen === this.gen);
+      if (gen !== this.gen) return;
       this.computeCVD(Math.max(0, this.bars.length - 2));
       this.loading = null; this.emit('loading');
-      this.emit('update', false);
+      this.emit('update', false, formingAt); // the last argument is the time of the first bar that changed
       // backfill older history without blocking anything
-      setTimeout(() => { if (gen === this.gen && this.bars.length < 1200) this.loadMore(); }, 1500); // after the other first-load layers
-    } catch (e) { this.loading = null; this.error = String(e.message || e); this.emit('error', this.error); this.emit('loading'); setTimeout(() => this.load(), 3000); }
+      setTimeout(() => this.loadSessions(gen, this.bars.length < 1200), 1500); // after the other first-load layers
+      if (this.resyncAgain) this.resync();
+    } catch (e) {
+      if (gen !== this.gen) return;
+      this.loading = null; this.error = String(e.message || e); this.emit('error', this.error); this.emit('loading');
+      this.retryTimer = setTimeout(() => { if (gen === this.gen) this.load(); }, 3000);
+    }
   }
   // rebuild the forming bar from raw trades so live trades can be de-duplicated against it
-  async rebuildLast() {
+  async rebuildLast(current) {
     const last = this.bars[this.bars.length - 1];
     if (this.sym.meta.kind === 'INDEX' || this.root === 'NIFTY_SPOT') {
       this.buffer = null;
@@ -245,17 +270,19 @@ export class Series extends Emitter {
       return;
     }
     if (!last) { const buf = this.buffer; this.buffer = null; for (const t of buf) this.applyTrade(t); return; }
-    let trades = null;
+    let trades = null, failed = false;
     try {
       const pf = takePrefetch('trades', p => p.root === this.root && p.tf === this.tf && p.tradesFrom === last.t);
       const r = await (pf || API('trades', { symbol: this.root, from: last.t, limit: 5000 }));
       if (r.trades && r.trades.length < 5000) trades = r.trades;
-    } catch { /* keep REST bar */ }
+    } catch { failed = true; } // keep REST bar
+    if (!current()) return;
     const buf = this.buffer; this.buffer = null;
-    if (trades && !(isDhanSymbol(this.root) && !trades.length)) {
+    if (trades?.length || (trades && !isDhanSymbol(this.root))) {
       const seen = new Set();
       const key = t => t[0] + '|' + t[1] + '|' + t[2] + '|' + t[4] + '|' + t[5];
-      if (this.bars[this.bars.length - 1] === last) this.bars.pop();
+      // A broker bar can precede the first recorded trade by several intervals.
+      if (trades.length && barTime(trades[0][0], this.tf, this.root) === last.t) this.bars.pop();
       for (const t of trades) { seen.add(key(t)); this.applyTrade(t); }
       for (const t of buf) if (!seen.has(key(t))) this.applyTrade(t);
     } else {
@@ -263,23 +290,55 @@ export class Series extends Emitter {
       last.fpDirty = true;
       for (const t of buf) if (t[0] >= last.t + this.tfms) this.applyTrade(t);
     }
+    return !failed;
   }
-  async resync() {
-    // after a reconnect: refetch the most recent bars and replace the tail
-    const n = this.bars.length; if (!n) return this.load();
+  // One at a time: two running together (chart and provider reconnect) would share and clear one trade buffer.
+  resync() {
+    if (this.closed) return;
+    if (this.resyncing || this.loading) { this.resyncAgain = true; return this.resyncing; }
+    clearTimeout(this.retryTimer);
+    this.resyncAgain = false;
+    const gen = this.gen, root = this.root, symbol = this.sym.meta.symbol;
+    const current = () => gen === this.gen && root === this.root && symbol === this.sym.meta.symbol;
+    this.resyncing = this.resyncOnce(current).then(ok => {
+      this.resyncing = null;
+      if (!current()) {
+        if (gen === this.gen) this.buffer = null;
+        return;
+      }
+      if (ok) {
+        this.retryDelay = 0;
+        if (this.resyncAgain) return this.resync();
+      } else {
+        this.retryDelay = Math.min(30000, (this.retryDelay || 500) * 2);
+        this.retryTimer = setTimeout(() => {
+          if (current()) this.resync();
+        }, this.retryDelay);
+      }
+    });
+    return this.resyncing;
+  }
+  async resyncOnce(current) {
+    // After a reconnect refetch the tail, or the first page for an empty series.
+    const n = this.bars.length;
     try {
-      const from = this.bars[Math.max(0, n - 3)].t;
+      const from = this.bars[Math.max(0, n - 3)]?.t;
       this.buffer = [];
-      const r = await API('bars', { symbol: this.root, tf: this.tf, from, fp: 1 });
+      const r = await API('bars', { symbol: this.root, tf: this.tf, from, limit: n ? undefined : this.limitFor(), fp: 1 });
+      if (!current()) return;
       const i = lowerBound(this.bars, from, b => b.t);
       const fresh = r.bars || [];
       if (this.root === 'NIFTY_SPOT' || this.sym.meta.kind === 'INDEX') markIndexHistory(fresh,this.tf,this.root);
       this.bars.splice(i, this.bars.length - i, ...fresh);
-      await this.rebuildLast();
+      const rebuilt = await this.rebuildLast(current);
+      if (!current()) return;
       this.computeCVD(Math.max(0, i - 1));
-      this.emit('update', true);
+      this.emit('update', true, from);
+      return rebuilt !== false;
     } catch {
-      this.buffer = null;
+      if (!current()) return;
+      const buf = this.buffer; this.buffer = null;
+      if (buf && buf.length) this.applyLive(buf); // keep the bars we have, plus what arrived meanwhile
       if (this.root === 'NIFTY_SPOT' || this.sym.meta.kind === 'INDEX') { for (const m of this.priceBuffer.splice(0)) applyIndexPrice(this.bars,m,this.tf,this.root); this.emit('update',true); }
     }
   }
@@ -301,19 +360,44 @@ export class Series extends Emitter {
     } catch (e) { console.warn('loadMore', e); this.holdMoreUntil = Date.now() + 3000; }
     finally { if (gen === this.gen) { this.loadingMore = false; this.emit('loading'); } }
   }
+  // True while the current or previous session starts before the first loaded bar and can be reached within
+  // SESSION_BARS_MAX. An earlier session's bar proves that a session is loaded from its beginning.
+  needsSession() {
+    const bars = this.bars, n = bars.length;
+    if (!n || this.tf >= 86400 || n >= SESSION_BARS_MAX) return false;
+    const start = sessionStart(bars[n - 1].t, this.root), current = (bars[n - 1].t - start) / this.tfms + 1;
+    if (current > SESSION_BARS_MAX) return false;
+    const i = lowerBound(bars, start, b => b.t), day = (isNseSymbol(this.root) ? 6.5 : 23) * 3600000;
+    const both = current + day / this.tfms <= SESSION_BARS_MAX;
+    if (!i) return both || bars[0].t > start;
+    if (!both) return false;
+    const prev = sessionStart(bars[i - 1].t, this.root);
+    return bars[0].t > prev && sessionStart(bars[0].t, this.root) === prev;
+  }
+  // one page at a time, with a pause between pages so that live data and other charts go first
+  async loadSessions(gen, page = false) {
+    if (gen !== this.gen || this.refs <= 0 || !(page || this.needsSession())) return;
+    const first = this.bars[0]?.t;
+    await this.loadMore();
+    if (gen === this.gen && this.hasMore && this.needsSession()) setTimeout(() => this.loadSessions(gen), this.bars[0].t < first ? 250 : 3000);
+  }
   onPrice(m) {
     if (this.buffer || !this.ready) { this.priceBuffer.push(m); if (this.priceBuffer.length > 5000) this.priceBuffer.shift(); return; }
     const appended = applyIndexPrice(this.bars, m, this.tf, this.root);
-    this.emit('update', appended > 0);
+    this.emit('update', appended > 0, barTime(m.t, this.tf, this.root));
   }
   onTrades(data) {
     if (this.buffer) { this.buffer.push(...data); return; }
     if (!this.ready) return;
-    let appended = 0;
-    for (const t of data) appended += this.applyTrade(t);
-    const i = this.bars.length - 1 - appended;
-    this.computeCVD(Math.max(0, i));
-    this.emit('update', appended > 0);
+    this.applyLive(data);
+  }
+  applyLive(data) {
+    let appended = 0, first = Infinity;
+    for (const t of data) { appended += this.applyTrade(t); if (t[0] < first) first = t[0]; }
+    // a late print changes the delta of its own bar and so of every bar after it
+    const since = barTime(first, this.tf, this.root), late = lowerBound(this.bars, since, b => b.t);
+    this.computeCVD(Math.max(0, Math.min(this.bars.length - 1 - appended, late)));
+    this.emit('update', appended > 0, since);
   }
   applyTrade(tr) {
     const [ts, price, size, side] = tr;
@@ -340,28 +424,20 @@ export class Series extends Emitter {
     b.fpDirty = true;
     return added;
   }
-  // session-anchored cumulative volume delta
+  // Session cumulative delta: blank until the session open is loaded (see sessionDelta). Daily bars hold whole
+  // sessions and keep one running total from the first loaded day.
   computeCVD(from) {
-    const bars = this.bars;
-    let cum = from > 0 && Number.isFinite(bars[from - 1].cvd) ? bars[from - 1].cvd : 0;
-    let sess = from > 0 ? (this.tf >= 86400 ? -1 : sessionStart(bars[from - 1].t, this.root)) : -2;
-    for (let i = from; i < bars.length; i++) {
-      const b = bars[i];
-      if (this.tf < 86400) { const s = sessionStart(b.t, this.root); if (s !== sess) { cum = 0; sess = s; } }
-      b.cvo = cum; cum += b.bv - b.sv; b.cvd = cum;
-      if (b.flowCoverage === 'unavailable') { b.cvo = NaN; b.cvd = NaN; }
-    }
+    const bars = this.bars, daily = this.tf >= 86400, first = bars[0];
+    sessionDelta(bars, from, daily ? () => 0 : t => sessionStart(t, this.root), daily || !first || first.t <= sessionStart(first.t, this.root));
   }
-  release() { if (--this.refs <= 0) { for (const u of this._unsub) u(); this.hub.dropSeries(this); } }
-}
-
-// footprint rows of a bar (sorted [pt, sell, buy])
-export function fpRows(b) {
-  if (b.fpm && b.fpDirty) {
-    b.fp = [...b.fpm.entries()].sort((x, y) => x[0] - y[0]).map(([p, v]) => [p, v[0], v[1]]);
-    b.fpDirty = false;
+  release() {
+    if (--this.refs > 0 || this.closed) return;
+    this.closed = true;
+    this.gen++;
+    clearTimeout(this.retryTimer);
+    for (const u of this._unsub) u();
+    this.hub.dropSeries(this);
   }
-  return b.fp || [];
 }
 
 // ------------------------------------------------------------------ hub
@@ -413,6 +489,7 @@ class Hub extends Emitter {
       const st = this.states.get(m.root);
       if (st) { st.meta = m; if (Number.isFinite(m.lastPrice) && (st.lastPrice == null || (Number.isFinite(m.lastTs) && m.lastTs > (st.lastTs || 0)))) { st.lastPrice = m.lastPrice; st.lastTs = m.lastTs; } }
     }
+    for (const st of this.states.values()) st.followSession?.();
     this.emit('symbols');
   }
   byContract(c) {
@@ -422,6 +499,7 @@ class Hub extends Emitter {
   meta(root) { return this.symbols.get(root); }
   sym(root) {
     let s = this.states.get(root);
+    if (!s && isFormula(root)) this.states.set(root, s = new FormulaSymbol(this, root));
     if (!s) {
       const meta = this.symbols.get(root) || { ...symbolMeta(root), root, symbol: root, tick: symbolMeta(root)?.tick || (root === 'GC' ? .1 : .25), decimals: root === 'GC' ? 1 : 2, name: root, exchange: symbolMeta(root)?.exchange || 'CME' };
       s = new SymbolState(this, meta);
@@ -429,16 +507,24 @@ class Hub extends Emitter {
     }
     return s;
   }
-  focus(root) { this.feed.focus = root; this.feed.send({ op: 'focus', symbol: root || null }); }
+  /** Server symbols behind a chart root: the root itself, or each symbol of a formula. */
+  feedSymbols(root) { return isFormula(root) ? formulaSymbols(root) : [root]; }
+  focus(root) { root = root ? this.feedSymbols(root)[0] : root; this.feed.focus = root; this.feed.send({ op: 'focus', symbol: root || null }); }
   pin(symbols) { this.pins = symbols; this.feed.send({ op: 'pin', symbols }); this.emit('watch', {}); }
-  subscribe(root) { this.sym(root); this.feed.subscribe(root); }
-  unsubscribe(root) { this.feed.unsubscribe(root); }
+  subscribe(root) { this.sym(root); for (const s of this.feedSymbols(root)) { this.sym(s); this.feed.subscribe(s); } }
+  unsubscribe(root) { for (const s of this.feedSymbols(root)) this.feed.unsubscribe(s); }
   getSeries(root, tf) {
     const k = root + '|' + tf;
     let s = this.series.get(k);
-    if (!s) { s = new Series(this, root, tf); this.series.set(k, s); }
+    if (!s) this.series.set(k, s = this.openSeries(root, tf));
     s.refs++;
     return s;
+  }
+  openSeries(root, tf) {
+    if (isFormula(root)) return new FormulaSeries(this, root, tf);
+    if (tradeInterval(tf)) return new TradeSeries(this, root, tf, API);
+    const base = !TFS.includes(tf) && isInterval(tf) ? baseInterval(tf, root) : tf;
+    return base === tf ? new Series(this, root, tf) : new MergedSeries(this, root, tf, base);
   }
   dropSeries(s) { this.series.delete(s.root + '|' + s.tf); }
 }

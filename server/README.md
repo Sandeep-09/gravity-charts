@@ -1062,3 +1062,42 @@ Web-only deployment; no backend restart, DB/feed/socket/credential or other
 service changes. Service-worker cache: `gravity-shell-v6.8-color-presets`.
 Reload once (hard refresh if necessary) to see the Colors setting. The task's
 `result.md` records final production and notification verification.
+
+## Order-by-order engine (`src/mbo/`)
+
+Formats are in `CONTRACT.md` v1.6. Thresholds are named in `src/mbo/settings.js`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GC_MBO` | on | `0` switches the engine off |
+| `GC_MBO_RETENTION_DAYS` | `7` | age limit of `data/mbo.db`; there is also a limit of 1,000,000 events per symbol |
+| `GC_MBO_HEAP_MB` | `384` | heap limit of the engine thread; above it the thread is stopped and restarted |
+| `GC_MBO_SETTINGS` | none | JSON overrides, global or per root: `{"sweepMinPrices":4,"GC":{"sweepMinPrices":3}}` |
+
+- **Isolation.** `hub.js` starts a worker thread that opens the recordings on its own file handles. The ingest worker
+  is not involved. NSE trades and books are copied from the main thread, at most 5000 unread copies. A crash restarts
+  the thread with a growing delay. On Linux the thread runs at a lower priority (not yet checked on a server).
+- **Continuity.** Line numbers (`seq`) must rise by one within a session. Lower or equal numbers are ignored. A missing
+  number, 15 s of silence, an unreadable line or a new session clears the book, ages and windows and saves a `reset`;
+  the next snapshot restores the book. NQ gets a snapshot about every 20 s. One that repeats our book exactly proves
+  nothing was lost, so ages carry on; one that differs clears them. If a recorder skips numbers all the time, the
+  number check switches itself off (`seqGapsIgnored` in `/api/mbo/status`).
+- **Icebergs.** Confirmed: an ID traded more than its first size plus every open increase, judged 250 ms later so that a
+  late increase can explain it. Confidence starts at 0.70, +0.15 when the refill was seen resting, +0.05 per further
+  refill (up to 3), -0.10 when the order's start was not seen, -0.15 while the recorder reports dropped updates.
+- **Restart.** The segment in progress is read again from its start. Events have stable ids, and the record with the
+  larger size wins, so nothing is doubled.
+- **NSE books** come from the same frames the charts get: always for Nifty futures, for a stock only while its chart is
+  open. Stock bursts are recorded all day; stock pulling/stacking and reloads only while open.
+- **Cost.** `node --expose-gc bench/mbo-cost.js [recording.jsonl]`. The figures so far are from a synthetic book on a busy
+  Mac: 19 µs per price-keyed line (the live path: 11 µs) and 1.5 ms per 313 KB index-keyed line (live: 0.7 ms).
+  At the order limit (100,000 per symbol) one symbol's state measured 37 MB.
+- **Tools (v1.7).** `large.js`, `queue.js`, `strong.js`, `depth.js`, `alerts.js` and `stops.js`; formats in `CONTRACT.md` v1.7. Views are
+  computed only while asked for. Large orders and strong levels add rows to `data/mbo.db` within its existing limits; `largeOn`
+  and `strongOn` set to 0 switch them off. Stop runs are off (`stopOn`) until checked with `bench/mbo-stops.js`.
+- **Cost of the tools.** `node --expose-gc bench/mbo-tools.js`, synthetic book of 3000 levels and 10,000 orders on a busy Mac, best of five:
+  engine alone 8.5 µs per line, with the defaults 9.0, with stop runs 9.5, with eight filters and alert inputs as well 10.5.
+  One answer costs about 0.4 to 0.9 ms (queue), 0.6 to 1.5 ms (alerts) and under 0.2 ms (depth, liquidity). Memory per symbol: about 2 MB for the
+  departures ring, and at most 5.6 MB per recorded depth filter (four at most, 23 MB), outside the thread's heap limit.
+- **Not yet checked against real recordings:** thresholds, sequence numbering, how often queues are only partly listed,
+  and the event volume per day.

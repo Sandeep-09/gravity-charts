@@ -8,10 +8,9 @@
 - `server/deploy.sh` now defaults to HostBRR and preserves the separate runtime data directory. Source metadata `server/data/nse-holidays.json` must still be deployed: the NSE calendar loader reads that source-controlled file.
 - RackNerd's existing `dhan-dashboard-sync.timer` delivers renewed credentials to both Kira and HostBRR. HostBRR accepts only the forced `receive-dhan-token` SSH command through `server/hostbrr/receive-dhan-token.py`; atomic updates preserve owner `gravity` and mode 0600.
 - Mac `local.gravity.chart-tunnel` forwards local 8791 and 8793 to HostBRR 8791. `com.gravity.charts.agent-tunnel` forwards HostBRR 8874 to the existing Mac worker on 8794. CLI logins, agent history and installed packages stay on the Mac.
-- The forecast companion is `gravity-kronos.service` on HostBRR 8794. Its model, code, Python 3.12 environment and dependencies are separate from the Node recorder. It reads the migrated SQLite database and runs with a bounded CPU budget. Kira's original forecast service is left intact.
 - Daily immutable flow archives and their checksum manifests are retained in `/var/lib/gravity-charts/data/archive`. `gravity-orderflow-archive.timer` runs the migrated archive helper from `/srv/gravity-chart-archive` after NSE close. Disable Kira's NSE archive timer after the copied archives and replacement job validate.
 - Stop/disable only Kira's old `gravity-nifty.service` at cutover, before starting the HostBRR recorder. Keep its source, database and migration snapshot for rollback. A read-only SSH relay on Kira's old 8793 port can preserve existing API consumers without opening duplicate Dhan subscriptions.
-- Validate symbols/watchlist (NIFTY, NIFTY_SPOT, EQ stocks; no FUT stock rows), historical OHLC/footprints, profiles, books/heat availability, WebSocket subscriptions, Agents and a forecast. Closed-market stale quotes must remain labelled as such. Verify live depth and recording during the next NSE session.
+- Validate symbols/watchlist (NIFTY, NIFTY_SPOT, EQ stocks; no FUT stock rows), historical OHLC/footprints, profiles, books/heat availability, WebSocket subscriptions and Agents. Closed-market stale quotes must remain labelled as such. Verify live depth and recording during the next NSE session.
 
 ## Retained Kira CME installation
 

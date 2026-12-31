@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gravity · MBO marks</title>
+<link rel="icon" href="data:,">
+<style>
+ body {margin: 5vh auto; width: min(94%,960px); font:14px system-ui}
+ header,section {display:flex;align-items:center;flex-wrap:wrap;gap:16px}
+ h2 {margin-right:auto;font-size:18px}
+ button,select,input {font:inherit;padding:4px}
+ input[type=number] {width:60px}
+ canvas {width:100%;margin:24px 0}
+ small {opacity:.8}
+</style>
+<header><h2>Order flow · synthetic data</h2><button id="theme">Switch theme</button>
+<button id="refill">Add refill</button></header>
+<section></section>
+<canvas width="960" height="360" aria-label="Synthetic iceberg, sweep, joined order and absorption marks"></canvas>
+<footer>Solid = confirmed · Dashed = likely · Dotted = possible · Purple slice = iceberg fills. Hover for details.</footer>
+<script type="module">
+import { applyTheme, T, font } from '../theme.js';
+import { createMboClient, fakeMboSource } from '../../data/mbo.js';
+import { controls } from './index.js';
+import { drawMarks, drawTooltip, defaults } from './marks.js';
+import { absorptionZones } from './rules.js';
+
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const opts = { ...defaults, icebergs:'count', sweeps:true, orders:true, badge:true, absorption:true };
+const ice = { id:'a', k:'iceberg', side:1, t:600, t2:2700, pt:109, status:'confirmed',
+  refills:4, shown:25, hidden:90, size:115, conf:.98, active:true, oid:'synthetic' };
+const source = fakeMboSource('DEMO', [ice,
+  {...ice, id:'b', t:3400, t2:4900, pt:107, side:-1, status:'likely', oid:null, conf:.8},
+  {...ice, id:'c', t:6100, t2:7900, pt:105, status:'possible', oid:null, conf:.71, estimate:true},
+  {id:'s', k:'sweep', side:1, t:1300, t2:1800, pt:100, pt2:105, prices:6, size:140, fills:15},
+  {id:'o', k:'order', side:-1, t:4200, t2:4300, pt:103, pt2:101, vwapPt:102,
+    size:120, fills:8, ordinary:80, iceberg:40, hidden:18}]);
+const zones = absorptionZones({t:6000,h:25.25,l:25,fp:[[100,160,20]]},
+  [20,14,24].map((v,i)=>({t:6000+i*1000,b:[[100,v]]})), {end:9000,asOf:9000,tick:.25});
+const view = {top:0,height:360,width:890,x:t=>t/11,y:pt=>330-(pt-99)*28,price:p=>(p*.25).toFixed(2)};
+let state, mouse, hits;
+function paint() {
+  document.body.style.background=T.bg; document.body.style.color=T.text;
+  ctx.fillStyle=T.bg; ctx.fillRect(0,0,960,360);
+  ctx.font=font(12); ctx.textBaseline='middle';
+  for(let pt=99;pt<=110;pt++) {
+    ctx.fillStyle=T.grid; ctx.fillRect(0,view.y(pt),890,1);
+    ctx.fillStyle=T.text2; ctx.fillText(view.price(pt),895,view.y(pt));
+  }
+  hits=drawMarks(ctx,view,{...state,events:[...zones,...state.events]},opts);
+  drawTooltip(ctx,hits,mouse,890,360);
+  canvas.dataset.marks=hits.length;
+}
+applyTheme(location.search.includes('light')?'light':'dark');
+const update=controls(document.querySelector('section'),opts,paint);
+const client=createMboClient({symbol:'DEMO',...source,onChange(s){state=s;update(s);paint()}});
+await client.setRange(0,9999);
+document.querySelector('#theme').onclick=()=>{applyTheme(T.name==='dark'?'light':'dark');paint()};
+document.querySelector('#refill').onclick=()=>{
+  ice.refills++; ice.size+=25; ice.hidden+=25; source.emit({events:[{...ice}]});
+};
+canvas.onpointermove=e=>{
+  const r=canvas.getBoundingClientRect();
+  mouse={x:(e.clientX-r.left)*960/r.width,y:(e.clientY-r.top)*360/r.height}; paint();
+};
+canvas.onpointerleave=()=>{mouse=null;paint()};
+</script>

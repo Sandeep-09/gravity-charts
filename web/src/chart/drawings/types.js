@@ -8,6 +8,7 @@ import {
   spiralPoints,
 } from './geometry.js';
 import { defaultLevels, normalizeLevels, STYLE_DEFAULT } from './levels.js';
+import { isNseSymbol } from '../../util.js';
 import { newId } from './id.js';
 
 const L = (a, b, x = {}) => ({ k: 'poly', pts: [a, b], ...x });
@@ -33,6 +34,17 @@ function clipped(a, b, ctx) {
   const r = clipLineToRect(a, b, ctx.W, ctx.H, Math.max(ctx.W, ctx.H));
   return r ? r : [a, b];
 }
+
+// price change, ticks and bars between two anchors
+export function statsText(a, b, ctx) {
+  const dp = ctx.priceAt ? ctx.priceAt(b[1]) - ctx.priceAt(a[1]) : 0;
+  const ticks = ctx.tick ? Math.round(dp / ctx.tick) || 0 : 0;
+  const bars = ctx.barW ? Math.round((b[0] - a[0]) / ctx.barW) || 0 : 0;
+  return `${dp >= 0 ? '+' : ''}${dp.toFixed(ctx.decimals)} · ${ticks > 0 ? '+' : ''}${ticks}t · ${bars} bars`;
+}
+// tools that can show that label when a drawing has `stats` on
+export const STATS_TOOLS = new Set(['trend', 'ray', 'extendedLine', 'trendAngle', 'rect', 'ellipse']);
+export const statsShape = (p, ctx) => B([(p[0][0] + p[1][0]) / 2, Math.min(p[0][1], p[1][1]) - 14], statsText(p[0], p[1], ctx), { align: 'center' });
 
 function fibLevels(item, toolId) {
   return normalizeLevels(item.levels, toolId).filter(l => l.on !== false);
@@ -76,9 +88,7 @@ const lines = [
   def({ id: 'infoLine', name: 'Info Line', icon: 'arrow-right', anchors: 2, build: (p, ctx) => {
     const [a, b] = clipped(p[0], p[1], ctx);
     const mx = (p[0][0] + p[1][0]) / 2, my = (p[0][1] + p[1][1]) / 2;
-    const dp = ctx.priceAt ? ctx.priceAt(p[1][1]) - ctx.priceAt(p[0][1]) : 0;
-    const bars = ctx.barW ? Math.round((p[1][0] - p[0][0]) / ctx.barW) : 0;
-    return [L(a, b), B([mx, my - 14], `${dp >= 0 ? '+' : ''}${dp.toFixed(ctx.decimals)} · ${bars} bars`)];
+    return [L(a, b), B([mx, my - 14], statsText(p[0], p[1], ctx))];
   } }),
   def({ id: 'extendedLine', name: 'Extended Line', icon: 'move-horizontal', anchors: 2,
     build: (p, ctx) => { const [a, b] = clipped(p[0], p[1], ctx); return [L(a, b)]; } }),
@@ -466,6 +476,10 @@ const textTools = [
 // ------------------------------------------------------------------ group 8: projection & measure
 function positionShapes(p, long, ctx, item) {
   const [entry, target, stop] = p;
+  // While placing the target the stop anchor does not exist yet.
+  if (!target) return [];
+  if (!stop) return [R(entry, target, { fill: true, fillColor: ctx.upColor || '#23a26d', fillAlpha: 0.18 }),
+    L(entry, [target[0], entry[1]]), B(target, `Target ${priceLabel(ctx, target[1])}`, { small: true })];
   const x0 = Math.min(entry[0], target[0], stop[0]), x1 = Math.max(entry[0], target[0], stop[0]);
   const up = long ? 1 : -1;
   const profit = up > 0 ? [target[1], entry[1]] : [entry[1], target[1]];
@@ -476,19 +490,25 @@ function positionShapes(p, long, ctx, item) {
   const tick = ctx.tick || 0.25, pv = ctx.pointValue || 0;
   const dec = ctx.decimals ?? 2;
   const qty = Math.max(1, +item.qty || 1);
-  const dTarget = (ctx.priceAt ? ctx.priceAt(target[1]) - ctx.priceAt(entry[1]) : 0) * up;
-  const dStop = (ctx.priceAt ? ctx.priceAt(stop[1]) - ctx.priceAt(entry[1]) : 0) * -up;
-  const ticksT = Math.round(dTarget / tick), ticksS = Math.round(dStop / tick);
-  const rr = dStop > 0 ? (dTarget / dStop).toFixed(2) : '—';
-  const dollar = d => Math.abs(d) * pv * qty;
+  const price = anchor => ctx.priceAt ? ctx.priceAt(anchor[1]) : 0;
+  const entryPrice = price(entry);
+  const targetTicks = Math.round((price(target) - entryPrice) * up / tick) || 0;
+  const stopTicks = Math.round((price(stop) - entryPrice) * up / tick) || 0;
+  const rr = stopTicks < 0 && targetTicks > 0 ? (targetTicks / -stopTicks).toFixed(2) : '—';
+  const levelLabel = (name, anchor, ticks) => {
+    const amount = Math.abs(ticks) * tick * pv * qty;
+    const currency = isNseSymbol(ctx.symbol) ? '₹' : '$';
+    const cash = pv > 0 ? ` · ${currency}${Number(amount.toFixed(2))}` : '';
+    return `${name}  ${ticks > 0 ? '+' : ''}${ticks}t${cash} · ${price(anchor).toFixed(dec)}`;
+  };
   return [
     RD(x0, py, x1 - x0, ph, { fill: true, fillColor: ctx.upColor || '#23a26d', fillAlpha: 0.18, color: ctx.upColor || '#23a26d' }),
     RD(x0, ry, x1 - x0, rh, { fill: true, fillColor: ctx.downColor || '#d9534f', fillAlpha: 0.16, color: ctx.downColor || '#d9534f' }),
     L([x0, entry[1]], [x1, entry[1]]),
-    T([x0 + 6, py + 5], `${long ? 'Target' : 'Target'}  +${ticksT}t · $${dollar(dTarget).toFixed(0)}`, { size: 10, baseline: 'top' }),
-    T([x0 + 6, ry + rh - 15], `Stop  -${ticksS}t · $${dollar(dStop).toFixed(0)}`, { size: 10, baseline: 'top' }),
+    T([x0 + 6, long ? py + 5 : py + ph - 5], levelLabel('Target', target, targetTicks), { size: 10, baseline: long ? 'top' : 'bottom' }),
+    T([x0 + 6, long ? ry + rh - 5 : ry + 5], levelLabel('Stop', stop, stopTicks), { size: 10, baseline: long ? 'bottom' : 'top' }),
     T([x1 - 4, entry[1] - 6], `R:R ${rr} · ${qty} × ${ctx.symbol || ''}`, { size: 10, align: 'right' }),
-    B([x1 - 4, entry[1] + 12], `Entry ${(ctx.priceAt ? ctx.priceAt(entry[1]) : 0).toFixed(dec)}`, { align: 'right', small: true }),
+    B([x1 - 4, entry[1] + 12], `Entry ${entryPrice.toFixed(dec)}`, { align: 'right', small: true }),
   ];
 }
 const projections = [

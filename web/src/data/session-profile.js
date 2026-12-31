@@ -1,6 +1,7 @@
 import { isNseSymbol } from '../util.js';
 import { tzOffset, DAY } from '../util.js';
 import { projectResponse } from './volume-display.js';
+import { isNseFutures, nseClose } from './nse-hours.js';
 
 const NY = 'America/New_York';
 function fromLocal(local) {
@@ -15,7 +16,7 @@ export function sessionProfileRange(ts, meta = {}, rthOnly = false) {
     let day = Math.floor(local / DAY) * DAY;
     if (local - day < (9 * 60 + 15) * 60000) day -= DAY;
     const start = day + (9 * 60 + 15) * 60000 - 19800000;
-    const end = day + (15 * 60 + 30) * 60000 - 19800000;
+    const end = day + nseClose(new Date(day).toISOString().slice(0, 10), isNseFutures(meta)) * 60000 - 19800000;
     return { start, end, sessionStart: start, sessionEnd: end, mode: 'NSE' };
   }
   const local = ts + tzOffset(NY, ts);

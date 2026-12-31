@@ -136,3 +136,13 @@ img.agents-icon {
   #statusbar .sb-left [data-k="undo"],
   #statusbar .sb-left [data-k="redo"] { display: none; }
 }
+.lg-contract.soon { color: var(--amber); }
+.lg-solo { cursor: pointer; }
+.lg-title .lg-solo { background: var(--chip-bg); }
+.lg-solo:hover { color: var(--text-hi); }
+.legend.solo .lg-rows { display: none; }
+/* the bottom bar gives way in steps, so nothing prints over its neighbour */
+#statusbar .sb-left, #statusbar .sb-right { flex: none; }
+@media (max-width: 1240px) { #statusbar .sb-src { display: none; } }
+@media (max-width: 1080px) { #statusbar .sb-hide-sm { display: none; } }
+@media (max-width: 480px) { #statusbar .sb-btn[data-open-agents] span:not(.badge), #statusbar .sb-sep { display: none; } #statusbar .sb-item { padding: 0 5px; } }

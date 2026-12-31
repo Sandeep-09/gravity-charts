@@ -43,7 +43,7 @@ try {
   ws=new WebSocket(target.webSocketDebuggerUrl);await once(ws,'open');
   ws.addEventListener('message',event=>{const m=JSON.parse(event.data);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}if(m.method==='Runtime.exceptionThrown')failures.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);});
   await send('Runtime.enable');await send('Page.enable');await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
-  const state={workspaces:[{id:1,name:'Browser test',layout:'l1',active:0,charts:[{root:'NQ',tf:300,type:'candles',ofv:1,heatv:2,volume:true,svp:false,bubbles:false,studyHidden:{kronos:true},indicators:[],spacing:7}]}],ws:0,panels:[],chartSettingsVersion:1,niftyWorkspaceAdded:true,niftyComparisonVersion:1,theme:'dark'};
+  const state={workspaces:[{id:1,name:'Browser test',layout:'l1',active:0,charts:[{root:'NQ',tf:300,type:'candles',ofv:1,heatv:2,volume:true,svp:false,bubbles:false,indicators:[],spacing:7}]}],ws:0,panels:[],chartSettingsVersion:1,niftyWorkspaceAdded:true,niftyComparisonVersion:1,theme:'dark'};
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(!sessionStorage.getItem('gravity-test-seeded')){localStorage.clear();localStorage.setItem('gravity.state',${JSON.stringify(JSON.stringify(state))});sessionStorage.setItem('gravity-test-seeded','1');}`});
   await send('Page.navigate',{url:`http://127.0.0.1:${previewPort}/?symbol=NQ`});await chartReady();
   await check('one footer Agents entry, transparent legend, and local indicator previews',async()=>{
@@ -112,6 +112,39 @@ try {
     assert.equal(await evaluate("gravity.active.inds.list.some(i=>i.id==='browser_ema')"),false);
     await click('[data-close]');
   });
+  await check('upgrade panels open and close on fixture data', async()=>{
+    const ids = await evaluate("(async()=> (await import('/src/ui/layouts/panel-registry.js')).panelEntries().filter(d=>!d.run).map(d=>d.id))()");
+    for(const id of ['footprint','replay','stats','journal','editor','options','paper','events','news','book','tape','earnings','world-calendar','flow-scanner']) assert.ok(ids.includes(id),id);
+    for (const id of ids) {
+      const key=JSON.stringify(id);
+      await evaluate('gravity.openPanel('+key+')');
+      await waitFor(()=>evaluate("(()=>{const p=gravity.dock.get("+key+");return !!p?.el?.isConnected && !Object.hasOwn(p,'say') && p.el.textContent.trim().length>0})()"),'Panel failed to open: '+id,5000);
+      await sleep(90);
+      await evaluate('gravity.togglePanel('+key+',false)');
+      console.log('  opened '+id);
+    }
+  });
+  await check('chart type picker, custom interval, replay and formula search',async()=>{
+    await click('[data-k=type]');
+    assert.ok(await evaluate("[...document.querySelectorAll('.ctype')].some(e=>e.textContent.includes('Kagi'))"));
+    await evaluate("document.querySelector('.ctype').querySelectorAll('button').forEach(b=>{if(b.textContent.trim()==='Kagi')b.click()})");
+    await sleep(120);
+    assert.equal(await evaluate('gravity.active.s.type'),'kagi');
+    await evaluate("gravity.active.setType('candles')");
+    await click('[aria-label="All intervals"]');
+    await evaluate("document.querySelector('.custom-interval input').value='45m';document.querySelector('.custom-interval').requestSubmit()");
+    assert.equal(await evaluate('gravity.active.s.tf'),2700);
+    await evaluate("gravity.active.setTf(300)");
+    await chartReady();
+    assert.equal(await evaluate('gravity.replay.start(gravity.active,10)'),true);
+    await evaluate("gravity.replay.stop()");
+    await chartReady();
+    await evaluate("gravity.openSymbolDialog('=NQ/GC')");
+    await click('.sym-row');
+    assert.equal(await evaluate('gravity.active.s.root'),'=NQ/GC');
+    await evaluate("gravity.active.setSymbol('NQ')");
+    await chartReady();
+  });
   await check('Agents remains usable at a narrow viewport',async()=>{
     await send('Emulation.setDeviceMetricsOverride',{width:600,height:900,deviceScaleFactor:1,mobile:false});
     assert.equal(await evaluate('document.querySelector("#statusbar [data-open-agents]").checkVisibility()'),true);
@@ -130,5 +163,5 @@ try {
   for(const p of children)p.kill('SIGTERM');
   await service.close().catch(()=>{});
   await sleep(200);for(const p of children)if(p.exitCode==null)p.kill('SIGKILL');
-  rmSync(dir,{recursive:true,force:true});
+  rmSync(dir,{recursive:true,force:true,maxRetries:6,retryDelay:150});
 }

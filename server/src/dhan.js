@@ -29,12 +29,13 @@ export class DhanInstrumentState {
   resetConnection() { this.tracker.reset(); this.session = 'dhan:' + randomUUID(); this.seq = 0; }
   quote(q, now) {
     if (this.instrument.kind === 'INDEX') return this.price(q, now);
-    const ns = nseSession(now), previous = this.state.lastQuoteMs;
+    const session = ts => nseSession(ts, undefined, this.instrument.kind === 'EQ' ? 'cash' : 'fo');
+    const ns = session(now), previous = this.state.lastQuoteMs;
     if (this.state.date !== ns.date) {
       Object.assign(this.state, { date: ns.date, dayDelta: 0, cvdCaptured: 0, capturedVolume: 0, recordingStartedAt: null });
       this.resetConnection();
     }
-    if (previous && now - previous > 60000 && ns.open && nseSession(previous).open && istDate(previous) === ns.date) {
+    if (previous && now - previous > 60000 && ns.open && session(previous).open && istDate(previous) === ns.date) {
       this.state.gaps.push({ from: previous, to: now }); this.state.gaps = this.state.gaps.slice(-20);
       this.resetConnection();
     }
@@ -209,7 +210,7 @@ export class DhanConnectionManager {
     else for(const id of c.ids)this.states.get(id)?.books.delete(kind==='depth20'?20:200);
   }
   ensureSockets() {
-    if(this.stopped||this.budgetBlocked)return;
+    if(this.stopped||!this.budgetAvailable())return;
     this.openSocket('quote',[...this.states.keys()]);
     if(CONFIG.dhanMaxSockets>=2 && this.nifty)this.openSocket('nifty200',[this.nifty.symbol]);
     const pool=this.allocator.pool().filter(id=>this.states.has(id));
@@ -232,7 +233,7 @@ export class DhanConnectionManager {
     ws.on('ping',()=>{entry.lastMessage=Date.now();});
     ws.on('open',()=>{
       if(this.sockets.get(kind)!==entry||this.stopped)return ws.terminate();
-      entry.openedAt=Date.now();entry.lastMessage=Date.now();this.connections[kind]='open';
+      entry.openedAt=Date.now();entry.lastMessage=Date.now();this.connections[kind]='open';this.budgetStrikes=0;
       if(kind==='quote')for(const s of this.states.values())s.resetConnection();
       this.sendSubscriptions(kind,entry.ids,kind==='quote'?21:23);
     });
@@ -246,7 +247,7 @@ export class DhanConnectionManager {
         if(kind==='quote')this.auth='valid';
       } catch(e) {
         if(e.code){this.lastDisconnectCode=e.code;if([807,808,809,810].includes(e.code))this.expired(e.code);
-          if(e.code===805){this.budgetBlocked=true;this.error('Dhan socket budget exceeded (805); reconnects stopped');for(const [k] of this.sockets)this.closeSocket(k);}}
+          if(e.code===805)this.budgetExceeded();}
         else this.error('Dhan market packet rejected');
         ws.terminate();
       }
@@ -292,6 +293,20 @@ export class DhanConnectionManager {
     if(!id){this.closeSocket(kind);return;}
     this.replaceSubscriptions(kind,[id]);
   }
+  // Dhan 805 = too many connections on the account. Back off instead of latching off forever,
+  // so the feed recovers once other clients release sockets or the token is renewed.
+  budgetExceeded(now=Date.now()) {
+    this.budgetStrikes=(this.budgetStrikes||0)+1;
+    const waitMs=Math.min(60,5*2**(this.budgetStrikes-1))*60000;
+    this.budgetBlocked=true;this.budgetRetryAt=now+waitMs;
+    this.error(`Dhan socket budget exceeded (805); retrying in ${Math.round(waitMs/60000)} min`);
+    for(const [k] of this.sockets)this.closeSocket(k);
+  }
+  budgetAvailable(now=Date.now()) {
+    if(!this.budgetBlocked)return true;
+    if(now<(this.budgetRetryAt||0))return false;
+    this.budgetBlocked=false;return true;
+  }
   expired(code) { this.auth='expired';this.lastAuthErrorCode=code;this.authRetryAt=Date.now()+60000;this.historyQueue.pause(60000);for(const [kind] of this.sockets)this.closeSocket(kind); }
   quotes(data,now) {
     for(const q of parseQuotes(data,this.map)) {
@@ -331,7 +346,7 @@ export class DhanConnectionManager {
   tick() {
     const now=Date.now();
     let mtime=null;try{mtime=fs.statSync(CONFIG.dhanCredentials).mtimeMs;}catch{}
-    if(mtime!==this.tokenFileMtime){this.tokenFileMtime=mtime;if(this.auth==='expired'){this.authRetryAt=0;this.retryAt={};this.historyQueue.notBefore=0;if(this.historyQueue.timer)this.historyQueue.cancel(this.historyQueue.timer);this.historyQueue.timer=null;this.historyQueue.pump();}}
+    if(mtime!==this.tokenFileMtime){this.tokenFileMtime=mtime;this.budgetBlocked=false;this.budgetRetryAt=0;this.budgetStrikes=0;if(this.auth==='expired'){this.authRetryAt=0;this.retryAt={};this.historyQueue.notBefore=0;if(this.historyQueue.timer)this.historyQueue.cancel(this.historyQueue.timer);this.historyQueue.timer=null;this.historyQueue.pump();}}
     const focused=this.allocator.focused(now),e=this.sockets.get('focus200');
     if(e)this.syncSingleDepth('focus200',focused);
     // Backoff applies per slot, including the periodic ensure pass.
@@ -347,8 +362,8 @@ export class DhanConnectionManager {
       this.lastRefresh=now;
       for(const s of this.states.values())if(!s.instrument.kind||s.instrument.kind==='INDEX'||this.pins.includes(s.symbol)||this.open.includes(s.symbol))this.queueHistory(s,false);
     }
-    const ns=nseSession(now);
-    if(ns.minute>=930 && ns.state!=='Market holiday' && new Date(now+19800000).getUTCDay()%6!==0 && this.closedRefresh!==ns.date){
+    const ns=nseSession(now,undefined,'fo');
+    if(ns.minute>=ns.closeMinute && ns.state!=='Market holiday' && new Date(now+19800000).getUTCDay()%6!==0 && this.closedRefresh!==ns.date){
       this.closedRefresh=ns.date;for(const s of this.states.values())this.queueHistory(s,false);
     }
   }
@@ -362,7 +377,7 @@ export class DhanConnectionManager {
       const c=credentials(),response=await fetch('https://api.dhan.co/v2/charts/intraday',{
         method:'POST',headers:{'access-token':c.token,'client-id':c.id,'Content-Type':'application/json'},
         body:JSON.stringify({securityId:i.securityId,exchangeSegment:i.segment,instrument:i.kind==='INDEX'?'INDEX':i.kind==='EQ'?'EQUITY':i.kind==='FUT'?'FUTSTK':'FUTIDX',interval:'1',oi:i.kind!=='EQ'&&i.kind!=='INDEX',
-          fromDate:istDate(now-(initial?(i.kind?CONFIG.dhanStockHistoryDays:7):1)*86400000)+' 09:15:00',toDate:istDate(now)+' 15:30:00'}),signal:AbortSignal.timeout(25000)});
+          fromDate:istDate(now-(initial?(i.kind?CONFIG.dhanStockHistoryDays:7):1)*86400000)+' 09:15:00',toDate:istDate(now)+(i.kind==='EQ'||i.kind==='INDEX'?' 15:30:00':' 15:45:00')}),signal:AbortSignal.timeout(25000)});
       if([401,403].includes(response.status)){this.expired(response.status);throw new Error('auth');}
       if(response.status===429){this.historyQueue.pause(60000);throw new Error('rate');}
       if(!response.ok)throw new Error('history');
@@ -396,7 +411,7 @@ export class DhanConnectionManager {
       unmatchedUnderlyings:this.directory.unmatched,excludedTestUnderlyings:this.directory.excludedTests || [],historyQueueDepth:this.historyQueue.depth,
       quotes:{fresh:stocks.length-stale.length,stale:stale.length,stalest:[...stocks].sort((a,b)=>(b.lastQuoteAgeMs??Infinity)-(a.lastQuoteAgeMs??Infinity)).slice(0,10).map(s=>({symbol:s.symbol,ageMs:s.lastQuoteAgeMs}))},
       gaps:stocks.filter(s=>s.gaps.length || s.lastQuoteAgeMs>60000 && nseSession(now).open).map(s=>({symbol:s.symbol,recorded:s.gaps,openFrom:s.lastQuoteAgeMs>60000&&nseSession(now).open?now-s.lastQuoteAgeMs:null})),
-      tokenFileMtime:this.tokenFileMtime??null,market:nseSession(now),pins:this.pins,errors:this.errors };
+      tokenFileMtime:this.tokenFileMtime??null,market:{...nseSession(now),fo:nseSession(now,undefined,'fo')},pins:this.pins,errors:this.errors };
   }
   stop() {this.stopped=true;this.universe?.stop();this.historyQueue.stop();clearInterval(this.interval);clearInterval(this.resolveInterval);for(const t of this.timers)clearTimeout(t);for(const [kind] of this.sockets)this.closeSocket(kind);}
 }

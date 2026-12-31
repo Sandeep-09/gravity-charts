@@ -103,6 +103,17 @@ export function wma(src, p) {
   return out;
 }
 
+/** Hull moving average: WMA(2 * WMA(n/2) - WMA(n), round(sqrt(n))) with floor(n/2). */
+export function hullMa(src, period) {
+  const half = Math.max(1, Math.floor(period / 2));
+  const root = Math.max(1, Math.round(Math.sqrt(period)));
+  const a = wma(src, half);
+  const b = wma(src, period);
+  const raw = nan(src.length);
+  for (let i = 0; i < src.length; i++) raw[i] = 2 * a[i] - b[i];
+  return wma(raw, root);
+}
+
 /** Volume weighted moving average: sum(src * vol) / sum(vol); NaN when the window has no volume. */
 export function vwma(src, vol, p) {
   const n = src.length;
@@ -184,14 +195,19 @@ export function trueRange(bars) {
 /** Wilder ATR (RMA of the true range). */
 export const atr = (bars, p) => rma(trueRange(bars), p);
 
-/** Moving average by name: SMA, EMA, RMA, WMA, VWMA (VWMA needs volume). */
+/**
+ * Moving average by name: SMA, EMA, RMA, WMA, HMA, VWMA (VWMA needs volume). An unknown name throws,
+ * so a type added to a settings list but not here shows as an error instead of as a wrong line.
+ */
 export function movingAverage(type, src, p, vol) {
   switch (type) {
+    case "SMA": return sma(src, p);
+    case "HMA": return hullMa(src, p);
     case "EMA": return ema(src, p);
     case "RMA": return rma(src, p);
     case "WMA": return wma(src, p);
     case "VWMA": return vwma(src, vol, p);
-    default: return sma(src, p);
+    default: throw new Error(`Unknown moving average type: ${type}`);
   }
 }
 

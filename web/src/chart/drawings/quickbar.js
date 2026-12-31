@@ -5,6 +5,7 @@ import { openPopover, item, sec, sep } from '../../ui/popover.js';
 import { clamp } from '../../util.js';
 import { T } from '../theme.js';
 import { toHex, withAlpha } from './color.js';
+import { buildItemMenu } from './item-menu.js';
 
 export class QuickBar {
   constructor(manager) {
@@ -27,6 +28,7 @@ export class QuickBar {
       <button data-a="text" data-tip="Text" aria-label="Text">${icon('type', 16, 1.9)}</button>
       <button data-a="lock" data-tip="Lock this drawing" aria-label="Lock drawing"></button>
       <button data-a="settings" data-tip="Drawing settings" aria-label="Drawing settings">${icon('settings-2', 16, 1.9)}</button>
+      <button data-a="more" data-tip="Copy, order, sharing and folder" aria-label="More drawing options">${icon('ellipsis', 16, 1.9)}</button>
       <button data-a="del" data-tip="Delete" aria-label="Delete drawing">${icon('trash-2', 16, 1.9)}</button>`;
     el.addEventListener('pointerdown', e => e.stopPropagation());
     this.chart.el.append(el);
@@ -41,6 +43,7 @@ export class QuickBar {
     q('text').onclick = () => { const it = this.m.sel; if (!it) return; this.m.editText(it, false); };
     q('lock').onclick = () => { const it = this.m.sel; if (!it) return; it.locked = !it.locked; this.m.save(); this.m.ch.invalidate(); };
     q('settings').onclick = () => this.m.openSettings();
+    q('more').onclick = e => { const it = this.m.sel; if (it) openPopover(e.currentTarget, (pop, close) => buildItemMenu(pop, close, this.m, it)); };
     q('del').onclick = () => this.m.deleteSelected();
     const grip = q('grip');
     grip.addEventListener('pointerdown', e => {
@@ -66,7 +69,7 @@ export class QuickBar {
   styleMenu(btn) {
     openPopover(btn, (el, close) => {
       el.style.width = '160px'; sec(el, 'Line style');
-      for (const [id, label] of [['solid', 'Solid'], ['dash', 'Dashed'], ['dot', 'Dotted']]) item(el, { label, sel: (this.m.sel?.style || 'solid') === id, check: (this.m.sel?.style || 'solid') === id, onClick: () => { if (this.m.sel) { this.m.sel.style = id; this.m.save(); this.m.ch.invalidate(); } close(); } });
+      for (const [id, label] of [['solid', 'Solid'], ['dash', 'Dashed'], ['dot', 'Dotted'], ['longdash', 'Long dash']]) item(el, { label, sel: (this.m.sel?.style || 'solid') === id, check: (this.m.sel?.style || 'solid') === id, onClick: () => { if (this.m.sel) { this.m.sel.style = id; this.m.save(); this.m.ch.invalidate(); } close(); } });
     });
   }
   fillMenu(btn) {

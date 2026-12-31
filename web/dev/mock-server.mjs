@@ -13,6 +13,20 @@ import { readFile, stat } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join, dirname, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { watchlistRows } from './mock-watchlist.mjs';
+import { handleAgentsRequest } from './mock-agents.mjs';
+import {
+  resolveMboSymbol,
+  mboCapabilities,
+  mboEvents,
+  mboFlow,
+  mboFlowHistory,
+  mboSettings,
+  mboStatus,
+  mboInitialFrame,
+  mboFlowFrame,
+  mboLiveEvents,
+} from './mock-mbo.mjs';
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = +(process.env.PORT || 8792);
@@ -287,12 +301,50 @@ function status() {
   }
   return { ok: true, mock: true, serverTime: Date.now(), symbols: out };
 }
+function init(m, q) {
+  const now = Date.now();
+  const num = (v, d) => {
+    if (v == null || v === '') return d;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : d;
+  };
+  const tf = num(q.tf, 300);
+  const limit = Math.max(1, Math.min(5000, Math.floor(num(q.limit, 500))));
+  const to = num(q.to, now);
+  const sessOpen = sessionStart(to);
+  const profileFrom = num(q.profileFrom, sessOpen);
+  const va = num(q.va, 0.7);
+  const bigFrom = Math.max(num(q.bigFrom, sessOpen), to - 3 * DAY);
+  const min = num(q.min, 1);
+  const heatRes = Math.max(1000, num(q.heatRes, 1000));
+  const heatFrom = num(q.heatFrom, to - 300 * heatRes);
+  const heatQ = { from: String(heatFrom), to: String(to), res: String(heatRes) };
+  if (q.heatLo != null && q.heatLo !== '' && Number.isFinite(+q.heatLo)) heatQ.lo = String(+q.heatLo);
+  if (q.heatHi != null && q.heatHi !== '' && Number.isFinite(+q.heatHi)) heatQ.hi = String(+q.heatHi);
+
+  const barsRes = bars(m, { tf: String(tf), limit: String(limit), to: String(to + 1), fp: '1' });
+  const profRes = profile(m, { from: String(profileFrom), to: String(to + 1), va: String(va) });
+  const bigRes = bigtrades(m, { from: String(bigFrom), to: String(to + 1), min: String(min) });
+  const heatObj = heatmap(m, heatQ);
+
+  return {
+    serverTime: now,
+    symbols: Object.values(markets).map(mk => mk.meta()),
+    symbol: m.symbol,
+    tick: m.tick,
+    tf: barsRes.tf,
+    bars: barsRes,
+    profile: { symbol: profRes.symbol, tick: profRes.tick, from: profileFrom, to, rows: profRes.rows, poc: profRes.poc, vah: profRes.vah, val: profRes.val, total: profRes.total },
+    bigtrades: { symbol: bigRes.symbol, from: bigFrom, to, min, trades: bigRes.trades },
+    heatmap: { symbol: heatObj.symbol, tick: heatObj.tick, res: heatObj.res, from: heatFrom, to, cols: heatObj.cols },
+  };
+}
 
 // ---------------------------------------------------------------- HTTP
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8' };
-function sendJSON(req, res, obj, code = 200) {
+function sendJSON(req, res, obj, code = 200, cacheControl = 'no-store') {
   let body = Buffer.from(JSON.stringify(obj));
-  const h = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  const h = { 'content-type': 'application/json', 'cache-control': cacheControl };
   if (/gzip/.test(req.headers['accept-encoding'] || '') && body.length > 1024) { body = gzipSync(body); h['content-encoding'] = 'gzip'; }
   res.writeHead(code, h); res.end(body);
 }
@@ -307,10 +359,33 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname.startsWith('/api/')) {
       const ep = url.pathname.slice(5);
-      if (ep === 'symbols') return sendJSON(req, res, Object.values(markets).map(m => m.meta()));
+      if (ep === 'symbols') {
+        const list = Object.values(markets).map(mk => {
+          const meta = mk.meta();
+          return q.caps === '1' ? { ...meta, mbo: resolveMboSymbol(mk.symbol, markets).tools } : meta;
+        });
+        return sendJSON(req, res, list);
+      }
       if (ep === 'status') return sendJSON(req, res, status());
+      if (ep === 'watchlist') return sendJSON(req, res, watchlistRows(Date.now()));
+      if (ep.startsWith('agents/')) {
+        const out = handleAgentsRequest(ep.slice(7), req.method);
+        return sendJSON(req, res, out.body, out.status, 'no-store');
+      }
+      if (ep.startsWith('mbo/')) {
+        const now = Date.now();
+        if (ep === 'mbo/status') return sendJSON(req, res, mboStatus(markets, now, sessionStart), 200, 'no-store');
+        const info = resolveMboSymbol(q.symbol, markets);
+        if (ep === 'mbo/capabilities') return sendJSON(req, res, mboCapabilities(info), 200, 'no-store');
+        if (ep === 'mbo/events') return sendJSON(req, res, mboEvents(info, q, now, sessionStart), 200, 'no-store');
+        if (ep === 'mbo/flow') return sendJSON(req, res, mboFlow(info, now), 200, 'no-store');
+        if (ep === 'mbo/flow/history') return sendJSON(req, res, mboFlowHistory(info, q, now), 200, 'no-store');
+        if (ep === 'mbo/settings') return sendJSON(req, res, mboSettings(info), 200, 'no-store');
+        return sendJSON(req, res, { error: 'not found' }, 404, 'no-store');
+      }
       const m = resolve(q.symbol);
       if (!m) return sendJSON(req, res, { error: 'unknown symbol' }, 404);
+      if (ep === 'init') return sendJSON(req, res, init(m, q), 200, 'no-cache');
       if (ep === 'bars') return sendJSON(req, res, bars(m, q));
       if (ep === 'trades') return sendJSON(req, res, trades(m, q));
       if (ep === 'bigtrades') return sendJSON(req, res, bigtrades(m, q));
@@ -347,7 +422,7 @@ server.on('upgrade', (req, socket, head) => {
   const accept = createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
   socket.setNoDelay(true);
-  const c = { socket, subs: new Map(), buf: Buffer.alloc(0), alive: true };
+  const c = { socket, subs: new Map(), mboSubs: new Map(), buf: Buffer.alloc(0), alive: true };
   clients.add(c);
   const send = (obj) => wsSend(c, JSON.stringify(obj));
   c.send = send;
@@ -361,10 +436,30 @@ server.on('upgrade', (req, socket, head) => {
       if (f.op === 9) { wsSend(c, f.payload, 10); continue; }
       if (f.op !== 1) continue;
       let msg; try { msg = JSON.parse(f.payload.toString()); } catch { continue; }
-      const m = resolve(msg.symbol);
-      if (!m) continue;
-      if (msg.op === 'subscribe') c.subs.set(m.root, { channels: new Set(msg.channels || ['trades', 'book', 'heat']), depth: Math.min(400, msg.depth || 100), cursor: m.ts.length });
-      else if (msg.op === 'unsubscribe') c.subs.delete(m.root);
+      if (msg.op === 'subscribe') {
+        const reqChannels = msg.channels || ['trades', 'book', 'heat'];
+        const hasMbo = Array.isArray(reqChannels) && reqChannels.includes('mbo');
+        const mboInfo = hasMbo || msg.symbol != null ? resolveMboSymbol(msg.symbol, markets) : null;
+        if (hasMbo) {
+          c.send(mboInitialFrame(mboInfo, Date.now(), sessionStart));
+          if (mboInfo.mode !== 'unavailable') c.mboSubs.set(mboInfo.symbol, { info: mboInfo, seq: 0 });
+          else c.mboSubs.delete(mboInfo.symbol);
+        } else if (mboInfo) {
+          c.mboSubs.delete(mboInfo.symbol);
+        }
+        const m = resolve(msg.symbol);
+        if (!m) continue;
+        const chSet = new Set(reqChannels);
+        if (chSet.has('trades') || chSet.has('book') || chSet.has('heat') || !hasMbo) {
+          c.subs.set(m.root, { channels: chSet, depth: Math.min(400, msg.depth || 100), cursor: m.ts.length });
+        } else {
+          c.subs.delete(m.root);
+        }
+      } else if (msg.op === 'unsubscribe') {
+        if (msg.symbol != null) c.mboSubs.delete(resolveMboSymbol(msg.symbol, markets).symbol);
+        const m = resolve(msg.symbol);
+        if (m) c.subs.delete(m.root);
+      }
     }
   });
   const drop = () => { clients.delete(c); c.alive = false; };
@@ -393,7 +488,7 @@ function wsSend(c, data, op = 1) {
 
 // ---------------------------------------------------------------- live loop
 let tick = 0;
-setInterval(() => {
+const liveTimer = setInterval(() => {
   const now = Date.now();
   for (const m of Object.values(markets)) m.generate(now);
   tick++;
@@ -409,9 +504,24 @@ setInterval(() => {
       if (sub.channels.has('book') && tick % 2 === 0) { const bk = m.book(now, sub.depth, false); c.send({ ch: 'book', symbol: m.symbol, ts: now, bids: bk.bids, asks: bk.asks }); }
       if (sub.channels.has('heat') && tick % 20 === 0) { const col = m.heatCol(now, null, null); c.send({ ch: 'heat', symbol: m.symbol, t: Math.floor(now / 1000) * 1000, b: col.b, a: col.a }); }
     }
+    if (c.mboSubs.size) {
+      for (const sub of c.mboSubs.values()) {
+        if (tick % 4 === 0) c.send({ ch: 'mbo', symbol: sub.info.symbol, events: mboLiveEvents(sub.info, sub.seq++, now) });
+        if (tick % 20 === 0) c.send(mboFlowFrame(sub.info, now));
+      }
+    }
     if (tick % 100 === 0) c.send({ ch: 'status', ...status() });
     if (tick % 300 === 0) c.send({ ch: 'ping', t: now });
   }
 }, 50);
 
-server.listen(PORT, '127.0.0.1', () => console.log(`[mock] Gravity mock server on http://127.0.0.1:${PORT}`));
+server.on('close', () => clearInterval(liveTimer));
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    clearInterval(liveTimer);
+    for (const c of clients) c.socket.destroy();
+    server.close(() => process.exit(0));
+  });
+}
+
+server.listen(PORT, '127.0.0.1', () => console.log(`[mock] Gravity mock server on http://127.0.0.1:${server.address().port}`));

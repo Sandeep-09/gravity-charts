@@ -2,7 +2,7 @@
 // does not pay one tunnel round trip per file. The server marks static files `no-cache` with ETags, so every
 // cached file is revalidated in the background once the page has loaded; when anything changed, the cache is
 // updated and the page is told (it offers a reload). /api/* and /ws are never touched.
-const CACHE = 'gravity-shell-v7.2-nse-deployment';
+const CACHE = 'gravity-shell-v8.2-holidays';
 const SKIP = /^\/(api\/|ws$|dev\/)/;
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -20,6 +20,12 @@ self.addEventListener('fetch', e => {
   if (url.origin !== self.location.origin || SKIP.test(url.pathname) || url.pathname === '/sw.js') return;
   if (req.headers.get('cache-control') === 'no-cache' || req.cache === 'no-store' || req.cache === 'reload') return; // hard reload: network
   e.respondWith(serve(req, url));
+});
+
+// alert notifications shown through the worker (Android): go back to the open Gravity tab
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(list => list[0]?.focus()));
 });
 
 async function serve(req, url) {

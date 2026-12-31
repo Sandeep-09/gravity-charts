@@ -128,6 +128,12 @@ async function importTradesDb() {
   }
 }
 
+/** A finished file whose writer crashed may end without a newline; its last line still counts (as in zst-history.js). */
+function lastLine(sp, proc) {
+  if (sp.rest) proc.line(sp.rest, 0, sp.rest.length);
+  sp.reset();
+}
+
 // ---------- 3. extracted trade files ----------
 const XT_RE = /^(\d{4}-\d{2}-\d{2})-([0-9a-f-]{36})-(\d+)\.trades$/;
 async function importExtracted(maxDays = CONFIG.retentionDays) {
@@ -172,6 +178,7 @@ async function importExtracted(maxDays = CONFIG.retentionDays) {
           else if (rows.length) proc.trades.push(...rows);
           await throttle();
         }
+        lastLine(sp, proc);
         const rows = proc.drainTrades();
         if (rows.length) state.extracted.imported += await store.trades(rows.map((t) => [f.contract, ...t]));
       } finally {
@@ -249,6 +256,7 @@ async function processGz(s) {
       await throttle();
     }
     if (rd.error) throw rd.error;
+    lastLine(sp, proc);
     proc.flushColumn();
     await flush();
   } finally {

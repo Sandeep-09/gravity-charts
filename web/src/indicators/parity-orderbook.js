@@ -3,10 +3,9 @@
 // history from /api/heatmap through the host's request cache, and tests may pass ctx.book / ctx.heat.
 import { alpha, pick } from "./lib/color.js";
 import { emptyResult, inp, line, noteBox } from "./lib/common.js";
+import { colorList } from "./tone.js";
 import { nan, sma } from "./lib/math.js";
 import { liveBook, liveBookFrames, liveHeatColumns, heatRange } from "./parity-live.js";
-
-const PALETTE = ["#d97757", "#cecece", "#e0af68", "#7aa2f7"];
 
 const sizeOf = row => Array.isArray(row) && Number.isFinite(row[1]) && row[1] > 0 ? row[1] : 0;
 const ptOf = row => Array.isArray(row) ? Number(row[0]) : NaN;
@@ -108,7 +107,7 @@ export const orderBookDepth = {
   titleInputs: ["ticks"],
   description: "Total resting bid and ask size within a tick band around the mid, one value per bar. Bids are drawn above zero and asks below; history comes from /api/heatmap and the newest bar from the live book.",
   inputs: [
-    inp.colors(PALETTE, "Colors"),
+    colorList(["theme:up", "Bids"], ["theme:down", "Asks"]),
     inp.width(),
     inp.num("ticks", "Depth band (ticks)", 25, { min: 1, max: 400, step: 1 }),
     inp.num("lookback", "Bars of history", 300, { min: 10, max: 2000, step: 10 }),
@@ -126,7 +125,7 @@ export const orderBookDepth = {
     for (let i = 0; i < n; i++) neg[i] = Number.isFinite(ask[i]) ? -ask[i] : NaN;
     r.plots.push(line("bid", "Bid depth", bid, pick(inputs.colors, 0), inputs.width, { priceLabel: false }));
     r.plots.push(line("ask", "Ask depth", neg, pick(inputs.colors, 1), inputs.width, { priceLabel: false }));
-    r.levels.push({ value: 0, color: "rgba(152,154,164,0.5)", dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/50", dash: true });
     r.status = columns.length || frames.length ? "Resting liquidity within band" : "Order book history unavailable";
     if (!columns.length && !frames.length) noteBox(r, "Order Book Depth", r.status);
     return r;
@@ -222,7 +221,7 @@ export const orderBookPressure = {
   titleInputs: ["ticks"],
   description: "Resting bid minus ask size inside a tick band, as a percentage of both sides. Positive bars mean more liquidity is queued on the bid; negative bars mean the offer is heavier.",
   inputs: [
-    inp.colors(PALETTE, "Colors"),
+    colorList(["theme:up", "More bids"], ["theme:down", "More asks"], ["theme:line2", "Average"]),
     inp.width(),
     inp.num("ticks", "Depth band (ticks)", 25, { min: 1, max: 400, step: 1 }),
     inp.num("lookback", "Bars of history", 300, { min: 10, max: 2000, step: 10 }),
@@ -245,7 +244,7 @@ export const orderBookPressure = {
     for (let i = 0; i < n; i++) colors[i] = values[i] >= 0 ? pick(inputs.colors, 0) : pick(inputs.colors, 1);
     r.plots.push({ id: "pressure", title: "Book pressure %", type: "histogram", color: pick(inputs.colors, 0), width: inputs.width, values, colors, priceLabel: false });
     r.plots.push(line("smooth", "Pressure average", sma(values, Math.max(1, Math.round(inputs.smooth))), pick(inputs.colors, 2), inputs.width + 0.5, { priceLabel: false }));
-    r.levels.push({ value: 0, color: "rgba(152,154,164,0.55)", dash: true },
+    r.levels.push({ value: 0, color: "theme:muted/55", dash: true },
       { value: inputs.threshold, color: alpha(pick(inputs.colors, 0), 55), style: "dotted" },
       { value: -inputs.threshold, color: alpha(pick(inputs.colors, 1), 70), style: "dotted" });
     r.status = columns.length || frames.length ? "Resting bid/ask imbalance" : "Order book history unavailable";

@@ -129,3 +129,18 @@ test('Auto candles do not force footprint magnet snapping', () => {
   ch.app.magnet = false; ch.spacing = 100; ch.drawMain(); ch.drawOverlay();
   assert.equal(snaps, 2, 'readable footprints retain their own snapping behavior');
 });
+
+test('trade interval projections stay finite and interpolate real slots', () => {
+  const { ch } = chart({bars: [{t:1000}, {t:1400}, {t:2700}]});
+  for (const tf of ['tick:100', 'range:10']) {
+    ch.s.tf = tf;
+    assert.equal(ch.timeAtIdx(.5), 1200);
+    assert.equal(ch.idxAtTime(2050), 1.5);
+    assert.ok(Number.isFinite(ch.timeAtIdx(5)) && ch.tfms > 0);
+    ch.s.keepRange = true;
+    ch.keepRangeFor(60);
+    assert.equal(ch.spacing, 20);
+  }
+  ch.series.bars = [{t:1000}];
+  assert.ok(ch.tfms > 0);
+});

@@ -1,0 +1,82 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Order book heatmap · Synthetic demo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../../styles/app.css">
+<style>
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); gap: 24px; margin-top: 20px; }
+  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } aside { width: 100%; max-width: 440px; } }
+</style>
+<script type="importmap">
+{"imports":{"../../data/hub.js":"data:text/javascript,export const timing={},API=()=>Promise.reject(Error('Unexpected request'))"}}
+</script>
+<body style="overflow:auto;padding:24px">
+<header style="display:flex;align-items:center;gap:18px">
+  <h2>Order book heatmap</h2> Synthetic data · UTC
+  <button class="btn" id="theme">Switch theme</button>
+</header>
+<main>
+  <section>
+    <canvas id="chart" width="1020" height="598" style="width:100%;cursor:crosshair"></canvas>
+    <p>Hover to inspect peak sizes. The blank interval has no snapshots. The final profile shows the latest book.</p>
+  </section>
+  <aside id="settings"></aside>
+</main>
+<script type="module">
+import { HeatLayer } from '../heatmap.js';
+import { STUDY } from '../studies.js';
+import { T, applyTheme, font } from '../theme.js';
+import { mountSettings } from '../../ui/indicator-settings.js';
+import { heatInputs, mountHeatScale } from './controls.js';
+
+const canvas = document.querySelector('#chart'), ctx = canvas.getContext('2d');
+const start = Date.UTC(2026, 4, 11, 14), pane = { top: 0, h: 560 };
+const bars = Array.from({length: 24}, (_, i) => ({ t: start + i * 1000 }));
+const cols = bars.flatMap(({t}, i) => {
+  if (i === 9 || i === 10) return [];
+  const mid = 100 + Math.round(2 * Math.sin(i / 3));
+  const side = sign => Array.from({length: 9}, (_, j) =>
+    [mid + sign * (j + 1), j === 4 ? 80 + i % 12 : 5 + (i * 13 + j * 19 + sign * 3) % 60]);
+  return [{t, b: side(-1), a: side(1)}];
+});
+const def = { ...STUDY.heatmap, inputs: [...STUDY.heatmap.inputs, ...heatInputs] };
+const defaults = () => Object.fromEntries(def.inputs.map(i => [i.name, i.default]));
+const initial = { ...defaults(), threshold: 14, ceiling: 92, palette: 'Two tone', values: true, magnifier: true, profile: true, section: true };
+const ch = {
+  s: { root: 'NQ', studyInputs: { heatmap: initial } }, app: { tz: 'UTC' },
+  sym: { book: { bids: cols.at(-1).b, asks: cols.at(-1).a } },
+  bars, tick: 1, decimals: 0, tfms: 1000, spacing: 30, plotW: 950,
+  xAt: i => (i + .5) * 30, idxAtX: x => x / 30 - .5,
+  y: (_, v) => 280 + (100 - v) * 22, vAtY: (_, y) => 100 + (280 - y) / 22,
+  lastInView: () => false,
+};
+const heat = new HeatLayer(ch);
+heat.build({cols}, {res: 1000, from: start, to: start + 24000, lo: 85, hi: 115});
+let mouse = {x: 379, y: 258};
+function paint() {
+  ctx.fillStyle = T.bg; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.font = font(14); ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.fillStyle = T.text2;
+  for (let pt = 88; pt <= 112; pt += 2) ctx.fillText(pt, 966, ch.y(null, pt));
+  for (let i = 0; i < 24; i += 4) ctx.fillText('14:00:' + String(i).padStart(2,'0'), ch.xAt(i), 578);
+  heat.draw(ctx, pane, 0, bars.length - 1);
+  heat.drawOverlay(ctx, pane, mouse);
+}
+const host = document.querySelector('#settings');
+mountSettings(host, { key: 'study:heatmap', def, defaults, settings: {inputs: initial},
+  actions: [{id: 'apply', label: 'Apply', primary: true, run({inputs}) { ch.s.studyInputs.heatmap = inputs; paint(); }}] });
+const mount = () => mountHeatScale(host.querySelector('form'), heat);
+new MutationObserver(mount).observe(host.querySelector('[data-panel=inputs]'), { childList: true });
+function theme(name) {
+  applyTheme(name);
+  host.querySelector('[data-panel=inputs] canvas')?.parentElement.remove();
+  mount(); paint();
+}
+document.querySelector('#theme').onclick = () => theme(T.name === 'light' ? 'dark' : 'light');
+canvas.onpointermove = e => {
+  mouse = { x: e.offsetX * canvas.width / canvas.clientWidth, y: e.offsetY * canvas.height / canvas.clientHeight };
+  paint();
+};
+canvas.onpointerleave = () => { mouse = null; paint(); };
+theme(location.hash === '#light' ? 'light' : 'dark');
+</script>

@@ -3,7 +3,10 @@
 import { icon, ICONS } from '../../icons.js';
 import { openPopover, sec, item, sep } from '../../ui/popover.js';
 import { clamp, escapeHTML } from '../../util.js';
-import { TOOL_GROUPS, toolDef } from './types.js';
+import { TOOL_GROUPS, TOOL_LIST, toolDef } from './types.js';
+import { searchTools } from './tool-search.js';
+import { getClipboard } from './transfer.js';
+import { buildLibraryMenu } from './library-menu.js';
 
 const SHORTCUTS = {
   trend: ['⌥', 'T'], ray: ['⌥', 'R'], hline: ['⌥', 'H'], vline: ['⌥', 'V'],
@@ -15,6 +18,8 @@ const CROSSHAIR_MODES = [
   { id: 'default', label: 'Arrow', tip: 'Default arrow cursor' },
 ];
 const MAGNET_MODES = { false: 'Magnet off', weak: 'Magnet: weak snap (12 px)', strong: 'Magnet: strong snap' };
+const HINTS = { pencil: 'hold still at the end for a clean line or box' };
+const groupTip = (tool, grp) => `${tool.name} (${HINTS[tool.id] ? HINTS[tool.id] + '; ' : ''}right-click for all ${grp.tools.length})`;
 const toolIcon = (name, size = 23, sw = 1.5) => icon(ICONS[name] ? name : 'square', size, sw);
 
 export class DrawToolbar {
@@ -29,15 +34,17 @@ export class DrawToolbar {
   html() {
     const g = TOOL_GROUPS.map(grp => {
       const cur = this.current(grp);
-      return `<button class="dt" data-group="${grp.id}" data-tool="${cur.id}" data-tip="${escapeHTML(cur.name)} (right-click for all ${grp.tools.length})" data-tip-side="right" aria-label="${escapeHTML(grp.name)}">${toolIcon(cur.icon)}${grp.tools.length > 1 ? this.tri : ''}</button>`;
+      return `<button class="dt" data-group="${grp.id}" data-tool="${cur.id}" data-tip="${escapeHTML(groupTip(cur, grp))}" data-tip-side="right" aria-label="${escapeHTML(grp.name)}">${toolIcon(cur.icon)}${grp.tools.length > 1 ? this.tri : ''}</button>`;
     }).join('');
-    return `<button class="dt" data-tool="cursor" data-tip="Crosshair" data-tip-side="right" aria-label="Crosshair">${icon('crosshair', 23, 1.5)}</button>` + g +
+    return `<button class="dt" data-tool="cursor" data-tip="Crosshair" data-tip-side="right" aria-label="Crosshair">${icon('crosshair', 23, 1.5)}</button>
+      <button class="dt" data-act="search" data-tip="Find a drawing tool" data-tip-side="right" aria-label="Find a drawing tool">${icon('search', 23, 1.5)}</button>` + g +
       `<span class="dt-sep"></span>
       <button class="dt" data-tool="measure" data-tip="Measure" data-kbd="⇧ drag" data-tip-side="right" aria-label="Measure">${icon('ruler', 23, 1.5)}</button>
       <button class="dt" data-toggle="magnet" data-tip="Magnet" data-tip-side="right" aria-label="Magnet">${icon('magnet', 23, 1.5)}</button>
       <button class="dt" data-toggle="stayInDrawMode" data-tip="Stay in drawing mode" data-tip-side="right" aria-label="Stay in drawing mode">${icon('pencil', 23, 1.5)}</button>
       <button class="dt" data-toggle="lockDrawings" data-tip="Lock all drawings" data-tip-side="right" aria-label="Lock all drawings">${icon('lock-open', 23, 1.5)}</button>
       <button class="dt" data-toggle="hideDrawings" data-tip="Hide all drawings" data-tip-side="right" aria-label="Hide all drawings">${icon('eye-off', 23, 1.5)}</button>
+      <button class="dt" data-act="library" data-tip="Drawing sets and folders" data-tip-side="right" aria-label="Drawing sets and folders">${icon('list', 23, 1.5)}</button>
       <button class="dt" data-act="deleteAll" data-tip="Remove all drawings" data-tip-side="right" aria-label="Remove all drawings">${icon('trash-2', 23, 1.5)}</button>
       <span class="dt-sep"></span>
       <button class="dt" data-toggle="zoomMode" data-tip="Drag to zoom" data-tip-side="right" aria-label="Drag to zoom">${icon('zoom-in', 23, 1.5)}</button>
@@ -70,21 +77,59 @@ export class DrawToolbar {
         return this.app.setTool(next);
       }
       if (b.dataset.toggle) return this.toggle(b.dataset.toggle);
+      if (b.dataset.act === 'search') return this.openSearch(b);
+      if (b.dataset.act === 'library') return this.flyout(b, 300, (el, close, place) => buildLibraryMenu(el, this.app, place));
       if (b.dataset.act === 'deleteAll') return this.app.deleteDrawings();
       if (b.dataset.cross) return this.crosshairMenu(b);
     });
     this.el.addEventListener('contextmenu', e => {
       const b = e.target.closest('[data-group]');
       if (b) { e.preventDefault(); this.openGroup(b); }
-      const c = e.target.closest('[data-cross]');
+      const c = e.target.closest('[data-cross], [data-toggle=magnet]');
       if (c) { e.preventDefault(); this.crosshairMenu(c); }
     });
+    document.addEventListener('keydown', e => this.onKey(e));
+  }
+  // copy, paste and duplicate on the active chart
+  onKey(e) {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.target.closest?.('input, select, textarea') || document.querySelector('.backdrop')) return;
+    const d = this.app.active?.drawings;
+    if (!d || !['KeyC', 'KeyV', 'KeyD'].includes(e.code)) return;
+    if (e.code === 'KeyV' ? !getClipboard() : !d.sel) return;
+    if (e.code === 'KeyC' && String(window.getSelection())) return; // the user is copying text
+    e.preventDefault();
+    if (e.code === 'KeyC') d.copy(); else if (e.code === 'KeyV') d.paste(); else d.duplicate();
+  }
+  openSearch(btn) {
+    this.flyout(btn, 270, (el, close) => {
+      const input = document.createElement('input');
+      input.type = 'text'; input.className = 'dt-search'; input.placeholder = 'Find a tool by name'; input.setAttribute('aria-label', 'Find a tool by name');
+      const list = document.createElement('div');
+      list.className = 'dt-found';
+      el.append(input, list);
+      let found = [], at = 0;
+      const pick = tool => { close(); this.app.setTool(tool.id); };
+      const mark = () => [...list.querySelectorAll('.mi')].forEach((b, i) => { b.classList.toggle('sel', i === at); if (i === at) b.scrollIntoView({ block: 'nearest' }); });
+      const render = () => {
+        found = searchTools(TOOL_LIST, input.value); at = 0;
+        list.replaceChildren();
+        for (const t of found) item(list, { label: escapeHTML(t.name), ic: `<span class="mi-glyph">${toolIcon(t.icon, 19, 1.5)}</span>`, kbd: SHORTCUTS[t.id] || null, onClick: () => pick(t) });
+        if (!found.length) { const none = document.createElement('div'); none.className = 'dl-note'; none.textContent = 'No tool has that name.'; list.append(none); }
+        mark();
+      };
+      input.oninput = render;
+      input.onkeydown = e => {
+        if (e.key === 'Enter' && found[at]) { e.preventDefault(); pick(found[at]); }
+        const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (step && found.length) { e.preventDefault(); at = (at + step + found.length) % found.length; mark(); }
+      };
+      render();
+    })?.querySelector('input').focus();
   }
   openGroup(btn) {
     const grp = TOOL_GROUPS.find(g => g.id === btn.dataset.group);
     if (!grp) return;
-    const el = openPopover(btn, (el, close) => {
-      el.style.width = '252px';
+    this.flyout(btn, 252, (el, close) => {
       sec(el, grp.name);
       for (const t of grp.tools) {
         item(el, {
@@ -96,14 +141,17 @@ export class DrawToolbar {
         });
       }
     });
-    // flyouts open beside the left toolbar, never over the chart's own menu
-    if (el) {
-      el.classList.add('draw-flyout');
+  }
+  // flyouts open beside the left toolbar, never over the chart's own menu
+  flyout(btn, width, build) {
+    const place = el => {
       const r = btn.getBoundingClientRect();
-      const h = el.offsetHeight;
       el.style.left = Math.round(r.right + 8) + 'px';
-      el.style.top = Math.round(clamp(r.top - 6, 8, Math.max(8, window.innerHeight - h - 8))) + 'px';
-    }
+      el.style.top = Math.round(clamp(r.top - 6, 8, Math.max(8, window.innerHeight - el.offsetHeight - 8))) + 'px';
+    };
+    const el = openPopover(btn, (el, close) => { el.style.width = width + 'px'; el.classList.add('draw-flyout'); build(el, close, () => place(el)); });
+    if (el) place(el);
+    return el;
   }
   toggle(key) {
     const app = this.app;
@@ -155,7 +203,7 @@ export class DrawToolbar {
       const grp = TOOL_GROUPS.find(g => g.id === b.dataset.group);
       const cur = this.current(grp);
       b.dataset.tool = cur.id;
-      b.dataset.tip = `${cur.name} (right-click for all ${grp.tools.length})`;
+      b.dataset.tip = groupTip(cur, grp);
       b.innerHTML = toolIcon(cur.icon) + (grp.tools.length > 1 ? this.tri : '');
       b.classList.toggle('active', app.tool === cur.id);
     });

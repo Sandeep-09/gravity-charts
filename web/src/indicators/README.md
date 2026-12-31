@@ -20,8 +20,9 @@ replaces unknown `select` values with the default. You can pass a partial `input
 | File | Contents |
 |---|---|
 | `index.js` | `INDICATORS` registry (62 entries), `resolveInputs`, `defaultInputs` |
-| `lib/math.js` | `sma ema rma wma vwma stdev sum highest lowest highestBars lowestBars trueRange atr movingAverage shiftBack crossover crossunder source` |
+| `lib/math.js` | `sma ema rma wma vwma stdev sum highest lowest highestBars lowestBars trueRange atr hullMa movingAverage shiftBack crossover crossunder source`. `movingAverage` throws on an unknown type |
 | `lib/session.js` | CME session calendar (America/New_York, 18:00 ET roll, DST rule built in): `tradingDay periodId periodEnd nyOffset barInterval` |
+| `lib/coverage.js` | Which sessions, weeks and months the loaded bars fully cover: `anchoredPeriods priorPeriods fillWindow sessionHistory` |
 | `lib/color.js`, `lib/format.js`, `lib/common.js` | `alpha()` (rgba at N% opacity), number formatting, shared input/level/smoothing blocks |
 | `moving-averages.js` | SMA, EMA, WMA, HMA, VWMA |
 | `bands.js` | Bollinger Bands, Keltner Channels, Donchian Channels |
@@ -64,24 +65,32 @@ The web renderer needs to know about these. All of them are optional fields, and
 | shape | `kind: "triangle-up"`/`"triangle-down"` | Ichimoku cloud breakouts (off by default) |
 | result | `rows`, `display` (definition has `display: "table"`) | Bar Statistics per-bar table rows |
 | result | `table: {position, rows}` | Volume Bubbles readout for the last bar |
+| select input | `optionLabels: {value: text}` | text to show for an option whose stored value must stay unchanged |
 | definition | `titleInputs` | input names to show in the legend title, e.g. `RSI (14, close)` |
+
+## Colours, reasons and alert conditions
+
+- **Colours.** Every default is a theme role (`line1`, `up`, ... in the tables below; see `../chart/INDICATOR-UI.md`). `tone.js` has `colorList([role, label], ...)` for a named `colors` input and `fade(color, pct)`, which works on a role as well as on a real colour.
+- **No volume.** `availability.js` answers with a `reason` when the loaded candles have no volume, or no trade sides, at all.
+- **Alert conditions.** A definition may have `alerts: [{ id, label, when(result, bars, i) }]` (Keltner and Donchian do). `when` says whether the condition became true on candle `i`. Ask about closed candles only. Nothing evaluates them yet.
 
 ## Deviations from the reference
 
-- **No `timeframe`/`waitForClose` inputs.** The reference can compute every indicator on a higher timeframe. Here every indicator runs on the chart's own bars.
+- **Calculation timeframe.** Standard price, trend, momentum and volume studies can group chart bars into 1m, 5m, 15m, 30m or 1h intervals. Use a multiple of the chart interval. Closed values are held until the next higher candle closes. Turning off Wait for timeframe close also displays the developing value on the latest bar.
 - **`source`** offers `hl2`, `hlc3` and `ohlc4` in addition to the reference's close/open/high/low.
-- **CME units.** Our data is CME, so volumes are contract counts. The reference's USD/Coin `currency`/`units` inputs are dropped from Volume and Bar Statistics. The absolute thresholds in Volume Bubbles are in 1K-contract steps, which is the reference's CME setting.
+- **CME units.** Our data is CME, so volumes are contract counts. The reference's USD/Coin `currency`/`units` inputs are dropped from Volume and Bar Statistics. The absolute thresholds in Volume Bubbles are in 1K-contract steps; see Volume Bubbles below for the automatic default.
 - **Sessions.** Every "day" anchor uses the CME trading day: 18:00 ET to 17:00 ET, named by its closing date. This applies to the Pivot Points daily periods, the CVD reset in Bar Statistics (default `Session`; the reference's `UTC day` is kept as an option) and VWAP distance. Weeks start at Sunday 18:00 ET.
-- **Pivot Points** take the prior period's H/L/C/O from the loaded chart bars. The reference requests higher-timeframe candles instead. The first loaded period has no ladder, and a partly loaded prior period gives a partial ladder.
+- **Pivot Points** can use the loaded chart bars or recorded daily candles. Daily history supplies prior-period OHLC and the current period open even when the intraday chart starts mid-session. Periods outside the captured history have no ladder.
 - **Zig Zag pivots** need to be strictly beyond the `depth/2` bars to their left and at least equal to the bars to their right. Label decimals come from the symbol's tick, not from the price magnitude.
-- **Big Trades** merge fills with the MotiveWave AggregateFilter rules from the contract. This is not the reference's 1 ms / 1000 ms rule. Rule 1: same non-zero aggressor id. Rule 2: same side and price within `iceberg_ms` (default 100) of the group's first member. Rule 3: `min_size`. Sizes and prices use float32, as MotiveWave does. The default `combine` is "One order + icebergs", which means the full MotiveWave rules. A trade's time, side and id come from its last fill, and the trade is assigned to the bar that contains that time. Bubble diameter, the per-candle cap, the labels and the looks follow the reference. The reference only seeds 2 hours of tape; here the history is limited only by whatever `ctx.trades` holds.
-- **Volume Bubbles** build each bar's buckets from `ctx.trades`. A bar the tape does not cover falls back to `bar.fp` if it is present. A bucket's price is the midpoint of its first and last tick.
-- **Bar Statistics** has no liquidation, open interest, funding or order-book rows, because these feeds do not exist for CME. The reference gates them off on CME too. It adds a **Trades** row (`n`, off by default). The POC row reads `bar.fp`, so it is `NaN` unless bars were loaded with `fp=1`. Heat grading and themes are passed through as `display` hints for the renderer.
+- **Big Trades** merge fills with the MotiveWave AggregateFilter rules from the contract. Two additional settings group consecutive same-side, same-price fills within 1 ms or 1000 ms of the first fill, independently of order ID. Rule 1: same non-zero aggressor id. Rule 2: same side and price within `iceberg_ms` (default 100) of the group's first member. Rule 3: `min_size`. Sizes and prices use float32, as MotiveWave does. The default `combine` value is stored as "One order + icebergs" and shown as "One order + same-price fills" (`optionLabels`); it means the full MotiveWave rules. Same-price fills are not proof of an iceberg. A trade's time, side and id come from its last fill, and the trade is assigned to the bar that contains that time. Bubble diameter, the per-candle cap, the labels and the looks follow the reference. The reference only seeds 2 hours of tape; here the history is limited only by whatever `ctx.trades` holds.
+- **Volume Bubbles** build each bar's buckets from `ctx.trades`. A bar the tape does not cover, or covers only in part, uses `bar.fp` if it is present. In absolute mode a floor of -1 (the default) is automatic: the larger of a quantile (90/97/99%) and a multiple (1.5/2.5/4) of the median volume of up to 200 earlier bars. It needs 20 earlier bars. New bars never change a closed bar's floors; loading older history can change the first 200 bars. Any other value, including one saved earlier, is used as entered. A bucket's price is the midpoint of its first and last tick.
+- **Footprint Imbalance Count** uses the rule in `../chart/footprint-imbalance.js`, the same function the footprint draws with: volume >= the minimum and >= ratio x the diagonal opposing volume, where a missing or empty opposing row counts as 1. `rowTicks` 0 means the chart's fixed footprint row size when the host passes `footprintRowTicks`, then the symbol default (25 for NIFTY), then 1 tick.
+- **Bar Statistics** has no liquidation, open interest, funding or order-book rows, because these feeds do not exist for CME. The reference gates them off on CME too. It adds a **Trades** row (`n`, off by default). The POC row reads `bar.fp`, so it is `NaN` unless bars were loaded with `fp=1` and have recorded flow. Heat grading and themes are passed through as `display` hints for the renderer.
 - **Smoothing on RSI/Stochastic/CCI/MFI** is the reference's MA block, including "SMA + Bollinger Bands". It is not offered on Stochastic RSI or Williams %R, matching the reference.
 - **Added indicators:**
   - `cvd`: per-bar delta `bv - sv`, accumulated and reset per Session/Week/Month or Continuous. Drawn as candles (`open` = the previous close, `high`/`low` = the max/min of open and close, since bars carry no intrabar CVD path) or as a line.
   - `delta`: a histogram of `bv - sv`.
-  - `vwap`: anchored to Session/Week/Month, source hlc3. Optional ±1/2/3 bands of the volume-weighted standard deviation.
+  - `vwap`: anchored to Session/Week/Month/Quarter/Year, the week to date or custom hours, source hlc3. Optional ±1/2/3 bands of the volume-weighted standard deviation.
 
 ## Tests
 
@@ -104,7 +113,7 @@ Structure · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | #2962FF |  |
+| `colors` | Color | color[] | line1 |  |
 | `deviation` | Price Deviation for Reversals (%) | number | 5 | min 0.00001, max 100, step 0.01 |
 | `depth` | Pivot Legs | number | 10 | min 2, step 1 |
 | `width` | Line Width | number | 1 | min 1, max 10, step 1 |
@@ -121,7 +130,7 @@ Structure · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | #FB8C00, #EF5350, #26A69A |  |
+| `colors` | Color | color[] | line2, down, up |  |
 | `pivotType` | Type | select | Traditional | Traditional / Fibonacci / Woodie / Classic / DeMark / Camarilla |
 | `pivotTimeframe` | Pivots Timeframe | select | Auto | Auto / Daily / Weekly / Monthly / Quarterly / Yearly |
 | `pivotsBack` | Number of Pivots Back | number | 15 | min 1, max 40, step 1 |
@@ -143,7 +152,7 @@ Trend · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | up, down |  |
 | `width` | Width | number | 2 | min 1, max 10, step 1 |
 | `start` | Start | number | 0.02 | min 0.001, step 0.001 |
 | `increment` | Increment | number | 0.02 | min 0.001, step 0.001 |
@@ -156,7 +165,7 @@ Trend · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `atrPeriod` | ATR Period | number | 10 | min 1, step 1 |
 | `factor` | Factor | number | 3 | min 0.01, step 0.01 |
@@ -169,7 +178,7 @@ Trend · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2, #E0A064, #A7BE94, #AF6870, #D6A2E8 |  |
+| `colors` | Colors | color[] | line1, line2, up, down, line4 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `smooth` | Smooth | boolean | false |  |
 | `conversionPeriod` | Conversion Period | number | 9 | min 1, step 1 |
@@ -188,7 +197,7 @@ Moving Averages · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | red |  |
+| `colors` | Color | color[] | line2 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 9 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -201,7 +210,7 @@ Moving Averages · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | red |  |
+| `colors` | Color | color[] | line1 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 9 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -214,7 +223,7 @@ Moving Averages · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | #6C9BD2 |  |
+| `colors` | Color | color[] | line5 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 9 | min 1, step 1 |
 | `offset` | Offset | number | 0 | min 0, max 500, step 1 |
@@ -228,7 +237,7 @@ Moving Averages · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | #D6A2E8 |  |
+| `colors` | Color | color[] | line4 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 9 | min 2, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -241,7 +250,7 @@ Moving Averages · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | #E0A064 |  |
+| `colors` | Color | color[] | line3 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 20 | min 1, step 1 |
 | `offset` | Offset | number | 0 | min 0, max 500, step 1 |
@@ -255,7 +264,7 @@ Bands & Channels · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2, #E0A064, #6C9BD2 |  |
+| `colors` | Colors | color[] | line1, line2, line1 |  |
 | `width` | Line Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 20 | min 1, step 1 |
 | `stdDev` | Standard Deviation | number | 2 | min 0, step 0.1 |
@@ -270,7 +279,7 @@ Bands & Channels · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2, #E0A064, #6C9BD2 |  |
+| `colors` | Colors | color[] | line1, line2, line1 |  |
 | `period` | Period | number | 20 | min 1, step 1 |
 | `multiplier` | Multiplier | number | 2 | step 0.1 |
 | `useEma` | Exponential Basis | boolean | true |  |
@@ -288,7 +297,7 @@ Bands & Channels · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2, #E0A064, #6C9BD2 |  |
+| `colors` | Colors | color[] | line1, line2, line1 |  |
 | `period` | Period | number | 20 | min 1, step 1 |
 | `offset` | Offset | number | 0 | min 0, max 500, step 1 |
 | `width` | Line Width | number | 1 | min 1, max 10, step 1 |
@@ -302,7 +311,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #D6A2E8, #E0A064, #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | line4, line2, up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 14 | min 1, step 1 |
 | `smooth` | Smooth | boolean | true |  |
@@ -314,15 +323,18 @@ Momentum · pane · needs bars
 | `smoothingType` | Smoothing | select | None | None / SMA / SMA + Bollinger Bands / EMA / RMA / WMA / VWMA |
 | `smoothingLength` | Smoothing Length | number | 14 | min 1, step 1 |
 | `bbStdDev` | BB StdDev | number | 2 | min 0, step 0.1 |
+| `showDivergence` | Show divergences | boolean | false |  |
+| `divergenceSide` | Candles on each side of a turn | number | 5 | min 1, max 50, step 1 |
+| `divergenceGap` | Most candles between turns | number | 60 | min 2, max 500, step 1 |
 
-Outputs: `rsi` (line); fills, levels.
+Outputs: `rsi` (line); fills, levels. With divergences on: `bullDivergence` and `bearDivergence` (dashed lines) and a triangle on the candle that confirmed each one. Regular divergences only, between neighbouring turns.
 
 ### Stochastic RSI — `stochrsi`
 Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2, #E0A064, #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | line1, line2, up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `kSmoothing` | K | number | 3 | min 1, step 1 |
 | `dSmoothing` | D | number | 3 | min 1, step 1 |
@@ -342,7 +354,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2, #E0A064, #A7BE94, #AF6870, #D6A2E8 |  |
+| `colors` | Colors | color[] | line1, line2, up, down, line4 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `kPeriod` | K Period | number | 14 | min 1, step 1 |
 | `kSmoothing` | K Smoothing | number | 1 | min 1, step 1 |
@@ -364,7 +376,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #D6A2E8, #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | line4, up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `length` | Length | number | 14 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -381,7 +393,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2, #E0A064, #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | line1, line2, up, down |  |
 | `lineWidth` | Line Width | number | 1 | min 1, max 10, step 1 |
 | `smooth` | Smooth | boolean | false |  |
 | `period` | Period | number | 20 | min 1, step 1 |
@@ -402,7 +414,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2 |  |
+| `colors` | Colors | color[] | line1 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `length` | Length | number | 10 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -415,7 +427,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2 |  |
+| `colors` | Colors | color[] | line1 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `length` | Length | number | 9 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -428,7 +440,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `fastLength` | Fast Length | number | 5 | min 1, step 1 |
 | `slowLength` | Slow Length | number | 34 | min 1, step 1 |
@@ -440,7 +452,7 @@ Momentum · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #A7BE94, #AF6870, #6C9BD2, #E0A064 |  |
+| `colors` | Colors | color[] | up, down, line1, line2 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `fastPeriod` | Fast Period | number | 12 | min 1, step 1 |
 | `slowPeriod` | Slow Period | number | 26 | min 1, step 1 |
@@ -455,7 +467,7 @@ Trend · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `length` | Length | number | 14 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -467,7 +479,7 @@ Trend · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #E0A064, #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | line2, up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 14 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -481,7 +493,7 @@ Volatility · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Color | color[] | #E0A064 |  |
+| `colors` | Color | color[] | line2 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 14 | min 1, step 1 |
 | `smoothing` | Smoothing | select | RMA | RMA / SMA / EMA / WMA |
@@ -495,7 +507,7 @@ Volume · pane · needs bars
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
-| `colors` | Colors | color[] | #A7BE94, #AF6870, #E0A064 |  |
+| `colors` | Colors | color[] | up, down, line2 |  |
 | `showMa` | Show MA | boolean | true |  |
 | `maLength` | MA Length | number | 20 | min 1, step 1 |
 | `colorByPrevClose` | Color by previous close | boolean | false |  |
@@ -508,7 +520,7 @@ Volume · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2 |  |
+| `colors` | Colors | color[] | line1 |  |
 | `smooth` | Smooth | boolean | false |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 
@@ -519,7 +531,7 @@ Volume · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2 |  |
+| `colors` | Colors | color[] | line1 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `smooth` | Smooth | boolean | false |  |
 
@@ -530,7 +542,7 @@ Volume · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #6C9BD2 |  |
+| `colors` | Colors | color[] | line1 |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 | `length` | Length | number | 20 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -542,7 +554,7 @@ Volume · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #D6A2E8, #E0A064, #A7BE94, #AF6870 |  |
+| `colors` | Colors | color[] | line4, line2, up, down |  |
 | `width` | Line Width | number | 1 | min 1, max 10, step 1 |
 | `period` | Period | number | 14 | min 1, step 1 |
 | `smooth` | Smooth | boolean | false |  |
@@ -562,7 +574,7 @@ Order Flow · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #26A69A, #EF5350, #6C9BD2 |  |
+| `colors` | Colors | color[] | up, down, line1 |  |
 | `anchor` | Reset | select | Session | Session / Week / Month / Continuous |
 | `style` | Style | select | Candles | Candles / Line |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
@@ -574,7 +586,7 @@ Order Flow · pane · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #26A69A, #EF5350 |  |
+| `colors` | Colors | color[] | up, down |  |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
 
 Outputs: `delta` (histogram); levels.
@@ -584,10 +596,13 @@ Order Flow · overlay · needs bars
 
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
-| `colors` | Colors | color[] | #2962FF, #A7BE94, #E0A064, #AF6870 |  |
-| `anchor` | Anchor | select | Session | Session / Week / Month |
+| `colors` | Colors | color[] | line1, line3, line2, line6, line8 |  |
+| `anchor` | Anchor | select | Session | Session / Week / Month / Quarter / Year / Week to date / Custom hours |
 | `source` | Source | source | hlc3 | close / open / high / low / hl2 / hlc3 / ohlc4 |
 | `width` | Width | number | 1 | min 1, max 10, step 1 |
+| `showPrevious` | Previous period's closing VWAP | boolean | false |  |
+| `startHour`, `startMinute` | Start (exchange time) | number | 9, 30 | Custom hours only |
+| `endHour`, `endMinute` | End (exchange time) | number | 16, 0 | Custom hours only; an end at or before the start runs past midnight |
 | `band1` | Band 1 | boolean | true |  |
 | `mult1` | Band 1 Multiplier | number | 1 | min 0, step 0.1 |
 | `band2` | Band 2 | boolean | false |  |
@@ -596,7 +611,9 @@ Order Flow · overlay · needs bars
 | `mult3` | Band 3 Multiplier | number | 3 | min 0, step 0.1 |
 | `bandOpacity` | Band Opacity | number | 6 | min 0, max 100, step 1 |
 
-Outputs: `vwap` (line), `upper1` (line), `lower1` (line); fills.
+Outputs: `vwap` (line), `upper1` (line), `lower1` (line), `previous` (line, when on); fills.
+
+Week to date is the Week anchor without the earlier weeks. Custom hours use New York time for CME and India time for NSE. The start must fall on the edge of a candle; a candle that runs over the end is left out.
 
 ### Bar Statistics — `barstats`
 Order Flow · pane · needs bars
@@ -618,7 +635,7 @@ Order Flow · pane · needs bars
 | `show_poc` | POC price | boolean | false |  |
 | `cvd_anchor` | CVD anchor | select | Session | Session / UTC day / Continuous |
 | `rvol_len` | Relative Volume lookback | number | 20 | min 2, max 200, step 1 |
-| `vol_color` | Volume | color | #7d8aa0 |  |
+| `vol_color` | Volume | color | up |  |
 | `statsGrading` | Grade heat against | select | Rolling | Rolling / Daily / Weekly / Visible range / Whole chart |
 | `statsLabelSide` | Labels side | select | Left | Left / Right |
 | `statsTheme` | Theme | select | Candle colors | Candle colors / Teal / Rose / Viridis / Inferno / Blue / Red / Monochrome |
@@ -631,15 +648,15 @@ Order Flow · overlay · needs bars + trades
 | Input | Label | Type | Default | Range / options |
 |---|---|---|---|---|
 | `min_size` | Min size | number | 10 | min 1, max 1000000000, step 1 |
-| `combine` | Combine fills | select | One order + icebergs | Off / One order / One order + icebergs |
-| `iceberg_ms` | Iceberg window (ms) | number | 100 | min 0, max 5000, step 10 |
+| `combine` | Combine fills | select | One order + icebergs (shown as One order + same-price fills) | Off / One order / One order + icebergs / Same price · 1 ms / Same price · 1000 ms |
+| `iceberg_ms` | Same-price fills window (ms) | number | 100 | min 0, max 5000, step 10 |
 | `max_per_bar` | Biggest per candle | number | 5 | min 1, max 200, step 1 |
 | `look` | Look | select | Bubble | Bubble / Soft dot / Ring / Square |
 | `bubble_size` | Bubble size | number | 5 | min 1, max 10, step 1 |
 | `opacity` | Opacity | number | 30 | min 10, max 80, step 1 |
 | `show_size` | Show size | select | Big bubbles | Off / Big bubbles / All |
-| `buy_color` | Buy | color | #27a69a |  |
-| `sell_color` | Sell | color | #f05351 |  |
+| `buy_color` | Buy | color | up |  |
+| `sell_color` | Sell | color | down |  |
 | `position` | Position | select | Candle center | Candle center / Trade time |
 
 Outputs: `shapes`: `circle` (or `square`) per kept trade, `size` = diameter px, `stroke`, `text`, `tooltip`.
@@ -654,9 +671,9 @@ Order Flow · overlay · needs bars + trades
 | `z1` | Tier 1 (Low) | number | 2 | min 0, max 6, step 0.1 |
 | `z2` | Tier 2 (Mid) | number | 3 | min 0, max 6, step 0.1 |
 | `z3` | Tier 3 (High) | number | 4 | min 0, max 6, step 0.1 |
-| `a1` | Candle Tier 1 floor (1K contracts) | number | 5 | min 0, max 100000, step 0.5 |
-| `a2` | Candle Tier 2 floor (1K contracts) | number | 20 | min 0, max 100000, step 0.5 |
-| `a3` | Candle Tier 3 floor (1K contracts) | number | 50 | min 0, max 100000, step 0.5 |
+| `a1` | Candle Tier 1 floor (1K contracts, -1 = auto) | number | -1 | min -1, max 100000, step 0.1 |
+| `a2` | Candle Tier 2 floor (1K contracts, -1 = auto) | number | -1 | min -1, max 100000, step 0.1 |
+| `a3` | Candle Tier 3 floor (1K contracts, -1 = auto) | number | -1 | min -1, max 100000, step 0.1 |
 | `bucket_share` | Min Bucket Share of POC | number | 0.6 | min 0, max 1, step 0.05 |
 | `min_bucket` | Min Bubble Value (1K contracts, 0 = off) | number | 0 | min 0, max 100000, step 0.5 |
 | `max_pills` | Max Bubbles per Candle | number | 2 | min 1, max 20, step 1 |
@@ -668,12 +685,12 @@ Order Flow · overlay · needs bars + trades
 | `use_glow` | Neon Glow (circle) | boolean | false |  |
 | `flat_colors` | Flat Buy/Sell Colors (one per side, ignore tiers) | boolean | false |  |
 | `show_table` | Show Stats Table | boolean | true |  |
-| `buy1` | Buy  Tier 1 (Low) | color | #3fb8a0 |  |
-| `buy2` | Buy  Tier 2 (Mid) | color | #1fd6a6 |  |
-| `buy3` | Buy  Tier 3 (High) | color | #00ff9c |  |
-| `sell1` | Sell Tier 1 (Low) | color | #c76b80 |  |
-| `sell2` | Sell Tier 2 (Mid) | color | #ff5b7f |  |
-| `sell3` | Sell Tier 3 (High) | color | #ff2db4 |  |
+| `buy1` | Buy  Tier 1 (Low) | color | up/55 |  |
+| `buy2` | Buy  Tier 2 (Mid) | color | up/78 |  |
+| `buy3` | Buy  Tier 3 (High) | color | up |  |
+| `sell1` | Sell Tier 1 (Low) | color | down/55 |  |
+| `sell2` | Sell Tier 2 (Mid) | color | down/78 |  |
+| `sell3` | Sell Tier 3 (High) | color | down |  |
 
 Outputs: `shapes`: `circle` (or pill `label`) per selected bucket of a flagged bar; `table` readout for the last bar.
 
@@ -687,8 +704,14 @@ Range/Developing/Delta/Book profiles remain authoritative; duplicate implementat
 registered under new names.
 
 CVD by Size uses captured classified tape, with gaps before the first matching print. It cannot
-reconstruct missing tape from candles. Key Levels use the loaded observed history; an absent
-regular-session opening bar cannot establish the regular opening price. Order-book studies use
+reconstruct missing tape from candles. Session-anchored values (VWAP, CVD and other
+running totals, Cloud 10/20 VWAP, Key Levels, Initial Balance, Previous Session, Pivots from chart bars, session returns) are exact or absent: a
+period counts only when its opening is loaded, and `status` says what is missing. Key Levels and
+Initial Balance read 1-minute history when a bar does not line up with the opening window; Key
+Levels and Previous Session read hourly history when the chart does not reach the prior period. An
+absent opening minute cannot establish the regular opening price. CVD by Size also needs the trade tape
+to hold everything its opening bars recorded. CLOUD V 1.0, V 2.0 and T5 still measure VWAP from the
+first loaded bar: their filters read a missing VWAP as "no filter", so blanking it would add signals. Order-book studies use
 existing book/heat channels, invalidate live books on disconnect or stale receipt, and keep
 historical unavailable bars empty. Heatmap history aggregates per-price maxima within each
 returned interval; it is not an exact reconstruction of every historical live book snapshot.

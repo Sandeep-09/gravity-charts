@@ -1,9 +1,10 @@
 // The drawing manager for one chart. Keeps the item list in the chart-settings slot, builds
 // pixel shapes from (time, price) anchors, and handles selection, creation, snapping and undo.
 import { T, font } from '../theme.js';
+import { inkOn } from '../theme-roles.js';
 import { clamp, fmtPrice, fmtHMS } from '../../util.js';
 import { ICONS } from '../../icons.js';
-import { toolDef, defaultItem, TOOLS } from './types.js';
+import { toolDef, defaultItem, TOOLS, STATS_TOOLS, statsShape } from './types.js';
 import {
   normalizeList, visibleOnTf, serialize, deserialize, readLegacy,
   newId, cloneItem, initialStyle, applyStyle,
@@ -14,7 +15,12 @@ import { defaultLevels } from './levels.js';
 import { vwapPoints } from './volume.js';
 import { QuickBar } from './quickbar.js';
 import { openDrawingSettings } from './settings-dialog.js';
-import { constrainAngle, dist } from './geometry.js';
+import { constrainAngle, squarePoint, dist } from './geometry.js';
+import { cleanStroke } from './stroke.js';
+import { missingShared, syncShared, scopeOf } from './scope.js';
+import {
+  packItems, unpackItems, roundTo, reorder, reversePosition, canReverse, cleanFolder, saveSet, setClipboard, getClipboard,
+} from './transfer.js';
 import { rectangleHandles, resizeRectangle, rectangleCursor } from './rectangle.js';
 
 // Loading the drawing manager must not open a market-data connection (including in tests).
@@ -23,6 +29,16 @@ const baseType = item => toolDef(item.type)?.baseId || item.baseId || item.type;
 
 const PRICE_TAG = new Set(['hline', 'hray', 'crossLine', 'priceLabel', 'priceNote']);
 const TEXT_TOOLS = new Set(['text', 'anchoredText', 'note', 'anchoredNote', 'callout', 'priceNote', 'signpost', 'comment', 'emoji']);
+
+// Shift makes these square; every other tool turns in 45 degree steps
+const BOX_TOOLS = new Set(['rect', 'ellipse', 'circle', 'gannBox', 'image']);
+const HOLD_MS = 450;
+
+// hover events reach the manager without their modifier keys
+let shiftHeld = false;
+if (typeof document !== 'undefined') {
+  for (const type of ['keydown', 'keyup', 'pointerdown', 'pointermove']) document.addEventListener(type, e => { shiftHeld = !!e.shiftKey; }, true);
+}
 
 export class Drawings {
   constructor(ch) {
@@ -60,6 +76,7 @@ export class Drawings {
       list = Array.isArray(s.drawings) && !this.root ? s.drawings : legacy;
     }
     list = normalizeList(list);
+    list.push(...missingShared(this.app.state, s, root, list));
     s.drawings = list;
     s.drawingsBySymbol[root] = list;
     this.items = list;
@@ -73,21 +90,43 @@ export class Drawings {
   }
   reloadFromStore() { const sel = this.sel && this.sel.id; this.load(); this.sel = this.items.find(d => d.id === sel) || null; this.ch.invalidate(); }
   save() {
-    const json = serialize(this.items);
-    if (json !== this.snapshot) {
-      this.app.recordDrawing && this.app.recordDrawing(this.ch, this.snapshot, json, this.root);
-      this.snapshot = json;
-    }
+    const json = serialize(this.items), before = this.snapshot;
     this.s.drawings = this.items;
     this.s.drawingsBySymbol = this.s.drawingsBySymbol || {};
     this.s.drawingsBySymbol[this.root] = this.items;
+    if (json !== before) {
+      this.app.recordDrawing && this.app.recordDrawing(this.ch, before, json, this.root);
+      this.snapshot = json;
+      this.share(JSON.parse(before), JSON.parse(json), this.root);
+    }
     this.ch.emit('settings');
+    this.app.emit && this.app.emit('drawings', this.ch);
+  }
+  // pass changes to shared drawings on to the other charts, including ones not on screen
+  share(before, after, root) {
+    for (const { settings } of syncShared(this.app.state, this.s, root, before, after)) {
+      const ch = (this.app.charts || []).find(c => c.s === settings);
+      if (ch) ch.drawings.adopt(root);
+    }
+  }
+  // another chart changed a shared drawing in this chart's saved list
+  adopt(root) {
+    if (root !== this.root) return;
+    const id = this.sel?.id;
+    this.items = this.s.drawingsBySymbol[root];
+    this.snapshot = serialize(this.items);
+    this.sel = this.items.find(d => d.id === id) || null;
+    this.drag = this.creating ? this.drag : null;
+    this.hover = null; this.tbPos = null; this.tbFor = null;
+    this.ch.invalidate();
     this.app.emit && this.app.emit('drawings', this.ch);
   }
   applyJSON(json, root = this.root) {
     const list = deserialize(json);
     this.s.drawingsBySymbol = this.s.drawingsBySymbol || {};
+    const before = root === this.root ? JSON.parse(this.snapshot) : this.s.drawingsBySymbol[root] || [];
     this.s.drawingsBySymbol[root] = list;
+    this.share(before, list, root);
     if (root !== this.root) { this.ch.emit('settings'); return; }
     this.items = list;
     this.s.drawings = list;
@@ -156,11 +195,14 @@ export class Drawings {
     const ctx = this.buildCtx();
     if (item.type === 'fixedRangeProfile') ctx.profile = this.profileFor(item);
     if (item.type === 'anchoredVwap') ctx.vwap = this.vwapFor(item);
-    try { return def.build(pts, ctx, item) || []; } catch (e) { console.warn('drawing', item.type, e); return []; }
+    try {
+      const shapes = def.build(pts, ctx, item) || [];
+      return item.stats && pts.length > 1 && STATS_TOOLS.has(baseType(item)) ? [...shapes, statsShape(pts, ctx)] : shapes;
+    } catch (e) { console.warn('drawing', item.type, e); return []; }
   }
   // which shapes are hit by a chart position
   hit(pos) {
-    if (this.app.hideDrawings) return null;
+    if (this.app.hideDrawings || this.ch.inds?.solo) return null;
     for (let k = this.items.length - 1; k >= 0; k--) {
       const item = this.items[k];
       if (!visibleOnTf(item, this.ch.s.tf)) continue;
@@ -230,7 +272,7 @@ export class Drawings {
     }
     return img;
   }
-  iconFor(name, color = '#e6e7ec', size = 24) {
+  iconFor(name, color = T.text, size = 24) {
     const key = name + '|' + color + '|' + size;
     let img = this.icons.get(key);
     if (!img) {
@@ -249,7 +291,11 @@ export class Drawings {
   onDown(pos, e) {
     const ch = this.ch;
     if (pos.y < ch.panes[0].top || pos.y > ch.panes[0].top + ch.panes[0].h) return false;
-    const tool = this.app.tool;
+    let tool = this.app.tool;
+    if (tool === 'measure' && this.app._shiftMeasure && this.sel) { // Shift on a selected handle resizes it instead of measuring
+      const h = this.hit(pos);
+      if (h && h.item === this.sel && h.handle != null) tool = 'cursor';
+    }
     if (this.measure) { this.measure = null; this.ch.invalidate(); if (tool === 'cursor') return true; }
     if (this.creating) { this.addCreatePoint(pos, e); return true; }
     if (tool === 'measure') {
@@ -269,7 +315,7 @@ export class Drawings {
       this.creating = { item, def, committed: [pt], live: pt, kind: def.anchors === 'free' ? 'free' : 'shape' };
       this.downAt = pos;
       this.drag = { kind: 'create' };
-      if (def.anchors === 'free') item.pts = [pt];
+      if (def.anchors === 'free') { item.pts = [this.toPt(pos.x, pos.y, false)]; this.armHold(pos); }
       if (def.anchors === 1) { this.finishCreate(); return true; }
       this.ch.invalidate();
       return true;
@@ -300,7 +346,7 @@ export class Drawings {
   // a click while creating: commit the live anchor, finish when the tool has all its points
   addCreatePoint(pos, e) {
     const c = this.creating;
-    const pt = this.toPt(pos.x, pos.y);
+    const pt = this.livePoint(pos, e);
     if (c.def.anchors === 'free') { c.item.pts.push(pt); this.ch.invalidate(); return; }
     const need = typeof c.def.anchors === 'number' ? c.def.anchors : null;
     const close = c.committed.length >= 2 && dist(this.xy(c.committed[0]), [pos.x, pos.y]) < 10;
@@ -316,30 +362,61 @@ export class Drawings {
     c.live = pt;
     if (need && c.committed.length >= need) this.finishCreate();
     else this.ch.invalidate();
-    void e;
+  }
+  // where the next anchor goes, with Shift applied
+  livePoint(pos, e) {
+    const c = this.creating, origin = c.committed[c.committed.length - 1];
+    const shift = e ? e.shiftKey : shiftHeld;
+    if (!shift || !origin || c.kind === 'free' || (c.kind === 'measure' && this.app._shiftMeasure)) return this.toPt(pos.x, pos.y);
+    return this.constrain(origin, pos, e, baseType(c.item));
+  }
+  // Pencil: holding still at the end of a stroke turns it into a clean line or box
+  armHold(pos) {
+    const c = this.creating;
+    if (c.item.type !== 'pencil') return;
+    if (c.clean && dist([c.holdAt.x, c.holdAt.y], [pos.x, pos.y]) <= 8) return;
+    if (!c.clean && c.holdAt && dist([c.holdAt.x, c.holdAt.y], [pos.x, pos.y]) <= 3) return;
+    c.clean = null; c.holdAt = pos;
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => { if (this.creating === c) this.cleanUpStroke(); }, HOLD_MS);
+    this.holdTimer.unref?.();
+  }
+  cleanUpStroke() {
+    const c = this.creating, shape = cleanStroke(c.item.pts.map(p => this.xy(p)));
+    if (!shape) return false;
+    const [a, b] = shape.pts.map(q => this.toPt(q[0], q[1]));
+    if (shape.pts[0][1] === shape.pts[1][1]) b.p = a.p;
+    c.clean = defaultItem(shape.type, [a, b]);
+    const style = initialStyle(shape.type);
+    if (style) applyStyle(c.clean, style);
+    this.ch.invalidate();
+    return true;
   }
   onMove(pos, e) {
     const d = this.drag;
     if (!d) return;
     const c = this.creating;
     if (d.kind === 'create' && c) {
-      let pt = this.toPt(pos.x, pos.y);
-      if (c.kind === 'free') { c.item.pts.push(pt); this.ch.invalidate(); return; }
-      if (e && e.shiftKey && c.committed.length) pt = this.constrain(c.committed[c.committed.length - 1], pos, e);
-      c.live = pt;
+      if (c.kind === 'free') { this.armHold(pos); if (!c.clean) c.item.pts.push(this.toPt(pos.x, pos.y, false)); this.ch.invalidate(); return; }
+      c.live = this.livePoint(pos, e || {});
       this.ch.invalidate();
       return;
     }
     if (d.kind === 'handle' && this.sel) {
       let pt = this.toPt(pos.x, pos.y);
       if (baseType(this.sel) === 'rect' && typeof d.handle === 'string') {
+        if (e && e.shiftKey && d.handle.length === 2) { // a corner keeps the box square against the opposite corner
+          const opposite = d.handle.replace(/./g, k => ({ n: 's', s: 'n', e: 'w', w: 'e' })[k]);
+          const q = squarePoint(rectangleHandles(d.orig.map(p => this.xy(p))).find(h => h.id === opposite).xy, [pos.x, pos.y]);
+          pt = this.toPt(q[0], q[1], false);
+        }
         this.sel.pts = resizeRectangle(d.orig, d.handle, pt);
         this.tbPos = null; this.tbFor = null; this.ch.invalidate();
         return;
       }
       if (e && e.shiftKey && this.sel.pts.length > 1) {
         const other = this.sel.pts[d.handle === 0 ? 1 : 0];
-        pt = this.constrain(other, pos, e);
+        pt = this.constrain(other, pos, e, baseType(this.sel));
       }
       this.sel.pts[d.handle] = pt;
       this.tbPos = null; this.tbFor = null;
@@ -355,6 +432,7 @@ export class Drawings {
   }
   onUp(pos) {
     const d = this.drag; this.drag = null;
+    clearTimeout(this.holdTimer);
     if (!d) return;
     if (d.kind === 'create' && this.creating) {
       const c = this.creating;
@@ -376,11 +454,11 @@ export class Drawings {
       this.ch.invalidate();
     }
   }
-  constrain(origin, pos, e) {
-    const originXY = this.xy(origin);
-    const target = [pos.x, pos.y];
-    const c = constrainAngle(originXY, target, e.altKey ? 15 : 45);
-    return this.toPt(c[0], c[1], true);
+  // the magnet is left out: snapping to a candle would break the angle or the square
+  constrain(origin, pos, e, base) {
+    const from = this.xy(origin), to = [pos.x, pos.y];
+    const c = BOX_TOOLS.has(base) ? squarePoint(from, to) : constrainAngle(from, to, e?.altKey ? 15 : 45);
+    return this.toPt(c[0], c[1], false);
   }
   pricePerPixel() {
     const p = this.ch.panes[0];
@@ -393,7 +471,7 @@ export class Drawings {
     const count = c.kind === 'free' ? c.item.pts.length : c.committed.length;
     if (count < required) return false;
     this.creating = null;
-    const item = c.item;
+    const item = c.clean || c.item;
     if (c.kind === 'free') { if (!item.pts.length) return; }
     else {
       const need = typeof c.def.anchors === 'number' ? c.def.anchors : Math.max(c.def.minAnchors || 3, c.committed.length);
@@ -421,6 +499,7 @@ export class Drawings {
     if (TEXT_TOOLS.has(item.type) && c.def.anchors === 1) this.editText(item, false);
   }
   cancel() {
+    clearTimeout(this.holdTimer);
     if (this.drag && this.sel) {
       if (this.drag.clone) {
         this.items = this.items.filter(d => d !== this.sel);
@@ -480,6 +559,83 @@ export class Drawings {
   toggleLocked(item) { item.locked = !item.locked; this.save(); }
   applyTemplate(item, style) { applyStyle(item, style); this.save(); this.ch.invalidate(); }
 
+  // every operation below ends in one save, so it is one undo step
+  commit() {
+    this.save(); this.ch.invalidate();
+    this.app.emit && this.app.emit('drawings', this.ch);
+  }
+  // Uploaded pictures stay on one chart: a copy per chart would fill the browser's storage.
+  canShare(item) { return !/^data:/i.test(item?.src || ''); }
+  setScope(item, scope) {
+    if (scopeOf(item) === scope) return true;
+    if (scope === 'layout' || scope === 'all') {
+      if (!this.canShare(item)) return false;
+      item.scope = scope;
+    } else delete item.scope;
+    this.commit();
+    return true;
+  }
+  order(item, where) {
+    const next = reorder(this.items, item, where);
+    if (next === this.items) return false;
+    this.items = next; this.commit();
+    return true;
+  }
+  toggleStats(item) { if (item.stats) delete item.stats; else item.stats = true; this.commit(); }
+  reverse(item) {
+    if (!canReverse(item) || item.locked || this.app.lockDrawings) return false;
+    reversePosition(item, this.tick); this.commit();
+    return true;
+  }
+  // ---- copies
+  get lastPrice() { return this.ch.bars[this.ch.bars.length - 1]?.c; }
+  pack(items) { return packItems(items, { symbol: this.root, ref: this.lastPrice }); }
+  // Add packed drawings. `replace` removes this chart's own drawings first; shared ones stay.
+  insert(pack, { replace = false } = {}) {
+    const added = unpackItems(pack, { symbol: this.root, ref: this.lastPrice, tick: this.tick });
+    if (!added.length && !replace) return [];
+    this.items = [...(replace ? this.items.filter(d => scopeOf(d) !== 'chart') : this.items), ...added];
+    this.sel = added.length === 1 ? added[0] : null;
+    this.tbPos = null; this.tbFor = null;
+    this.commit();
+    return added;
+  }
+  copy(item = this.sel) {
+    if (!item) return false;
+    setClipboard(this.pack([{ ...item, locked: false }]));
+    return true;
+  }
+  paste() {
+    const pack = getClipboard();
+    if (!pack) return [];
+    return this.insert(pack.symbol === this.root ? this.stepAside(pack) : pack);
+  }
+  duplicate(item = this.sel) { return item ? this.insert(this.stepAside(this.pack([{ ...item, locked: false }]))) : []; }
+  copyTo(ch, item = this.sel) { return item && ch ? ch.drawings.insert(this.pack([{ ...item, locked: false }])) : []; }
+  // move a copy 16 px down and right until it no longer covers a drawing of the same kind
+  stepAside(pack) {
+    const dt = this.ch.timeAtX(16) - this.ch.timeAtX(0), dp = Math.max(this.tick, roundTo(this.pricePerPixel() * 16, this.tick));
+    const covers = items => items.some(d => this.items.some(o => o.type === d.type && JSON.stringify(o.pts) === JSON.stringify(d.pts)));
+    let items = pack.items;
+    for (let i = 0; i < 50 && covers(items); i++) items = items.map(d => ({ ...d, pts: d.pts.map(p => ({ t: p.t + dt, p: roundTo(p.p - dp, this.tick) })) }));
+    return { ...pack, items };
+  }
+  // ---- folders and named sets
+  folders() { return [...new Set(this.items.map(d => d.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b)); }
+  inFolder(name) { return this.items.filter(d => (d.folder || '') === name); }
+  setFolder(items, name) {
+    const folder = cleanFolder(name);
+    for (const d of [items].flat()) if (folder) d.folder = folder; else delete d.folder;
+    this.commit();
+  }
+  setFolderFlag(name, key, on) { for (const d of this.inFolder(name)) d[key] = on; this.commit(); }
+  deleteFolder(name) {
+    this.items = this.items.filter(d => (d.folder || '') !== name);
+    if (!this.items.includes(this.sel)) { this.sel = null; this.quick.hide(); }
+    this.commit();
+  }
+  saveSet(name) { return this.items.length > 0 && saveSet(name, this.pack(this.items)); }
+
   openSettings(item = this.sel) {
     if (!item) return;
     openDrawingSettings(this, item);
@@ -529,14 +685,13 @@ export class Drawings {
     if (TEXT_TOOLS.has(item.type)) this.editText(item, false);
     else this.openSettings(item);
   }
-  onHover(pos) {
+  onHover(pos, e) {
     if (this.drag) return;
     // click-click drawing: the preview follows the cursor between clicks
     if (this.creating) {
       const c = this.creating;
       if (c.kind !== 'free') {
-        const pt = this.toPt(pos.x, pos.y);
-        c.live = pt;
+        c.live = this.livePoint(pos, e);
         this.ch.invalidate();
       }
       return;
@@ -593,8 +748,12 @@ export class Drawings {
   drawCreating(ctx) {
     const c = this.creating;
     if (!c) return;
-    const pts = c.item.pts.slice();
-    if (c.kind !== 'free') {
+    if (c.kind === 'free') {
+      const item = c.clean || c.item;
+      ctx.save(); ctx.globalAlpha = 0.9;
+      drawShapes(ctx, this.buildItem(item), item, this.env);
+      ctx.restore();
+    } else {
       const anchors = c.committed.slice();
       if (c.live) anchors.push(c.live);
       const preview = { ...c.item, pts: anchors };
@@ -617,7 +776,6 @@ export class Drawings {
         ctx.fillText(fmtPrice(price, this.decimals), clamp(x + 10, 4, this.ch.plotW - 70), clamp(y - 8, 12, this.ch.plotH - 6));
       }
     }
-    void pts;
   }
   drawPreview() { /* live previews are drawn on the main canvas */ }
   drawAxisLabels(ctx) {
@@ -634,7 +792,7 @@ export class Drawings {
         if (y < 0 || y > ch.panes[0].h) continue;
         ctx.fillStyle = item.color || T.drawing;
         roundRect(ctx, ch.plotW + 3, y - 9, 74, 18, 3); ctx.fill();
-        ctx.fillStyle = '#0d0d0f'; ctx.font = font(11, 600); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = inkOn(item.color || T.drawing); ctx.font = font(11, 600); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         ctx.fillText(fmtPrice(pt.p, ch.decimals), ch.plotW + 8, y);
       }
     }

@@ -11,9 +11,9 @@ test("CVD resets at the 18:00 ET session open; candles step from the previous cl
   const open = Date.UTC(2026, 9, 20, 22, 0); // Tue 20 Oct 18:00 EDT
   const bars = [bar(open - 2 * M, 100, 10, 8, 2), bar(open - M, 100, 10, 1, 9), bar(open, 100, 10, 7, 3), bar(open + M, 100, 10, 6, 4)];
   const p = run("cvd", { bars }).plots[0];
-  assert.deepEqual([...p.close], [6, -2, 4, 6]);
-  assert.deepEqual([...p.open], [0, 6, 0, 4]);
-  assert.deepEqual([...p.low], [0, -2, 0, 4]);
+  assert.deepEqual([...p.close], [NaN, NaN, 4, 6], "the first session's open is not loaded");
+  assert.deepEqual([...p.open], [NaN, NaN, 0, 4]);
+  assert.deepEqual([...p.low], [NaN, NaN, 0, 4]);
   const cont = run("cvd", { bars, inputs: { anchor: "Continuous", style: "Line" } }).plots[0];
   assert.equal(cont.type, "line");
   assert.deepEqual([...cont.values], [6, -2, 2, 4]);
@@ -23,7 +23,7 @@ test("Volume Delta is bv - sv per bar, coloured by sign", () => {
   const bars = [bar(0, 1, 10, 8, 2), bar(M, 1, 10, 3, 7)];
   const p = run("delta", { bars }).plots[0];
   assert.deepEqual([...p.values], [6, -4]);
-  assert.deepEqual(p.colors, ["#26A69A", "#EF5350"]);
+  assert.deepEqual(p.colors, ["theme:up", "theme:down"]);
 });
 
 test("VWAP: session anchored, volume-weighted standard deviation bands", () => {
@@ -32,7 +32,7 @@ test("VWAP: session anchored, volume-weighted standard deviation bands", () => {
   const bars = [b(open - M, 50, 5), b(open, 100, 1), b(open + M, 110, 3)];
   const r = run("vwap", { bars });
   const v = r.plots.find((p) => p.id === "vwap");
-  assert.deepEqual([...v.values], [50, 100, 107.5]); // (100*1 + 110*3) / 4
+  assert.deepEqual([...v.values], [NaN, 100, 107.5]); // no open loaded for the first bar; (100*1 + 110*3) / 4
   assert.deepEqual(v.breaks, [1]);
   const up = r.plots.find((p) => p.id === "upper1").values;
   // variance = (100^2 + 3*110^2)/4 - 107.5^2 = 18.75
@@ -80,7 +80,8 @@ test("Volume Bubbles: a z-score spike bar gets bubbles at its heaviest buckets",
 });
 
 test("Bar Statistics rows", () => {
-  const bars = [bar(0, 100, 10, 8, 2), bar(M, 100, 20, 5, 15, { fp: [[400, 10, 2], [401, 1, 7]] })];
+  const open = Date.UTC(2026, 9, 20, 22, 0); // 18:00 New York
+  const bars = [bar(open, 100, 10, 8, 2), bar(open + M, 100, 20, 5, 15, { fp: [[400, 10, 2], [401, 1, 7]] })];
   const r = run("barstats", { bars, inputs: { show_poc: true, show_buy_pct: true } });
   const row = (id) => [...r.rows.find((x) => x.id === id).values];
   assert.deepEqual(r.rows.map((x) => x.id), ["volume", "delta", "delta_pct", "cvd", "buy_pct", "poc"]);
@@ -127,7 +128,61 @@ test("oscillator zone, levels and extreme colouring (RSI)", () => {
   assert.deepEqual(r.levels.map((l) => l.value), [70, 50, 30]);
   assert.deepEqual([r.fills[0].from, r.fills[0].to], [70, 30]);
   assert.equal(r.plots[0].values[39], 100);
-  assert.equal(r.plots[0].colors[39], "#A7BE94");
+  assert.equal(r.plots[0].colors[39], "theme:up");
   const sm = run("rsi", { bars, inputs: { smoothingType: "SMA + Bollinger Bands" } });
   assert.deepEqual(sm.plots.map((p) => p.id), ["rsi", "ma", "maUpper", "maLower"]);
+});
+
+test('higher timeframe SMA uses complete buckets and never leaks their final close backward', () => {
+  const bars = Array.from({length: 11}, (_, i) => bar(i * M, 100 + i));
+  const inputs = { period: 1, timeframe: '5m' };
+  const result = INDICATORS.sma.compute({ bars, chartTf: 60, inputs }).plots[0].values;
+  assert.deepEqual([...result], [NaN, NaN, NaN, NaN, 104, 104, 104, 104, 104, 109, 109]);
+  const live = INDICATORS.sma.compute({ bars, chartTf: 60, inputs: { ...inputs, waitForClose: false } });
+  assert.equal(live.plots[0].values.at(-1), 110);
+  const partial = INDICATORS.sma.compute({ bars: bars.slice(2), chartTf: 60, inputs });
+  assert.ok(partial.plots[0].values.slice(0, 7).every(Number.isNaN));
+});
+
+test('fixed trade windows respect side, price and the inclusive first-fill boundary', () => {
+  const bars = [bar(0, 100)];
+  const trades = [[1,100,5,1,1],[2,100,5,1,2],[3,100,3,1,1],[1001,100,4,1,1],
+    [1002,100,9,-1,1],[1003,101,9,-1,1]];
+  const quantities = combine => run('bigtrades', { bars, trades, inputs: { combine, min_size: 10 } }).shapes.map(s => s.qty);
+  assert.deepEqual(quantities('Same price · 1 ms'), [10]);
+  assert.deepEqual(quantities('Same price · 1000 ms'), [17]);
+});
+
+test('recorded daily pivots use prior OHLC even if the chart starts mid-session', () => {
+  const t = Date.UTC(2026, 11, 1, 23), dailyBars = [
+    { ...bar(t, 110), o: 100, h: 120, l: 85 },
+    { ...bar(t + 86400000, 95), o: 100, h: 105, l: 90 },
+  ];
+  const bars = [bar(t + 86400000 + M * 120, 97)];
+  const result = run('pivots', { bars, dailyBars, inputs: { pivotTimeframe: 'Daily', pivotSource: 'Recorded daily candles' } });
+  assert.equal(result.shapes.find(s => s.kind === 'line').price, 105);
+});
+
+test('all built-in studies accept calculation frames and return chart-aligned arrays', () => {
+  const bars = Array.from({length: 151}, (_, i) => ({...bar(i*M, 100+i), bv: 3, sv: 1, fp: [[400+i, 1, 3]]}));
+  for (const [id, def] of Object.entries(INDICATORS)) {
+    if (def.needs.some(n => n === 'optView' || n === 'optHistory')) continue; // option snapshots have no candles to regroup
+    assert.ok(def.inputs.some(x => x.name === 'timeframe'), id);
+    const result = run(id, {bars, chartTf:60, inputs:{timeframe:'5m'}});
+    for (const part of [...result.plots, ...(result.rows || [])]) assert.equal(part.values.length, bars.length, id);
+  }
+  const delta = run('delta', {bars, chartTf:60, inputs:{timeframe:'5m'}}).plots[0].values;
+  assert.ok(Number.isNaN(delta[3]));
+  assert.equal(delta[4], 10);
+  assert.equal(delta[5], 10);
+});
+
+test('higher timeframe lines use chart coordinates at both ends', async () => {
+  const {withTimeframe} = await import('../lib/timeframe.js');
+  const study = withTimeframe({ inputs: [], compute: () => ({
+    plots: [], fills: [], shapes: [{kind:'line', i:0, i2:1}, {kind:'line', i:1, i2:2}],
+  }) });
+  const bars = Array.from({length:12}, (_, i) => bar(i*M, 100+i));
+  const r = study.compute({bars, chartTf:60, inputs:{timeframe:'5m',waitForClose:true}});
+  assert.deepEqual(r.shapes.map(s=>[s.i,s.i2,s.t2]), [[4,9,9*M]]);
 });

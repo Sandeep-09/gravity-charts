@@ -2,10 +2,10 @@
 // Awesome Oscillator, Aroon, MACD.
 
 import { ema, highest, highestBars, lowest, lowestBars, nan, rma, sma, source, sub } from "./lib/math.js";
-import { alpha, LEVEL_COLOR, pick } from "./lib/color.js";
+import { alpha, pick } from "./lib/color.js";
 import { emptyResult, extremeColors, inp, levelBlock, levelInputs, line, smoothingBlock, smoothingInputs } from "./lib/common.js";
-
-const OSC4 = ["#6C9BD2", "#E0A064", "#A7BE94", "#AF6870"];
+import { colorList } from "./tone.js";
+import { needing, volumeMissing } from "./availability.js";
 
 /** Wilder RSI of a series (SMA-seeded RMA of gains and losses); a window with no loss reads 100. */
 export function rsiSeries(src, p) {
@@ -28,6 +28,47 @@ export function rsiSeries(src, p) {
   return out;
 }
 
+/**
+ * Regular RSI divergences between neighbouring RSI turning points: a lower low in price with a higher low in RSI
+ * (dir 1), or a higher high in price with a lower high in RSI (dir -1). A turning point is only known `side` bars
+ * later, so each one is reported at that bar, `at`. The newest bar may still be forming and never confirms one.
+ */
+export function rsiDivergences(bars, values, side, maxGap) {
+  const out = [], prior = { 1: -1, [-1]: -1 };
+  const turns = (j, dir) => {
+    for (let k = 1; k <= side; k++) if (!((values[j - k] - values[j]) * dir > 0 && (values[j + k] - values[j]) * dir >= 0)) return false;
+    return true;
+  };
+  for (let j = side; j + side < bars.length - 1; j++) for (const dir of [1, -1]) {
+    if (!turns(j, dir)) continue;
+    const from = prior[dir];
+    prior[dir] = j;
+    if (from < 0 || j - from > maxGap) continue;
+    const moved = dir > 0 ? bars[from].l - bars[j].l : bars[j].h - bars[from].h;
+    if (moved > 0 && (values[j] - values[from]) * dir > 0) out.push({ dir, from, to: j, at: j + side });
+  }
+  return out;
+}
+
+/** Dashed lines between the two turning points, and a mark on the bar that confirmed them. */
+function divergenceBlock(r, inputs, bars, values, up, down) {
+  const marks = rsiDivergences(bars, values, inputs.divergenceSide, inputs.divergenceGap);
+  for (const [dir, id, title, color] of [[1, "bullDivergence", "Bullish divergence", up], [-1, "bearDivergence", "Bearish divergence", down]]) {
+    const leg = nan(bars.length);
+    for (const d of marks) {
+      if (d.dir !== dir) continue;
+      const a = values[d.from], z = values[d.to];
+      for (let i = d.from; i <= d.to; i++) leg[i] = a + ((z - a) * (i - d.from)) / (d.to - d.from);
+      const side = dir > 0 ? "l" : "h";
+      r.shapes.push({
+        kind: dir > 0 ? "triangle-up" : "triangle-down", i: d.at, t: bars[d.at].t, price: values[d.at], position: dir > 0 ? "below" : "above", size: 7, color,
+        tooltip: `${title}: price ${bars[d.from][side]} to ${bars[d.to][side]}, RSI ${a.toFixed(1)} to ${z.toFixed(1)}, confirmed ${inputs.divergenceSide} candles later`,
+      });
+    }
+    r.plots.push(line(id, title, leg, color, inputs.width, { dash: true, priceLabel: false }));
+  }
+}
+
 /** Shared tail of the level-based oscillators: main line, levels, zone, optional smoothing. */
 function oscillator({ id, title, values, bars, inputs, base, bull, bear, middle, maColor, prefix, width }) {
   const r = emptyResult();
@@ -43,20 +84,25 @@ function oscillator({ id, title, values, bars, inputs, base, bull, bear, middle,
 export const rsi = {
   id: "rsi", title: "RSI", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["period", "source"],
   inputs: [
-    inp.colors(["#D6A2E8", "#E0A064", "#A7BE94", "#AF6870"]), inp.width(), inp.num("period", "Period", 14, { min: 1, step: 1 }),
+    colorList(["theme:line4", "RSI and zone"], ["theme:line2", "Average"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"]), inp.width(), inp.num("period", "Period", 14, { min: 1, step: 1 }),
     inp.smooth(true), inp.source(), ...levelInputs(70, 30), ...smoothingInputs(),
+    inp.bool("showDivergence", "Show divergences", false, "Divergence"),
+    inp.num("divergenceSide", "Candles on each side of a turn", 5, { min: 1, max: 50, step: 1, group: "Divergence" }),
+    inp.num("divergenceGap", "Most candles between turns", 60, { min: 2, max: 500, step: 1, group: "Divergence" }),
   ],
   compute({ bars, inputs }) {
     const c = inputs.colors;
     const v = rsiSeries(source(bars, inputs.source), inputs.period);
-    return oscillator({ id: "rsi", title: "RSI", values: v, bars, inputs, base: pick(c, 0), bull: pick(c, 2), bear: pick(c, 3), middle: 50, maColor: pick(c, 1), prefix: "RSI", width: inputs.width });
+    const r = oscillator({ id: "rsi", title: "RSI", values: v, bars, inputs, base: pick(c, 0), bull: pick(c, 2), bear: pick(c, 3), middle: 50, maColor: pick(c, 1), prefix: "RSI", width: inputs.width });
+    if (inputs.showDivergence) divergenceBlock(r, inputs, bars, v, pick(c, 2), pick(c, 3));
+    return r;
   },
 };
 
 export const stochRsi = {
   id: "stochrsi", title: "Stochastic RSI", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["kSmoothing", "dSmoothing", "rsiLength", "stochLength"],
   inputs: [
-    inp.colors(OSC4), inp.width(), inp.num("kSmoothing", "K", 3, { min: 1, step: 1 }), inp.num("dSmoothing", "D", 3, { min: 1, step: 1 }),
+    colorList(["theme:line1", "K and zone"], ["theme:line2", "D"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"]), inp.width(), inp.num("kSmoothing", "K", 3, { min: 1, step: 1 }), inp.num("dSmoothing", "D", 3, { min: 1, step: 1 }),
     inp.num("rsiLength", "RSI Length", 14, { min: 1, step: 1 }), inp.num("stochLength", "Stochastic Length", 14, { min: 1, step: 1 }),
     inp.smooth(), inp.source(), ...levelInputs(80, 20),
   ],
@@ -78,7 +124,7 @@ export const stochRsi = {
 export const stoch = {
   id: "stoch", title: "Stochastic Oscillator", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["kPeriod", "kSmoothing", "dPeriod"],
   inputs: [
-    inp.colors(["#6C9BD2", "#E0A064", "#A7BE94", "#AF6870", "#D6A2E8"]), inp.width(),
+    colorList(["theme:line1", "K and zone"], ["theme:line2", "D"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"], ["theme:line4", "Average"]), inp.width(),
     inp.num("kPeriod", "K Period", 14, { min: 1, step: 1 }), inp.num("kSmoothing", "K Smoothing", 1, { min: 1, step: 1 }),
     inp.num("dPeriod", "D Period", 3, { min: 1, step: 1 }), inp.smooth(), inp.source(), ...levelInputs(80, 20), ...smoothingInputs(),
   ],
@@ -104,7 +150,7 @@ export const stoch = {
 export const williamsR = {
   id: "williamsr", title: "Williams %R", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["length"],
   inputs: [
-    inp.colors(["#D6A2E8", "#A7BE94", "#AF6870"]), inp.width(), inp.num("length", "Length", 14, { min: 1, step: 1 }),
+    colorList(["theme:line4", "%R and zone"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"]), inp.width(), inp.num("length", "Length", 14, { min: 1, step: 1 }),
     inp.smooth(), inp.source(), ...levelInputs(-20, -80),
   ],
   compute({ bars, inputs }) {
@@ -130,7 +176,7 @@ function typicalPrice(bars, src) {
 export const cci = {
   id: "cci", title: "CCI", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["period"],
   inputs: [
-    inp.colors(OSC4), inp.width(1, "Line Width", "lineWidth"), inp.smooth(), inp.num("period", "Period", 20, { min: 1, step: 1 }),
+    colorList(["theme:line1", "CCI and zone"], ["theme:line2", "Average"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"]), inp.width(1, "Line Width", "lineWidth"), inp.smooth(), inp.num("period", "Period", 20, { min: 1, step: 1 }),
     inp.num("constant", "Constant", 0.015, { min: 0.0001, step: 0.001 }), inp.source(), ...levelInputs(100, -100), ...smoothingInputs(),
   ],
   compute({ bars, inputs }) {
@@ -153,10 +199,10 @@ export const cci = {
 export const mfi = {
   id: "mfi", title: "MFI", group: "Volume", position: "pane", needs: ["bars"], titleInputs: ["period"],
   inputs: [
-    inp.colors(["#D6A2E8", "#E0A064", "#A7BE94", "#AF6870"]), inp.width(1, "Line Width"), inp.num("period", "Period", 14, { min: 1, step: 1 }),
+    colorList(["theme:line4", "MFI and zone"], ["theme:line2", "Average"], ["theme:up", "Above overbought"], ["theme:down", "Below oversold"]), inp.width(1, "Line Width"), inp.num("period", "Period", 14, { min: 1, step: 1 }),
     inp.smooth(), inp.source(), ...levelInputs(80, 20), ...smoothingInputs(),
   ],
-  compute({ bars, inputs }) {
+  compute: needing(volumeMissing, ({ bars, inputs }) => {
     const c = inputs.colors;
     const p = inputs.period;
     const tp = typicalPrice(bars, source(bars, inputs.source));
@@ -177,12 +223,12 @@ export const mfi = {
       if (i >= p) v[i] = sn === 0 ? 100 : 100 - 100 / (1 + sp / sn);
     }
     return oscillator({ id: "mfi", title: "MFI", values: v, bars, inputs, base: pick(c, 0), bull: pick(c, 2), bear: pick(c, 3), middle: 50, maColor: pick(c, 1), prefix: "MFI", width: inputs.width });
-  },
+  }),
 };
 
 export const momentum = {
   id: "momentum", title: "Momentum", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["length"],
-  inputs: [inp.colors(["#6C9BD2"]), inp.width(), inp.num("length", "Length", 10, { min: 1, step: 1 }), inp.smooth(), inp.source()],
+  inputs: [colorList(["theme:line1", "Momentum"]), inp.width(), inp.num("length", "Length", 10, { min: 1, step: 1 }), inp.smooth(), inp.source()],
   compute({ bars, inputs }) {
     const src = source(bars, inputs.source);
     const v = nan(src.length);
@@ -195,7 +241,7 @@ export const momentum = {
 
 export const roc = {
   id: "roc", title: "Rate of Change", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["length"],
-  inputs: [inp.colors(["#6C9BD2"]), inp.width(), inp.num("length", "Length", 9, { min: 1, step: 1 }), inp.smooth(), inp.source()],
+  inputs: [colorList(["theme:line1", "Rate of change"]), inp.width(), inp.num("length", "Length", 9, { min: 1, step: 1 }), inp.smooth(), inp.source()],
   compute({ bars, inputs }) {
     const src = source(bars, inputs.source);
     const v = nan(src.length);
@@ -205,14 +251,14 @@ export const roc = {
     }
     const r = emptyResult();
     r.plots.push(line("roc", "ROC", v, pick(inputs.colors, 0), inputs.width, { smooth: inputs.smooth }));
-    r.levels.push({ value: 0, color: LEVEL_COLOR, dash: true });
+    r.levels.push({ value: 0, color: "theme:muted/70", dash: true });
     return r;
   },
 };
 
 export const awesome = {
   id: "ao", title: "Awesome Oscillator", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["fastLength", "slowLength"],
-  inputs: [inp.colors(["#A7BE94", "#AF6870"]), inp.width(), inp.num("fastLength", "Fast Length", 5, { min: 1, step: 1 }), inp.num("slowLength", "Slow Length", 34, { min: 1, step: 1 })],
+  inputs: [colorList(["theme:up", "Rising"], ["theme:down", "Falling"]), inp.width(), inp.num("fastLength", "Fast Length", 5, { min: 1, step: 1 }), inp.num("slowLength", "Slow Length", 34, { min: 1, step: 1 })],
   compute({ bars, inputs }) {
     const mid = source(bars, "hl2");
     const v = sub(sma(mid, inputs.fastLength), sma(mid, inputs.slowLength));
@@ -228,7 +274,7 @@ export const awesome = {
 
 export const aroon = {
   id: "aroon", title: "Aroon", group: "Trend", position: "pane", needs: ["bars"], titleInputs: ["length"],
-  inputs: [inp.colors(["#A7BE94", "#AF6870"]), inp.width(), inp.num("length", "Length", 14, { min: 1, step: 1 }), inp.smooth()],
+  inputs: [colorList(["theme:up", "Aroon up"], ["theme:down", "Aroon down"]), inp.width(), inp.num("length", "Length", 14, { min: 1, step: 1 }), inp.smooth()],
   compute({ bars, inputs }) {
     const len = inputs.length;
     const hb = highestBars(source(bars, "high"), len + 1);
@@ -256,7 +302,7 @@ export function macdSeries(src, fast, slow, signal) {
 export const macd = {
   id: "macd", title: "MACD", group: "Momentum", position: "pane", needs: ["bars"], titleInputs: ["fastPeriod", "slowPeriod", "signalPeriod"],
   inputs: [
-    inp.colors(["#A7BE94", "#AF6870", "#6C9BD2", "#E0A064"]), inp.width(), inp.num("fastPeriod", "Fast Period", 12, { min: 1, step: 1 }),
+    colorList(["theme:up", "Histogram above zero"], ["theme:down", "Histogram below zero"], ["theme:line1", "MACD"], ["theme:line2", "Signal"]), inp.width(), inp.num("fastPeriod", "Fast Period", 12, { min: 1, step: 1 }),
     inp.num("slowPeriod", "Slow Period", 26, { min: 1, step: 1 }), inp.num("signalPeriod", "Signal Period", 9, { min: 1, step: 1 }), inp.smooth(), inp.source(),
   ],
   compute({ bars, inputs }) {

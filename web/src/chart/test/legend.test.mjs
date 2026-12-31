@@ -5,6 +5,8 @@ import vm from 'node:vm';
 import { icon } from '../../icons.js';
 import * as util from '../../util.js';
 import * as studies from '../studies.js';
+import * as visibility from '../indicator-visibility.js';
+import * as contract from '../../data/contract-expiry.js';
 
 // Supply the network-owning hub at the module boundary; exercise the real legend
 // DOM output without creating a browser WebSocket or its perpetual timers.
@@ -14,7 +16,7 @@ function legendFixture({ view = 'candles', hidden = false, zoomBehavior = 'Auto 
   const meta={root:'NIFTY',symbol:'NIFTYV6',provider:'Dhan',exchange:'NSE',decimals:2,lotSize:65};
   const hub={meta:()=>meta,watchlist:new Map(),feed:{state:'open'},status:null};
   const Legend=vm.runInNewContext(source+'\nLegend;',{
-    ...util,...studies,icon,hub,
+    ...util,...studies,...visibility,...contract,icon,hub,
     chartFeedStatus:()=>({cls:'stale',text:'Stale 4m',detail:'No fresh chart updates'}),
   });
   const ch={

@@ -1,3 +1,5 @@
+import { sun, sunMain, sunGuide } from "./sun.js";
+import { withTimeframe } from './lib/timeframe.js';
 import { optionIndicators } from "./options-exposure.js";
 // Indicator registry (see CONTRACT.md, "Indicator module interface").
 //
@@ -8,6 +10,9 @@ import { optionIndicators } from "./options-exposure.js";
 // before calling the indicator, so callers may pass a partial `inputs` object (or none).
 
 import { ema_, hma_, sma_, vwma_, wma_ } from "./moving-averages.js";
+import { cloud1020 } from "./cloud-1020.js";
+import { cloudV1 } from "./cloud-v1.js";
+import { cloudV2, cloudT5 } from "./cloud-v2.js";
 import { bollinger, donchian, keltner } from "./bands.js";
 import { awesome, aroon, cci, macd, mfi, momentum, roc, rsi, stoch, stochRsi, williamsR } from "./oscillators.js";
 import { adl, cmf, obv, volume } from "./volume.js";
@@ -24,6 +29,7 @@ import { trendParityIndicators } from './parity-trend.js';
 import { flowParityIndicators } from './parity-flow.js';
 import { orderBookParityIndicators } from './parity-orderbook.js';
 import { extParityIndicators } from './parity-ext.js';
+import { momentradeIndicators } from './momentrade.js';
 
 /** Merge `given` over the definition's defaults, coercing and clamping each value. */
 export function resolveInputs(def, given = {}) {
@@ -51,19 +57,27 @@ export function resolveInputs(def, given = {}) {
   return out;
 }
 
+const timeframeStudies = [
+  psar, supertrend, ichimoku, sma_, ema_, wma_, hma_, vwma_, cloud1020, cloudV1, cloudV2, cloudT5, bollinger, keltner, donchian,
+  rsi, stochRsi, stoch, williamsR, cci, momentum, roc, awesome, macd, aroon, adx, atrInd, volume, obv, adl, cmf, mfi,
+];
+
+import { flowExtraIndicators } from "./flow-extra.js";
+import { structureExtraIndicators } from "./structure-extra.js";
+import { trendExtraIndicators } from "./trend-extra.js";
+import { statisticsIndicators } from "./statistics.js";
+import { volatilityRangeIndicators } from "./volatility-range.js";
+import { optionSuite } from "./options-suite.js";
+
 const LIST = [
-  // trend / structure overlays
-  zigzag, pivots, sdZones, psar, supertrend, ichimoku,
-  // moving averages and channels
-  sma_, ema_, wma_, hma_, vwma_, bollinger, keltner, donchian,
-  // momentum
-  rsi, stochRsi, stoch, williamsR, cci, momentum, roc, awesome, macd, aroon, adx,
-  // volatility / volume
-  atrInd, volume, obv, adl, cmf, mfi,
+  sun, sunMain, sunGuide,
+  zigzag, pivots, sdZones, ...timeframeStudies,
   // order flow
   cvd, volumeDelta, vwap, barStats, bigTrades, volumeBubbles,
   tpo, sessionTpo, initialBalance, previousSession, niftyMarketProfile, deltaPercent, sessionDelta, footprintPoc, footprintImbalances, ...optionIndicators,
   ...trendParityIndicators, ...flowParityIndicators, ...orderBookParityIndicators, ...extParityIndicators,
+  ...momentradeIndicators,
+  ...flowExtraIndicators, ...structureExtraIndicators, ...trendExtraIndicators, ...statisticsIndicators, ...volatilityRangeIndicators,
 ];
 
 // Reuses the existing shared feed; no additional broker/WebSocket subscriptions.
@@ -80,7 +94,8 @@ function wrap(def) {
   });
 }
 
-export const INDICATORS = Object.freeze(Object.fromEntries(LIST.map((d) => [d.id, wrap(d)])));
+// The option suite reads snapshots of the chain, not candles, so it has no calculation timeframe.
+export const INDICATORS = Object.freeze(Object.fromEntries([...LIST.map(withTimeframe), ...optionSuite].map((d) => [d.id, wrap(d)])));
 
 /** Default inputs of an indicator, e.g. for a settings form. */
 export const defaultInputs = (id) => resolveInputs(INDICATORS[id], {});

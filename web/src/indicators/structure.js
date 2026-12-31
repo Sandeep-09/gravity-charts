@@ -2,8 +2,10 @@
 
 import { pick } from "./lib/color.js";
 import { emptyResult, inp } from "./lib/common.js";
+import { colorList } from "./tone.js";
 import { fmtPrice, fmtSi, tickDecimals } from "./lib/format.js";
-import { barInterval, DAY, periodEnd, periodId } from "./lib/session.js";
+import { barInterval, DAY, periodEnd } from "./lib/session.js";
+import { anchoredPeriods, barStep } from "./lib/coverage.js";
 
 // ---------------------------------------------------------------- Zig Zag
 
@@ -22,7 +24,7 @@ function isPivot(bars, j, half, high) {
 export const zigzag = {
   id: "zigzag", title: "Zig Zag", group: "Structure", position: "overlay", needs: ["bars"], titleInputs: ["deviation", "depth"],
   inputs: [
-    inp.colors(["#2962FF"], "Color"),
+    colorList(["theme:line1", "Zig zag"]),
     inp.num("deviation", "Price Deviation for Reversals (%)", 5, { min: 0.00001, max: 100, step: 0.01 }),
     inp.num("depth", "Pivot Legs", 10, { min: 2, step: 1 }),
     inp.width(1, "Line Width"),
@@ -176,7 +178,8 @@ const LEVEL_ORDER = ["P", "R1", "S1", "R2", "S2", "R3", "S3", "R4", "S4", "R5", 
 export const pivots = {
   id: "pivots", title: "Pivot Points Standard", group: "Structure", position: "overlay", needs: ["bars"], titleInputs: ["pivotType", "pivotTimeframe"],
   inputs: [
-    inp.colors(["#FB8C00", "#EF5350", "#26A69A"], "Color"),
+    colorList(["theme:line2", "Pivot"], ["theme:down", "Resistance"], ["theme:up", "Support"]),
+    inp.select("pivotSource", "Price history", "Chart bars", ["Chart bars", "Recorded daily candles"]),
     inp.select("pivotType", "Type", "Traditional", ["Traditional", "Fibonacci", "Woodie", "Classic", "DeMark", "Camarilla"]),
     inp.select("pivotTimeframe", "Pivots Timeframe", "Auto", ["Auto", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly"]),
     inp.num("pivotsBack", "Number of Pivots Back", 15, { min: 1, max: 40, step: 1 }),
@@ -186,7 +189,7 @@ export const pivots = {
     inp.bool("showP", "P", true, "Levels"), inp.bool("showTier1", "R1 / S1", true, "Levels"), inp.bool("showTier2", "R2 / S2", true, "Levels"),
     inp.bool("showTier3", "R3 / S3", true, "Levels"), inp.bool("showTier4", "R4 / S4", true, "Levels"), inp.bool("showTier5", "R5 / S5", true, "Levels"),
   ],
-  compute({ bars, inputs, tick, symbol }) {
+  compute({ bars, inputs, tick, symbol, dailyBars, chartTf }) {
     const r = emptyResult();
     const n = bars.length;
     if (!n) return r;
@@ -195,32 +198,24 @@ export const pivots = {
       const iv = barInterval(bars);
       anchor = iv <= 15 * 60000 ? "session" : iv < DAY ? "week" : iv < 7 * DAY ? "month" : "year";
     }
-    // Group bars into periods with their OHLC.
-    const periods = [];
-    let cur = null;
-    for (let i = 0; i < n; i++) {
-      const b = bars[i];
-      const id = periodId(b.t, anchor, symbol);
-      if (!cur || cur.id !== id) {
-        cur = { id, first: i, last: i, o: b.o, h: b.h, l: b.l, c: b.c, t: b.t };
-        periods.push(cur);
-      } else {
-        cur.last = i;
-        if (b.h > cur.h) cur.h = b.h;
-        if (b.l < cur.l) cur.l = b.l;
-        cur.c = b.c;
-      }
-    }
+    const periods = anchoredPeriods(bars, anchor, symbol, barStep(bars, chartTf));
+    const daily = inputs.pivotSource === 'Recorded daily candles';
+    const history = daily ? anchoredPeriods(dailyBars || [], anchor, symbol, DAY) : periods;
+    const indexByPeriod = new Map(history.map((p, i) => [p.id, i]));
     const shows = { P: inputs.showP, 1: inputs.showTier1, 2: inputs.showTier2, 3: inputs.showTier3, 4: inputs.showTier4, 5: inputs.showTier5 };
     const pColor = pick(inputs.colors, 0);
     const rColor = pick(inputs.colors, 1);
     const sColor = pick(inputs.colors, 2);
     const keep = Math.min(Math.max(inputs.pivotsBack, 1), 40);
-    const from = Math.max(1, periods.length - keep);
+    const from = Math.max(0, periods.length - keep);
     for (let k = from; k < periods.length; k++) {
-      const prior = periods[k - 1];
       const per = periods[k];
-      const lv = pivotLevels(inputs.pivotType, prior.h, prior.l, prior.c, prior.o, per.o);
+      const index = indexByPeriod.get(per.id);
+      if (index == null || index < 1) continue;
+      const prior = history[index - 1];
+      // Loaded history can begin partway through a period; its range is then unknown.
+      if (!prior.whole) continue;
+      const lv = pivotLevels(inputs.pivotType, prior.h, prior.l, prior.c, prior.o, history[index].o);
       const t2 = periodEnd(per.t, anchor, symbol);
       for (const name of LEVEL_ORDER) {
         const value = lv[name];
@@ -235,6 +230,9 @@ export const pivots = {
         }
       }
     }
+    const newest = history[indexByPeriod.get(periods.at(-1).id) - 1];
+    if (daily) { if (!r.shapes.length) r.status = 'Prior recorded period unavailable'; }
+    else if (!newest?.whole) r.status = 'Prior period not fully loaded · scroll back, or use Recorded daily candles';
     return r;
   },
 };

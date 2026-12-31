@@ -1,3 +1,4 @@
+import { resolveColor } from '../chart/theme-roles.js';
 import { icon } from '../icons.js';
 import { escapeHTML, store } from '../util.js';
 import { openDialog, toast } from './popover.js';
@@ -6,6 +7,7 @@ import { registerDrawingExtension, unregisterDrawingExtension } from '../chart/d
 import { indicatorDefinition } from '../indicators/extensions.js';
 import { filterBuildHistory } from './agent-history.js';
 import { previousExtensionVersion } from './agent-versions.js';
+import { connectionView, requestErrorText, OFFLINE_RETRY_MS, READ_TIMEOUT_MS, WRITE_TIMEOUT_MS } from './agent-connection.js';
 
 const terminal = new Set(['ready', 'failed', 'cancelled', 'interrupted']);
 const label = status => ({ queued: 'Queued', running: 'Building', validating: 'Checking', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted' })[status] || status;
@@ -17,11 +19,15 @@ export class Agents {
   constructor(app) {
     this.app = app; this.jobs = []; this.providers = []; this.extensions = []; this.applied = new Map();
     this.notified = new Set(store.get('agentNotified', [])); this.read = new Set(store.get('agentRead', []));
-    this.selection = null; this.historyQuery = ''; this.offline = ''; this.loaded = false; this.refreshing = false;
+    this.selection = null; this.historyQuery = ''; this.offline = ''; this.loaded = false; this.refreshing = false; this.manual = false; this.retryAt = 0;
   }
   async request(path, body) {
-    const response = await fetch('/api/agents/' + path, { cache: 'no-store', signal: AbortSignal.timeout(15000), ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
-    const data = await response.json().catch(() => ({}));
+    const write = body !== undefined;
+    let response, data;
+    try {
+      response = await fetch('/api/agents/' + path, { cache: 'no-store', signal: AbortSignal.timeout(write ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS), ...(write ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+      data = await response.json().catch(error => { if (error.name === 'TimeoutError' || error.name === 'AbortError') throw error; return {}; });
+    } catch (error) { throw new Error(requestErrorText(error, write)); }
     if (!response.ok) throw new Error(data.error?.message || data.error || `Agent service returned ${response.status}`);
     return data;
   }
@@ -30,12 +36,13 @@ export class Agents {
     try { await this.applyExtensions(); } catch { this.extensions = []; }
     // A disconnected optional worker must never delay the first market chart.
     this.refresh();
-    this.timer = setInterval(() => { if (!document.hidden || this.jobs.some(j => !terminal.has(j.status))) this.refresh(); }, 3000);
+    this.timer = setInterval(() => { if (this.offline && Date.now() < this.retryAt) return; if (!document.hidden || this.jobs.some(j => !terminal.has(j.status))) this.refresh(); }, 3000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refresh(); });
   }
-  async refresh() {
-    if (this.refreshing) return;
-    this.refreshing = true;
+  async refresh({ manual = false } = {}) {
+    if (manual) this.manual = true;
+    if (this.refreshing) { this.renderConnection(); return; }
+    this.refreshing = true; this.renderConnection();
     try {
       const [p, j, e] = await Promise.all([this.request('providers'), this.request('jobs'), this.request('extensions')]);
       this.providers = p.providers || []; this.jobs = j.jobs || []; this.extensions = e.extensions || [];
@@ -49,8 +56,8 @@ export class Agents {
         }
       }
       store.set('agentNotified', [...this.notified].slice(-500));
-    } catch (error) { this.offline = String(error.message || error); }
-    finally { this.refreshing = false; this.updateBadge(); this.renderHistory(); this.renderDetail(); this.renderConnection(); }
+    } catch (error) { this.offline = requestErrorText(error); this.retryAt = Date.now() + OFFLINE_RETRY_MS; }
+    finally { this.refreshing = false; this.manual = false; this.updateBadge(); this.renderHistory(); this.renderDetail(); this.renderConnection(); }
   }
   async applyExtensions() {
     if (!this.extensions.length && !this.applied.size) return;
@@ -107,7 +114,7 @@ export class Agents {
     this.dialog = openDialog((el, close) => {
       el.classList.add('agents-dialog'); el.setAttribute('aria-label', 'Build with an agent');
       el.innerHTML = `<div class="agents-head"><div><h2>Build with an agent</h2><p>Your ideas, built into your charts.</p></div><button class="btn" data-close aria-label="Close Agents">${icon('x', 18, 1.8)}</button></div>
-        <div class="agents-connection" role="status"></div><div class="agents-layout"><section class="agents-compose"><form>
+        <div class="agents-connection"><span role="status"></span><button class="btn" type="button" data-retry-connection hidden>Retry now</button></div><div class="agents-layout"><section class="agents-compose"><form>
           <label for="agent-prompt">What should we build next?</label><textarea id="agent-prompt" name="prompt" rows="5" maxlength="8000" placeholder="Create a rectangle I can resize from every edge and corner. Extend it to the right." required></textarea>
           <div class="agents-examples"><button type="button" data-example="Create a rectangle tool called Expandable zone. I can resize it in all directions. Extend it to the right. Use a blue border and a subtle blue fill.">Expandable rectangle</button><button type="button" data-example="Create a 20-period EMA indicator with a configurable period and a blue line on the price chart.">Custom EMA</button><button type="button" data-example="Create a volume delta histogram in its own pane using captured buy volume minus sell volume.">Delta histogram</button></div>
           <label class="agents-kind">Build type<select name="mode" aria-label="Build type"><option value="extension">Drawing or indicator</option><option value="source">App change · GitHub pull request</option></select></label>
@@ -124,7 +131,8 @@ export class Agents {
       provider.onchange = () => { store.set('agentProvider', provider.value); form.elements.model.value = ''; };
       form.elements.mode.onchange = () => { this.populateProviders(); form.querySelector('.agents-check').hidden = form.elements.mode.value === 'source'; this.renderConnection(); };
       for (const button of el.querySelectorAll('[data-example]')) button.onclick = () => { form.elements.prompt.value = button.dataset.example; form.elements.prompt.focus(); };
-      el.querySelector('[data-refresh]').onclick = () => this.refresh();
+      el.querySelector('[data-refresh]').onclick = () => this.refresh({ manual: true });
+      el.querySelector('[data-retry-connection]').onclick = () => this.refresh({ manual: true });
       const historySearch = el.querySelector('.agents-history-search');
       historySearch.value = this.historyQuery;
       historySearch.oninput = () => { this.historyQuery = historySearch.value; this.renderHistory(); };
@@ -160,9 +168,13 @@ export class Agents {
     const el = this.dialog?.el; if (!el) return;
     const source = el.querySelector('[name=mode]').value === 'source';
     const available = this.providers.some(p => p.available && (!source || p.sourceAvailable));
-    const status = el.querySelector('.agents-connection'); status.hidden = !this.offline;
-    status.textContent = this.offline || this.extensionErrors?.join(' · ') || (source && !available ? this.providers.find(p => p.id === 'codex')?.sourceReason || 'App changes need a configured GitHub source checkout on the worker.' : '');
-    status.hidden = !status.textContent;
+    const status = el.querySelector('.agents-connection');
+    const notes = this.extensionErrors?.join(' · ') || (source && !available ? this.providers.find(p => p.id === 'codex')?.sourceReason || 'App changes need a configured GitHub source checkout on the worker.' : '');
+    const view = connectionView({ offline: this.offline, loaded: this.loaded, refreshing: this.refreshing, manual: this.manual, notes });
+    const message = status.querySelector('[role=status]'), retry = status.querySelector('[data-retry-connection]');
+    status.hidden = !view.text; status.classList.toggle('is-offline', !!this.offline);
+    if (message.textContent !== view.text) message.textContent = view.text; // Avoid repeat announcements.
+    retry.hidden = !view.retry; retry.setAttribute('aria-disabled', String(view.busy));
     const signature = JSON.stringify(this.providers) + source;
     if (this.providerSignature !== signature) { this.providerSignature = signature; this.populateProviders(); }
     el.querySelector('[type=submit]').disabled = !!this.offline || !available;
@@ -223,7 +235,7 @@ export class Agents {
       const plots=result.plots||[],values=plots.flatMap(p=>Array.from(p.values).filter(Number.isFinite));
       if (!values.length) {ctx.fillStyle=color('--text-muted')||'#aaa';ctx.font='18px sans-serif';ctx.fillText('Waiting for chart data',28,55);return;}
       const lo=Math.min(...values),hi=Math.max(...values),range=hi-lo||1;
-      for (const plot of plots) {ctx.strokeStyle=plot.color||'#7aa2f7';ctx.lineWidth=2;ctx.beginPath();let gap=true;for(let i=0;i<plot.values.length;i++){const v=plot.values[i];if(!Number.isFinite(v)){gap=true;continue;}const x=20+i/(Math.max(1,bars.length-1))*(w-40),y=h-25-(v-lo)/range*(h-50);if(gap)ctx.moveTo(x,y);else ctx.lineTo(x,y);gap=false;}ctx.stroke();}
+      for (const plot of plots) {ctx.strokeStyle=resolveColor(plot.color)||'#7aa2f7';ctx.lineWidth=2;ctx.beginPath();let gap=true;for(let i=0;i<plot.values.length;i++){const v=plot.values[i];if(!Number.isFinite(v)){gap=true;continue;}const x=20+i/(Math.max(1,bars.length-1))*(w-40),y=h-25-(v-lo)/range*(h-50);if(gap)ctx.moveTo(x,y);else ctx.lineTo(x,y);gap=false;}ctx.stroke();}
     } catch(error) {ctx.fillStyle=color('--text-muted')||'#aaa';ctx.font='16px sans-serif';ctx.fillText(String(error.message).slice(0,80),20,40);}
   }
 }

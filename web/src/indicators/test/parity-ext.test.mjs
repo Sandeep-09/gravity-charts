@@ -45,12 +45,43 @@ test("CFTC COT plots both nets and open interest, limited by weeks", () => {
   assert.deepEqual(onlyOi.plots.map(p => p.id), ["oi"]);
 });
 
-test("Open Interest reports the documented unavailable status and draws no line", () => {
-  const r = run("openinterest", { bars: [bar(t0)] });
-  assert.equal(r.status, "Open interest unavailable for this feed");
-  assert.equal(r.plots.length, 0);
-  const ready = run("openinterest", { bars: [bar(t0)], ext: { openinterest: { status: "ready", points: [[t0 - 1, 5000]] } } });
-  assert.equal(ready.plots[0].values[0], 5000);
+test("Open Interest uses the weekly CFTC total, labelled with its as-of date", () => {
+  const week = 7 * 86400000, asOf = Date.UTC(2026, 9, 27);
+  const bars = [bar(asOf - 1), bar(asOf), bar(t0)];
+  const ext = { cot: { status: "ready", points: [[asOf - week, 100, -50, 1000], [asOf, 120, -60, 1100]] } };
+  const r = run("openinterest", { bars, ext });
+  assert.deepEqual(r.plots.map(p => [p.id, p.title, p.type]), [["oi", "Open interest (weekly CFTC)", "step"]]);
+  assert.deepEqual([...r.plots[0].values], [1000, 1100, 1100]);
+  assert.equal(r.status, "Weekly CFTC open interest · as of 2026-10-27");
+});
+
+test("Open Interest skips reports without a total and never dates itself from them", () => {
+  const ext = { cot: { status: "ready", points: [[Date.UTC(2026, 9, 20), 1, 1, 900], [Date.UTC(2026, 9, 27), 1, 1, null]] } };
+  const r = run("openinterest", { bars: [bar(t0)], ext });
+  assert.deepEqual([...r.plots[0].values], [900]);
+  assert.match(r.status, /as of 2026-10-20$/);
+});
+
+test("Open Interest draws nothing while loading, failed or unsupported", () => {
+  for (const [cot, status] of [
+    [{ status: "loading" }, "Loading weekly CFTC open interest"],
+    [{ status: "unavailable" }, "Weekly CFTC open interest unavailable"],
+    [{ status: "ready", points: [[t0 - 1, 1, 1, null]] }, "Weekly CFTC open interest unavailable"],
+  ]) {
+    const r = run("openinterest", { bars: [bar(t0)], ext: { cot } });
+    assert.equal(r.status, status); assert.equal(r.plots.length, 0);
+  }
+});
+
+test("Open Interest reads the shared CFTC request and explains unsupported symbols", async () => {
+  const { attachLiveSources, resetLiveData } = await import("../parity-live.js");
+  const urls = [];
+  attachLiveSources({ get: (key, url) => { urls.push(url); return { status: "ready", value: { status: "unsupported" } }; } });
+  try {
+    const r = run("openinterest", { bars: [bar(t0)], symbol: "EQ:SBIN" });
+    assert.equal(r.status, "Open interest unavailable for this symbol"); assert.equal(r.plots.length, 0);
+    assert.ok(urls.length && urls.every(u => u.startsWith("/api/ext/cot?")));
+  } finally { resetLiveData(); }
 });
 
 test("Economic Series maps levels and computes changes", () => {

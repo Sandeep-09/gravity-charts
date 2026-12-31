@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { findZones, buildZones, selectZones, zoneFrames, supportsZonesSymbol, sdZones } from "../sd-zones.js";
 import { defaultInputs } from "../index.js";
+import { registerSymbolMeta } from "../../util.js";
 
 const M = 60000;
 const bar = (k, o, h, l, c) => ({ t: k * 5 * M, o, h, l, c, v: 1 });
@@ -61,11 +62,38 @@ test("higher-timeframe frames follow the master switch and chart timeframe", () 
   assert.deepEqual(zoneFrames({ ...D, tf60: true, tf240: true }, 300), [1800, 3600, 14400]);
 });
 
-test("NQ and GC only", () => {
+test("NQ, GC and every NSE symbol are supported; other markets are not", () => {
+  registerSymbolMeta({ symbol: "EQ:RELIANCE", root: "EQ:RELIANCE", provider: "Dhan", tz: "Asia/Kolkata" });
+  registerSymbolMeta({ symbol: "FUT:SBIN", root: "FUT:SBIN", exchange: "NSE", session: { tz: "Asia/Kolkata" } });
   assert.ok(supportsZonesSymbol("NQZ6") && supportsZonesSymbol("GCZ6") && supportsZonesSymbol("GC"));
-  assert.ok(!supportsZonesSymbol("NIFTY") && !supportsZonesSymbol("EQ:RELIANCE"));
-  const r = sdZones.compute({ bars: rbr, inputs: D, symbol: "NIFTY" });
+  for (const s of ["NIFTY", "NIFTYZ6", "NIFTY_SPOT", "EQ:RELIANCE", "FUT:SBIN"]) assert.ok(supportsZonesSymbol(s), s);
+  assert.ok(!supportsZonesSymbol("ES") && !supportsZonesSymbol("BTCUSD") && !supportsZonesSymbol(""));
+  const r = sdZones.compute({ bars: rbr, inputs: D, symbol: "ES" });
   assert.equal(r.shapes.length, 0);
+  assert.match(r.status, /only/);
+});
+
+test("NSE stock: zones draw on the chart and from 30m bars", () => {
+  const h = 30 * M, t0 = Date.parse("2026-12-01T03:45:00Z"); // 09:15 IST
+  const htf = [
+    { t: t0, o: 110, h: 111, l: 100, c: 101 }, { t: t0 + h, o: 101, h: 103, l: 99, c: 101.5 },
+    { t: t0 + 2 * h, o: 101.5, h: 112, l: 101, c: 111 },
+  ];
+  const chart = Array.from({ length: 24 }, (_, k) => ({ t: t0 + 3 * h + k * 5 * M, o: 111, h: 112, l: 110, c: 111, v: 1 }));
+  const r = sdZones.compute({ bars: chart, inputs: D, symbol: "EQ:RELIANCE", chartTf: 300, htfBars: { 1800: htf } });
+  const boxes = r.shapes.filter((s) => s.kind === "rect");
+  assert.equal(boxes.length, 1);
+  assert.deepEqual([boxes[0].price2, boxes[0].price], [99, 101.5]);
+  const own = sdZones.compute({ bars: [...rbr, bar(3, 111, 112, 110, 111)], inputs: { ...D, htfOn: false }, symbol: "NIFTY_SPOT", chartTf: 300 });
+  assert.equal(own.shapes.length, 1);
+});
+
+test("NSE 4h candles start at the 09:15 IST open", async () => {
+  const { sessionResample } = await import("../sd-zones.js");
+  const H = 3600000, start = Date.parse("2026-12-01T03:45:00Z");
+  const h1 = Array.from({ length: 7 }, (_, k) => ({ t: start + k * H, o: k, h: k + 1, l: k - 1, c: k + 0.5, v: 1 }));
+  const four = sessionResample(h1, 14400, "NIFTY");
+  assert.deepEqual(four.map((b) => new Date(b.t).toISOString()), ["2026-12-01T03:45:00.000Z", "2026-12-01T07:45:00.000Z"]);
 });
 
 test("compute draws HTF boxes from htfBars on a 5m chart", () => {

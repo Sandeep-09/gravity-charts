@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Paper trading demo (made-up prices)</title>
+<link rel="stylesheet" href="../styles/app.css"><link rel="stylesheet" href="../styles/paper.css">
+<style>.demo { display: flex; height: 100vh; background: var(--bg); } .demo canvas { flex: 1; min-width: 0; height: 100%; touch-action: none; } .demo .dock { width: min(420px, 100vw); }</style>
+</head><body><div class="demo"><canvas id="chart" aria-label="Demo chart with paper order lines"></canvas><div class="dock" id="dock"></div></div><div id="layer"></div>
+<script type="module" src="paper-demo.mjs"></script></body></html>

@@ -16,7 +16,8 @@
         var st = ls('state'), syms = ls('symbols');
         var nseOnly = document.documentElement.dataset.marketScope === 'nse', fallback = nseOnly ? 'NIFTY' : 'NQ';
         document.documentElement.dataset.theme = st && st.theme === 'light' ? 'light' : 'dark';
-        var ws = st && st.workspaces && st.workspaces[st.ws || 0];
+        var ws = st && st.workspaces && st.workspaces[st.ws || 0], view = Number(new URLSearchParams(location.search).get('view') || NaN);
+        if (view && st && st.workspaces) ws = st.workspaces.find(function (w) { return w && w.id === view; }) || ws;
         var c = (ws && ws.charts && ws.charts[ws.active || 0]) || { root: fallback, tf: 300 };
         var requested = new URLSearchParams(location.search).get('symbol');
         var root = (['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT'].includes(requested) || /^(EQ|FUT):[^\s:]+$/.test(requested || '')) ? requested : c.root || fallback;
@@ -77,25 +78,66 @@
   <link rel="stylesheet" href="styles/chart-presentation.css">
   <link rel="stylesheet" href="styles/drawings.css">
   <link rel="stylesheet" href="styles/agents.css">
+  <link rel="stylesheet" href="styles/alerts.css">
+  <link rel="stylesheet" href="styles/holidays.css">
+  <link rel="stylesheet" href="styles/layouts.css">
   <!-- PRELOAD -->
   <link rel="modulepreload" href="src/chart/adaptive-footprint.js">
+  <link rel="modulepreload" href="src/chart/canvas-ui.js">
   <link rel="modulepreload" href="src/chart/chart.js">
   <link rel="modulepreload" href="src/chart/drawings.js">
   <link rel="modulepreload" href="src/chart/heatmap.js">
+  <link rel="modulepreload" href="src/chart/indicator-inputs.js">
+  <link rel="modulepreload" href="src/chart/indicator-status.js">
+  <link rel="modulepreload" href="src/chart/indicator-visibility.js">
   <link rel="modulepreload" href="src/chart/indicators.js">
+  <link rel="modulepreload" href="src/chart/legacy-color-defaults.js">
   <link rel="modulepreload" href="src/chart/legend.js">
   <link rel="modulepreload" href="src/chart/of-indicators.js">
   <link rel="modulepreload" href="src/chart/orderflow.js">
   <link rel="modulepreload" href="src/chart/studies.js">
+  <link rel="modulepreload" href="src/chart/theme-roles.js">
   <link rel="modulepreload" href="src/chart/theme.js">
+  <link rel="modulepreload" href="src/data/alerts.js">
   <link rel="modulepreload" href="src/data/hub.js">
+  <link rel="modulepreload" href="src/data/indicator-presets.js">
   <link rel="modulepreload" href="src/data/feed-status.js">
   <link rel="modulepreload" href="src/icons.js">
   <link rel="modulepreload" href="src/main.js">
+  <link rel="modulepreload" href="src/ui/alerts.js">
+  <link rel="modulepreload" href="src/ui/indicator-settings.js">
+  <link rel="modulepreload" href="src/ui/chart-settings/dialog.js">
+  <link rel="modulepreload" href="src/ui/chart-settings/schema.js">
+  <link rel="modulepreload" href="src/ui/layouts/chart-view.js">
+  <link rel="modulepreload" href="src/ui/layouts/context-menu.js">
+  <link rel="modulepreload" href="src/ui/layouts/grid.js">
+  <link rel="modulepreload" href="src/ui/layouts/hours.js">
+  <link rel="modulepreload" href="src/ui/layouts/manager.js">
+  <link rel="modulepreload" href="src/ui/layouts/navigate.js">
+  <link rel="modulepreload" href="src/ui/layouts/panel-dock.js">
+  <link rel="modulepreload" href="src/ui/layouts/panel-registry.js">
+  <link rel="modulepreload" href="src/ui/layouts/panels-menu.js">
+  <link rel="modulepreload" href="src/ui/layouts/screenshot.js">
+  <link rel="modulepreload" href="src/ui/layouts/status-tools.js">
+  <link rel="modulepreload" href="src/ui/layouts/sync.js">
+  <link rel="modulepreload" href="src/ui/layouts/workspaces.js">
   <link rel="modulepreload" href="src/ui/panels.js">
   <link rel="modulepreload" href="src/ui/popover.js">
+  <link rel="modulepreload" href="src/ui/settings-form.js">
+  <link rel="modulepreload" href="src/ui/sound.js">
   <link rel="modulepreload" href="src/util.js">
   <!-- /PRELOAD -->
+  <link rel="stylesheet" href="styles/command.css">
+  <link rel="stylesheet" href="styles/indicator-browser.css">
+  <link rel="stylesheet" href="styles/sessions.css">
+  <link rel="stylesheet" href="styles/objects-panel.css">
+  <link rel="stylesheet" href="styles/market.css">
+  <link rel="stylesheet" href="styles/mbo-panels.css">
+  <link rel="stylesheet" href="styles/side-panels.css">
+  <link rel="stylesheet" href="styles/paper.css">
+  <link rel="stylesheet" href="styles/options.css">
+  <link rel="stylesheet" href="styles/themes.css">
+  <link rel="stylesheet" href="styles/panel-feeds.css">
 </head>
 <body>
   <div id="app" class="app">
@@ -109,6 +151,7 @@
     <footer class="statusbar" id="statusbar"></footer>
   </div>
   <div id="layer"></div>
+  <div id="alert-live" class="sr-only" role="status" aria-live="assertive"></div>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

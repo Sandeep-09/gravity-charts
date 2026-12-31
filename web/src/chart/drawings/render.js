@@ -1,6 +1,7 @@
 // Canvas painting for the generic shape list produced by types.js. Pure at import time (no DOM),
 // so it can be imported by node tests when only the geometry is exercised.
-import { T, font, isLightTheme } from '../theme.js';
+import { T, font } from '../theme.js';
+import { inkOn } from '../theme-roles.js';
 import { arrowPoly } from './hit.js';
 
 export const DASHES = { solid: [], dash: [7, 4], dot: [2, 3], longdash: [12, 5] };
@@ -23,7 +24,7 @@ function resolveColor(c, fallback) {
 function fillOf(shape, item) {
   const raw = shape.fillColor ?? shape.fill ?? item.fill;
   if (raw === true || raw === 'auto') {
-    const c = shape.fill === 'auto' ? (isLightTheme() ? '#ffffff' : '#17171c') : resolveColor(shape.fillColor || item.fill || item.color, T.drawing);
+    const c = shape.fill === 'auto' ? T.tooltip : resolveColor(shape.fillColor || item.fill || item.color, T.drawing);
     return { color: c, alpha: shape.fillAlpha ?? (shape.fill === 'auto' ? 0.95 : item.fillAlpha ?? 0.12) };
   }
   if (typeof raw === 'string') return { color: raw, alpha: shape.fillAlpha ?? item.fillAlpha ?? 0.12 };
@@ -115,7 +116,7 @@ export function drawShape(ctx, shape, item, env = {}) {
       const y = shape.at[1] - (shape.baseline === 'bottom' ? h : 0);
       ctx.fillStyle = shape.color || item.color || T.accent;
       roundRect(ctx, x, y, w, h, 3); ctx.fill();
-      ctx.fillStyle = isLightTheme() ? '#ffffff' : '#0d0d0f';
+      ctx.fillStyle = inkOn(shape.color || item.color || T.accent);
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillText(text, x + 6, y + h / 2 + 0.5);
       break;

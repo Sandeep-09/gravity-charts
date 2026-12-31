@@ -3,12 +3,16 @@ import { blockRange, blockColor, blockTextColor, snapEdge } from './footprint-bl
 // Order-flow renderers (spec §10): footprint, volume profiles (session + visible range), big-trade bubbles, CVD pane.
 import { T, font } from './theme.js';
 import { fpRows } from '../data/hub.js';
-import { clamp, fmtVol, sessionStart, lowerBound, tzOffset } from '../util.js';
-import { studyInputs } from './studies.js';
+import { clamp, fmtVol, isNseSymbol, sessionStart, lowerBound, tzOffset } from '../util.js';
+import { footprintUnavailable, studyInputs } from './studies.js';
 import { rowGroup, groupPriceRows, formatFootprintVolume } from './footprint-grid.js';
+import { advanceLevels, analyzeRows, bigRows, sessionScales, shade } from './footprint-analysis.js';
+import { markCell, paintLevels, paintMetrics, paintStats } from './footprint-paint.js';
+import { IMB_RATIO, IMB_MIN } from './footprint-imbalance.js';
 import { hasFootprintRows } from './adaptive-footprint.js';
 
-export const IMB_RATIO = 3, IMB_MIN = 2, VALUE_AREA = 0.7;
+export { IMB_RATIO, IMB_MIN };
+export const VALUE_AREA = 0.7;
 const GROUPS = [1, 2, 4, 5, 10, 20, 25, 50];
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
 export function fmtK(v) {
@@ -38,22 +42,117 @@ export function footprintGeometry(ch) {
   const mid = ch.inv(p, (p.lo + p.hi) / 2);
   const pxPerTick = Math.abs(ch.y(p, mid) - ch.y(p, mid + ch.tick));
   if (!isFinite(pxPerTick) || pxPerTick <= 0) return null;
-  const fixed = +studyInputs(ch.s, 'footprint').rowTicks || 0;
+  const fixed = Math.round(+studyInputs(ch.s, 'footprint').rowTicks) || 0;
   if (fixed) return pxPerTick * fixed >= 8 ? { g: fixed, rowPx: pxPerTick * fixed } : null;
   for (const g of GROUPS) if (pxPerTick * g >= 12) return { g, rowPx: pxPerTick * g };
   return null;
 }
 
-function grouped(bar, g) {
-  const src = fpRows(bar);
+function grouped(bar, g, fraction, src = fpRows(bar)) {
   const c = bar._fpg;
-  if (c && c.g === g && c.src === src) return c;
+  if (c && c.g === g && c.fraction === fraction && c.src === src) return c;
   const rows = groupPriceRows(src, g);
   const m = new Map(rows.map(([key, sell, buy]) => [key, [sell, buy]]));
-  let maxCell = 0;
-  for (const r of rows) maxCell = Math.max(maxCell, r[1], r[2]);
-  const va = valueArea(rows);
-  return (bar._fpg = { g, src, m, rows, maxCell, blockRange: blockRange(rows), maxDelta: previousBlockMaximum(rows), va });
+  let maxCell = 0, maxVolume = 0, sell = 0, buy = 0;
+  for (const [, s, b] of rows) {
+    maxCell = Math.max(maxCell, s, b);
+    maxVolume = Math.max(maxVolume, s + b);
+    sell += s; buy += b;
+  }
+  const va = valueArea(rows, fraction);
+  return (bar._fpg = { g, fraction, src, m, rows, maxCell, maxVolume, sell, buy, blockRange: blockRange(rows), maxDelta: previousBlockMaximum(rows), va });
+}
+
+// Keep a snapshot immediately before the visible range. Reuse it as the live bar
+// changes, but rebuild on history replacement, late fills, or a different rule.
+const prefixes = new WeakMap();
+function precedingLevels(ch, end, key, opt, getFrame) {
+  const { bars, tick, sym } = ch;
+  const big = opt.bigOnly ? sym?.big : null;
+  const count = big && bars[end] ? lowerBound(big, bars[end].t, r => r[0]) : 0;
+  const old = prefixes.get(ch);
+  if (old && old.key === key && old.big === big && old.count === count && old.end === end &&
+      old.sources.every(({bar, fp}, i) => bars[i] === bar && !bar.fpDirty && bar.fp === fp))
+    return new Map(old.levels);
+
+  const levels = new Map(), sources = [];
+  for (let i = 0; i < end; i++) {
+    const bar = bars[i];
+    const fr = getFrame(i);
+    advanceLevels(levels, bar, fr, i, tick, opt);
+    sources.push({ bar, fp: bar.fp });
+  }
+  prefixes.set(ch, { key, big, count, end, sources, levels });
+  return new Map(levels);
+}
+
+function prepare(ch, a, b, g, opt) {
+  const { bars, sym, tick, s } = ch;
+  const frames = new Map();
+  for (const field of ['steps', 'stack', 'levelLimit']) opt[field] = Math.round(opt[field]);
+  const unavailable = footprintUnavailable(sym?.meta) || footprintUnavailable(s.root);
+  const extend = opt.nakedPoc || opt.nakedImb || opt.nakedAuction;
+  const session = opt.scale === 'Session';
+  const first = extend || session ? 0 : a;
+  if (!unavailable && opt.bigOnly && bars[first]?.t < sym?.bigLoadedFrom) sym.loadBig?.(bars[first].t);
+  const key = [g, opt.imbRule, opt.imbRatio, opt.imbMin, opt.skipEmpty, opt.stack, opt.filter,
+    opt.filterMetric, opt.filterMin, opt.search, opt.searchVolume, opt.searchDelta].join('|');
+  const getFrame = i => {
+    const bar = bars[i];
+    if (unavailable || !hasFootprintRows(bar)) return null;
+    let fr;
+    if (opt.bigOnly) {
+      if (!sym?.big || bar.t < sym.bigLoadedFrom || sym.bigLoading) return null;
+      const src = bigRows(sym.big, bar, s.tf, s.root, tick);
+      fr = grouped({}, g, opt.va / 100, groupPriceRows(src, 1));
+    } else {
+      // Off-screen levels need no long-lived maps for each individual price.
+      fr = grouped(i < a ? {} : bar, g, opt.va / 100, fpRows(bar));
+    }
+    // A bar may be shared by charts with different filters. Keep each drawn
+    // frame immutable for the overlay until that chart paints again.
+    if (fr.analysis?.key !== key) fr.analysis = { key, cells: analyzeRows(fr, opt) };
+    return { ...fr, cells: fr.analysis.cells };
+  };
+  const levelKey = [key, tick, s.root, s.tf, opt.bigOnly, sym?.bigLoading, opt.nakedPoc,
+    opt.nakedImb, opt.nakedAuction, opt.levelLimit, unavailable].join('|');
+  const levels = extend && a > 0 && a <= b ? precedingLevels(ch, a, levelKey, opt, getFrame) : new Map();
+  let screen = 1, volume = 1, any = false;
+  for (let i = a; i <= b; i++) {
+    const fr = getFrame(i);
+    if (extend && bars[i]) advanceLevels(levels, bars[i], fr, i, tick, opt);
+    if (!fr) continue;
+    frames.set(i, fr);
+    screen = Math.max(screen, fr.maxCell);
+    volume = Math.max(volume, fr.maxVolume);
+    any ||= !!fr.rows.length;
+  }
+  const scales = session ? sessionScales(bars, s.root, s.tf, a, b, i => {
+    if (i >= a) return frames.get(i);
+    if (opt.bigOnly) return getFrame(i);
+    if (unavailable || !hasFootprintRows(bars[i])) return null;
+    return grouped(bars[i], g, opt.va / 100);
+  }) : null;
+  const perBar = opt.scale === 'Bar' || (opt.scale === 'Default' && opt.style === 'Full blocks');
+  const scale = (i, fr) => session ? scales.get(i) : perBar ? fr.maxCell : screen;
+  const note = [!unavailable && isNseSymbol(s.root) && 'estimate', opt.bigOnly && 'Big ≥ ' + (sym?.bigMin ?? '—')].filter(Boolean).join(' · ');
+  const status = unavailable || (opt.bigOnly && !any ? (sym?.bigLoading ? 'Loading big trades' : 'No recorded big trades') :
+    session && frames.size > scales.size ? 'Session shading needs continuous history from open' : '');
+  return (ch._fpFrame = { frames, opt, levels, g, scale, volume, note, status });
+}
+
+function finish(ch, ctx, p, { levels, note, status }) {
+  paintLevels(ch, ctx, p, levels);
+  if (note || status) {
+    ctx.fillStyle = T.text2; ctx.font = font(11, 500); ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillText([note, status].filter(Boolean).join(' · '), ch.plotW - 6, p.top + p.h - 4, ch.plotW - 12);
+  }
+}
+
+function blockFill(s, b, fr, opt, max) {
+  if (opt.scale === 'Default' && !opt.steps) return blockColor(s, b, fr.blockRange, fr.maxDelta);
+  if (!max || s === b) return null;
+  return rgba(b > s ? T.fpBuy : T.fpSell, .08 + .48 * shade(Math.abs(b - s) / max, opt.steps));
 }
 
 export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
@@ -63,39 +162,52 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
   const fs = rowPx >= 16 ? 11 : 10;
   const opt = studyInputs(ch.s, 'footprint');
   const blocks = opt.style === 'Full blocks';
-  const mode = opt.mode, ratio = +opt.imbRatio || IMB_RATIO, imbMin = +opt.imbMin || IMB_MIN;
-  const one = 1 / ch.dpr;
-  let maxCell = 1;
-  for (let i = a; i <= b; i++) if (hasFootprintRows(bars[i])) maxCell = Math.max(maxCell, grouped(bars[i], g).maxCell);
+  const mode = opt.mode, one = 1 / ch.dpr;
+  const frame = prepare(ch, a, b, g, opt);
+  const custom = ['Ladder', 'Columns', 'Cluster'].includes(opt.style);
   const yTopPane = p.top, yBotPane = p.top + p.h;
   ctx.textBaseline = 'middle';
   for (let i = a; i <= b; i++) {
     const bar = bars[i];
-    if (!hasFootprintRows(bar)) { ch.drawPrice(ctx, p, i, i, 'candles'); continue; }
-    const fr = grouped(bar, g);
+    const fr = frame.frames.get(i);
+    if (!fr?.rows.length) { if (bar) ch.drawPrice(ctx, p, i, i, 'candles'); continue; }
+    const maxCell = frame.scale(i, fr) || 0;
     const xc = ch.xAt(i);
     const x0 = Math.round(xc - ch.spacing / 2 + 2), x1 = Math.round(xc + ch.spacing / 2 - 2);
     const up = bar.c >= bar.o;
-    // thin candle on the left
-    const bw = blocks ? Math.max(4, Math.min(7, Math.round(ch.spacing * 0.055))) : Math.max(4, Math.round(ch.spacing * 0.1));
-    const yh = ch.py(bar.h), yl = ch.py(bar.l), yo = ch.py(bar.o), yc = ch.py(bar.c);
-    ctx.fillStyle = up ? T.up : T.down;
-    ctx.fillRect(x0 + Math.floor(bw / 2), yh, 1, Math.max(1, yl - yh));
-    ctx.fillRect(x0, Math.min(yo, yc), bw, Math.max(one, Math.abs(yc - yo)));
-    const cx0 = blocks ? snapEdge(x0+bw+3,ch.dpr) : x0+bw+3, cx1 = blocks ? snapEdge(x1,ch.dpr) : x1, mid = Math.round((cx0 + cx1) / 2), half = mid - cx0;
+    const bw = blocks ? Math.max(4, Math.min(7, Math.round(ch.spacing * .055))) : Math.max(4, Math.round(ch.spacing * .1));
+    const candleX = opt.candle === 'Right' ? x1 - bw : x0;
+    if (opt.candle !== 'Hidden') {
+      const yh = ch.py(bar.h), yl = ch.py(bar.l), yo = ch.py(bar.o), yc = ch.py(bar.c);
+      ctx.fillStyle = up ? T.up : T.down;
+      ctx.fillRect(candleX + Math.floor(bw / 2), yh, 1, Math.max(1, yl - yh));
+      ctx.fillRect(candleX, Math.min(yo, yc), bw, Math.max(one, Math.abs(yc - yo)));
+    }
+    const left = x0 + (opt.candle === 'Left' ? bw + 3 : 0), right = x1 - (opt.candle === 'Right' ? bw + 3 : 0);
+    const cx0 = blocks ? snapEdge(left,ch.dpr) : left, end = blocks ? snapEdge(right,ch.dpr) : right;
+    const extra = !custom && opt.secondMetric !== 'None' ? (end - cx0) / 3 : 0;
+    const cx1 = end - extra, mid = Math.round((cx0 + cx1) / 2), half = mid - cx0;
+    const marks = [];
+    const extraOpt = extra ? { ...opt, mode: opt.secondMetric } : null;
     let lowY = -Infinity;
     for (const [k, s, bu] of fr.rows) {
       const yT = snapEdge(ch.py((k + g - 0.5) * tick), ch.dpr), yB = snapEdge(ch.py((k - 0.5) * tick), ch.dpr);
       if (yB < yTopPane || yT > yBotPane) continue;
+      const cell = fr.cells.get(k);
+      if (!cell.visible) continue;
+      const { buy: buyImb, sell: sellImb } = cell;
+      marks.push([cell, yT, yB - yT]);
       if (yB > lowY) lowY = yB;
       const h = yB - yT - one;
       const ym = (yT + yB) / 2 + 0.5;
+      if (extra) paintMetrics(ctx, extraOpt, k, tick, ch.decimals, s, bu, cell, cx1, yT, extra, yB-yT, maxCell, fs);
+      if (custom) {
+        paintMetrics(ctx, opt, k, tick, ch.decimals, s, bu, cell, cx0, yT, cx1-cx0, yB-yT, maxCell, fs);
+        continue;
+      }
       if (blocks) {
-        const fill = blockColor(s, bu, fr.blockRange,fr.maxDelta);
+        const fill = blockFill(s, bu, fr, opt, maxCell);
         if (fill) { ctx.fillStyle=fill;ctx.fillRect(cx0,yT,cx1-cx0,yB-yT); }
-        const below=fr.m.get(k-g), above=fr.m.get(k+g);
-        const buyImb=bu>=imbMin && bu>=ratio*Math.max(below?.[0]||0,1);
-        const sellImb=s>=imbMin && s>=ratio*Math.max(above?.[1]||0,1);
         // Centre the complete Bid × Ask label; fit each part without crossing row edges.
         const textY=(yT+yB)/2;
         const size=Math.min(fs, Math.max(8,rowPx-2));
@@ -119,52 +231,59 @@ export function drawFootprint(ch, ctx, p, a, b, geo = footprintGeometry(ch)) {
       }
       if (mode === 'Delta' || mode === 'Volume') {
         const v = mode === 'Delta' ? bu - s : bu + s;
-        const r = Math.min(1, Math.abs(v) / (mode === 'Delta' ? maxCell : 2 * maxCell));
+        const r = maxCell ? Math.min(1, Math.abs(v) / (mode === 'Delta' ? maxCell : 2 * maxCell)) : 0;
         const col = mode === 'Delta' ? (v >= 0 ? T.fpBuy : T.fpSell) : (bu >= s ? T.fpBuy : T.fpSell);
-        ctx.fillStyle = rgba(col, 0.25 + 0.6 * r);
-        if (mode === 'Delta') { const w = Math.max(1, r * (half - 1)); ctx.fillRect(v >= 0 ? mid : mid - w, yT + one, w, h); }
-        else ctx.fillRect(cx0, yT + one, Math.max(1, r * (cx1 - cx0)), h);
+        ctx.fillStyle = rgba(col, 0.25 + 0.6 * shade(r, opt.steps));
+        if (maxCell && mode === 'Delta') { const w = Math.max(1, r * (half - 1)); ctx.fillRect(v >= 0 ? mid : mid - w, yT + one, w, h); }
+        else if (maxCell) ctx.fillRect(cx0, yT + one, Math.max(1, r * (cx1 - cx0)), h);
         ctx.textAlign = 'center'; ctx.font = font(fs, 500); ctx.fillStyle = T.fpText;
         ctx.fillText((mode === 'Delta' && v > 0 ? '+' : '') + fmtK(v), mid, ym);
         continue;
       }
       // bars grow outward from the centre line
-      const rs = s / maxCell, rb = bu / maxCell;
-      if (s) { ctx.fillStyle = rgba(T.fpSell, 0.25 + 0.6 * rs); const w = Math.max(1, rs * (half - 1)); ctx.fillRect(mid - w, yT + one, w, h); }
-      if (bu) { ctx.fillStyle = rgba(T.fpBuy, 0.25 + 0.6 * rb); const w = Math.max(1, rb * (half - 1)); ctx.fillRect(mid, yT + one, w, h); }
-      // diagonal imbalance: buy at p vs sell at p-1, sell at p vs buy at p+1
-      const below = fr.m.get(k - g), above = fr.m.get(k + g);
-      const buyImb = bu >= imbMin && bu >= ratio * Math.max(below ? below[0] : 0, 1);
-      const sellImb = s >= imbMin && s >= ratio * Math.max(above ? above[1] : 0, 1);
+      const rs = maxCell ? s / maxCell : 0, rb = maxCell ? bu / maxCell : 0;
+      if (maxCell && s) { ctx.fillStyle = rgba(T.fpSell, 0.25 + 0.6 * shade(rs, opt.steps)); const w = Math.max(1, rs * (half - 1)); ctx.fillRect(mid - w, yT + one, w, h); }
+      if (maxCell && bu) { ctx.fillStyle = rgba(T.fpBuy, 0.25 + 0.6 * shade(rb, opt.steps)); const w = Math.max(1, rb * (half - 1)); ctx.fillRect(mid, yT + one, w, h); }
       if (buyImb) { ctx.fillStyle = rgba(T.fpBuy, 1); ctx.fillRect(cx1 - 2, yT + one, 2, h); }
       if (sellImb) { ctx.fillStyle = rgba(T.fpSell, 1); ctx.fillRect(cx0, yT + one, 2, h); }
       ctx.textAlign = 'center';
       ctx.font = font(fs, sellImb ? 700 : 500); ctx.fillStyle = sellImb ? T.fpSellImb : T.fpText;
-      ctx.fillText(fmtK(s), (cx0 + mid) / 2, ym);
+      ctx.fillText(fmtK(s), (cx0 + mid) / 2, ym, half - 2);
       ctx.font = font(fs, buyImb ? 700 : 500); ctx.fillStyle = buyImb ? T.fpBuyImb : T.fpText;
-      ctx.fillText(fmtK(bu), (mid + cx1) / 2, ym);
+      ctx.fillText(fmtK(bu), (mid + cx1) / 2, ym, cx1 - mid - 2);
     }
     // POC outline and value-area edges
-    if (fr.va && opt.showPoc) {
+    if (fr.va && opt.showPoc && fr.cells.get(fr.va.poc).visible) {
       const yT = ch.py((fr.va.poc + g - 0.5) * tick), yB = ch.py((fr.va.poc - 0.5) * tick);
       ctx.strokeStyle = T.fpPoc; ctx.lineWidth = 1;
-      ctx.strokeRect(cx0 + 0.5, Math.round(yT) + 0.5, cx1 - cx0 - 1, Math.round(yB - yT) - 1);
+      ctx.strokeRect(cx0 + 0.5, Math.round(yT) + 0.5, end - cx0 - 1, Math.round(yB - yT) - 1);
     }
-    if (fr.va && opt.showVA) {
+    if (fr.va && opt.showVA && opt.filter !== 'Show only') {
       ctx.fillStyle = T.fpVA;
-      ctx.fillRect(cx0, Math.round(ch.py((fr.va.vah + g - 0.5) * tick)), cx1 - cx0, 1);
-      ctx.fillRect(cx0, Math.round(ch.py((fr.va.val - 0.5) * tick)), cx1 - cx0, 1);
+      ctx.fillRect(cx0, Math.round(ch.py((fr.va.vah + g - 0.5) * tick)), end - cx0, 1);
+      ctx.fillRect(cx0, Math.round(ch.py((fr.va.val - 0.5) * tick)), end - cx0, 1);
     }
-    // footer: delta + volume
+    for (const [cell, y, height] of marks) {
+      if ((custom || (mode !== 'Bid x Ask' && (opt.imbRule !== 'Diagonal' || opt.skipEmpty || opt.stack))) && (cell.buy || cell.sell)) {
+        ctx.fillStyle = T.line3;
+        if (cell.buy) ctx.fillRect(end - 2, y, 2, height);
+        ctx.fillStyle = T.line6;
+        if (cell.sell) ctx.fillRect(cx0, y, 2, height);
+      }
+      markCell(ctx, cell, opt, cx0, y, end - cx0, height);
+    }
+    const center = Math.round((cx0 + end) / 2);
+    if (opt.stats && isFinite(lowY)) paintStats(ctx, fr, center, lowY + (opt.showFooter ? 26 : 0), end - cx0);
     if (opt.showFooter && isFinite(lowY) && lowY < yBotPane - 6) {
-      const d = bar.bv - bar.sv;
+      const d = opt.bigOnly ? fr.buy - fr.sell : bar.bv - bar.sv;
       ctx.textAlign = 'center';
       ctx.font = font(10, 600); ctx.fillStyle = d >= 0 ? T.accent : T.down;
-      ctx.fillText((d > 0 ? '+' : '') + formatFootprintVolume(d, true), mid, lowY + 10);
+      ctx.fillText((d > 0 ? '+' : '') + formatFootprintVolume(d, true), center, lowY + 10);
       ctx.font = font(10, 500); ctx.fillStyle = T.text2;
-      ctx.fillText(formatFootprintVolume(bar.v, true), mid, lowY + 23);
+      ctx.fillText(formatFootprintVolume(opt.bigOnly ? fr.buy + fr.sell : bar.v, true), center, lowY + 23);
     }
   }
+  finish(ch, ctx, p, frame);
 }
 
 // compact footprint for zoomed-out views: coloured cells per price row (no numbers)
@@ -172,36 +291,41 @@ export function drawFootprintCompact(ch, ctx, p, a, b) {
   const bars = ch.bars, tick = ch.tick;
   const mid = ch.inv(p, (p.lo + p.hi) / 2);
   const pxPerTick = Math.abs(ch.y(p, mid) - ch.y(p, mid + tick)) || 1;
-  const g = rowGroup(pxPerTick, studyInputs(ch.s, 'footprint').rowTicks, 2);
-  const blocks = studyInputs(ch.s, 'footprint').style === 'Full blocks';
+  const opt = studyInputs(ch.s, 'footprint');
+  const g = rowGroup(pxPerTick, opt.rowTicks, 2);
+  const blocks = opt.style === 'Full blocks';
   const w = Math.max(1, ch.barWidth());
-  let max = 1;
-  const rowsOf = [];
+  const frame = prepare(ch, a, b, g, opt);
   for (let i = a; i <= b; i++) {
-    const fr = hasFootprintRows(bars[i]) ? grouped(bars[i], g) : null;
-    rowsOf.push(fr);
-    if (fr) for (const r of fr.rows) max = Math.max(max, r[1] + r[2]);
-  }
-  for (let i = a; i <= b; i++) {
-    const fr = rowsOf[i - a];
+    const fr = frame.frames.get(i);
     const x0 = ch.snap(ch.xAt(i) - w / 2);
-    if (!fr || !fr.rows.length) { ch.drawPrice(ctx, p, i, i, 'candles'); continue; }
+    if (!fr?.rows.length) { if (bars[i]) ch.drawPrice(ctx, p, i, i, 'candles'); continue; }
+    const maxCell = frame.scale(i, fr) || 0;
+    const max = opt.scale === 'Default' ? frame.volume : 2 * maxCell;
     for (const [k, s, bu] of fr.rows) {
       const yT = ch.py((k + g - 0.5) * tick), yB = ch.py((k - 0.5) * tick);
       if (yB < p.top || yT > p.top + p.h) continue;
-      const tot = s + bu, r = tot / max, d = tot ? (bu - s) / tot : 0;
+      const cell = fr.cells.get(k);
+      if (!cell.visible) continue;
+      const tot = s + bu, r = max ? tot / max : 0, d = tot ? (bu - s) / tot : 0;
       const col = d >= 0 ? T.fpBuy : T.fpSell;
-      const fill = blocks ? blockColor(s,bu,fr.blockRange,fr.maxDelta) : rgba(col, 0.18 + 0.7 * Math.min(1, r * (0.6 + Math.abs(d))));
+      const fill = blocks ? blockFill(s, bu, fr, opt, maxCell) : max ? rgba(col, 0.18 + 0.7 * shade(r * (0.6 + Math.abs(d)), opt.steps)) : null;
+      if (cell.found || cell.highlight || cell.stacked || (opt.unfinished && cell.auction)) {
+        ctx.fillStyle = cell.found ? T.line4 : cell.stacked ? T.line3 : T.line2;
+        ctx.fillRect(x0, yT, w, Math.max(1, yB - yT));
+        continue;
+      }
       if(!fill)continue;
       ctx.fillStyle = fill;
       if (blocks) { const top=snapEdge(yT,ch.dpr),bottom=snapEdge(yB,ch.dpr),left=snapEdge(x0,ch.dpr);ctx.fillRect(left,top,snapEdge(x0+w,ch.dpr)-left,Math.max(1/ch.dpr,bottom-top)); }
       else ctx.fillRect(x0, yT, w, Math.max(1, yB - yT - (pxPerTick * g > 4 ? 1 : 0)));
     }
-    if (fr.va && w >= 3) {
+    if (opt.showPoc && fr.va && fr.cells.get(fr.va.poc).visible && w >= 3) {
       ctx.fillStyle = T.fpPoc;
       ctx.fillRect(x0, Math.round(ch.py(fr.va.poc * tick)), w, 1);
     }
   }
+  finish(ch, ctx, p, frame);
 }
 
 // ------------------------------------------------------------------ volume profile (§10.2)

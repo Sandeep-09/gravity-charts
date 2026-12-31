@@ -162,10 +162,11 @@ class Follower {
 
   finishSegment() {
     const cur = this.cur;
+    const failed = this.reader?.error; // advance past a bad gzip, but leave it eligible for backfill
     if (this.reader) this.reader.close();
     this.reader = null;
     if (!cur) return;
-    if (this.fromStart) {
+    if (this.fromStart && !failed) {
       const gz = (cur.jsonl ? `${cur.jsonl}.gz` : cur.gz);
       flushTrades(); flushHeat();
       if (!writesPending()) {

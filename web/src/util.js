@@ -12,20 +12,46 @@ export const isDhanSymbol = value => symbolMeta(value)?.provider === 'Dhan';
 export const isNseSymbol = value => { const m = symbolMeta(value); return m?.tz === 'Asia/Kolkata' || m?.session?.tz === 'Asia/Kolkata' || m?.provider === 'Dhan'; };
 
 export const DAY = 86400000;
+// Intervals the server stores. A chart interval is a number of seconds, or 'tick:N' / 'range:N'.
 export const TFS = [1, 5, 10, 15, 30, 60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 14400, 86400];
 export const PILL_TFS = [60, 300, 900, 3600];
+// Calendar intervals use a nominal length, so every numeric comparison keeps its order: whole multiples of
+// MONTH are calendar months, other whole multiples of WEEK are Monday-based weeks, other days are weekdays.
+export const WEEK = 7 * 86400, MONTH = 30 * 86400, YEAR = 12 * MONTH;
+/** Ready-made intervals the browser builds from the server's own (data/intervals/). */
+export const EXTRA_TFS = [2, 45, 2700, 5400, 21600, 28800, 43200, 3 * 86400, WEEK, MONTH, 3 * MONTH, YEAR];
+export const ALL_TFS = [...TFS, ...EXTRA_TFS].sort((a, b) => a - b);
+export const TRADE_TFS = ['tick:1', 'tick:10', 'tick:100', 'tick:1000', 'range:10', 'range:20', 'range:40'];
+
+/** { kind: 'tick' | 'range', size } for intervals built from trades, else null. */
+export function tradeInterval(tf) {
+  const m = typeof tf === 'string' && /^(tick|range):([1-9]\d{0,5})$/.exec(tf);
+  return m ? { kind: m[1], size: +m[2] } : null;
+}
+/** Days and longer: { unit: 'day' | 'week' | 'month', n }, else null. */
+export function calendarInterval(tf) {
+  if (!(tf >= 86400)) return null;
+  if (tf % MONTH === 0) return { unit: 'month', n: tf / MONTH };
+  if (tf % WEEK === 0) return { unit: 'week', n: tf / WEEK };
+  return { unit: 'day', n: Math.max(1, Math.round(tf / 86400)) };
+}
+const plural = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
 
 export function tfLabel(tf) {
-  if (tf < 60) return tf + 's';
-  if (tf < 3600) return tf / 60 + 'm';
-  if (tf < 86400) return tf / 3600 + 'h';
-  return '1D';
+  const trades = tradeInterval(tf), cal = calendarInterval(tf);
+  if (trades) return trades.size + (trades.kind === 'tick' ? 'T' : 'R');
+  if (cal) return cal.unit === 'month' ? (cal.n % 12 ? cal.n + 'M' : cal.n / 12 + 'Y') : cal.n + (cal.unit === 'week' ? 'W' : 'D');
+  if (tf < 60 || tf % 60) return tf + 's';
+  if (tf < 3600 || tf % 3600) return tf / 60 + 'm';
+  return tf / 3600 + 'h';
 }
 export function tfLong(tf) {
-  if (tf < 60) return tf + (tf === 1 ? ' second' : ' seconds');
-  if (tf < 3600) return tf / 60 + (tf === 60 ? ' minute' : ' minutes');
-  if (tf < 86400) return tf / 3600 + (tf === 3600 ? ' hour' : ' hours');
-  return '1 day';
+  const trades = tradeInterval(tf), cal = calendarInterval(tf);
+  if (trades) return trades.kind === 'tick' ? plural(trades.size, 'trade') : plural(trades.size, 'tick') + ' range';
+  if (cal) return cal.unit === 'month' && cal.n % 12 === 0 ? plural(cal.n / 12, 'year') : plural(cal.n, cal.unit);
+  if (tf < 60 || tf % 60) return plural(tf, 'second');
+  if (tf < 3600 || tf % 3600) return plural(tf / 60, 'minute');
+  return plural(tf / 3600, 'hour');
 }
 
 // ---------- time zones (offset cached per hour; Intl is slow)
@@ -70,13 +96,45 @@ export function sessionStart(ts, root = '') {
   if (local < open) open -= DAY;
   return open - off;
 }
+/** Trading day number (days since 1970-01-01) of the exchange date a session is named by. */
+const sessionDay = (ts, root) => Math.floor((sessionStart(ts, root) + DAY / 2) / DAY);
+/** Session open of a trading day number. 04:00 UTC is inside both the CME and the NSE
+ *  session of that date, and before New York changes its clocks. */
+const sessionOfDay = (day, root) => sessionStart(day * DAY + DAY / 6, root);
+
+// Number of the group of days, weeks or months that holds ts. Groups are counted from fixed dates, so they
+// never depend on what is loaded. Day groups count Monday to Friday; a weekend session joins the Friday.
+function calendarGroup(ts, cal, root) {
+  const day = sessionDay(ts, root), week = Math.floor((day + 3) / 7);
+  if (cal.unit === 'week') return Math.floor(week / cal.n);
+  if (cal.unit === 'day') return Math.floor((week * 5 + Math.min(4, day + 3 - week * 7)) / cal.n);
+  const d = new Date(day * DAY);
+  return Math.floor((d.getUTCFullYear() * 12 + d.getUTCMonth()) / cal.n);
+}
+function calendarStart(group, cal, root) {
+  const at = group * cal.n;
+  if (cal.unit === 'week') return sessionOfDay(at * 7 - 3, root);
+  if (cal.unit === 'day') return sessionOfDay(Math.floor(at / 5) * 7 - 3 + at % 5, root);
+  return sessionOfDay(Date.UTC(Math.floor(at / 12), at % 12, 1) / DAY, root);
+}
+
+// Bars start at the exchange session open. Intervals that divide the hour (CME) or the quarter hour (NSE) line
+// up with it anyway and skip the lookup. CME 2h and 4h keep the UTC grid the chart has always used for them.
 export function barTime(ts, tf, root = '') {
-  if (tf >= 86400) return sessionStart(ts, root);
-  const offset = isNseSymbol(root) && tf >= 60 ? sessionStart(ts, root) : 0;
+  if (typeof tf !== 'number') return ts; // tick and range bars have no time grid
+  if (tf === 86400) return sessionStart(ts, root);
+  const cal = calendarInterval(tf);
+  if (cal) return calendarStart(calendarGroup(ts, cal, root), cal, root);
+  const offset = (isNseSymbol(root) ? tf >= 60 || 900 % tf : 3600 % tf && tf !== 7200 && tf !== 14400) ? sessionStart(ts, root) : 0;
   return offset + Math.floor((ts - offset) / (tf * 1000)) * tf * 1000;
 }
 export function nextBarTime(t, tf, root = '') {
-  return tf >= 86400 ? sessionStart(t + DAY + 3 * 3600000, root) : t + tf * 1000;
+  if (typeof tf !== 'number') return Infinity; // ends on a trade, not on the clock
+  if (tf === 86400) return sessionStart(t + DAY + 3 * 3600000, root);
+  const cal = calendarInterval(tf);
+  if (cal) return calendarStart(calendarGroup(t, cal, root) + 1, cal, root);
+  // an interval that does not divide the day is cut short by the next session
+  return 86400 % tf ? Math.min(t + tf * 1000, sessionStart(sessionStart(t, root) + DAY + 3 * 3600000, root)) : t + tf * 1000;
 }
 
 // minutes since local midnight in tz, plus y/m/d parts
@@ -94,7 +152,7 @@ export function fmtCrosshairTime(ts, tz, tf) {
   const p = localParts(ts, tz);
   const date = DOWS[p.dow] + ', ' + p.d + ' ' + MONTHS[p.mo] + ' ' + p.y;
   if (tf >= 86400) return date;
-  return date + ' ' + pad2(p.h) + ':' + pad2(p.mi) + (tf < 60 ? ':' + pad2(p.s) : '');
+  return date + ' ' + pad2(p.h) + ':' + pad2(p.mi) + (tf < 60 || typeof tf !== 'number' ? ':' + pad2(p.s) : '');
 }
 export { MONTHS };
 

@@ -52,8 +52,8 @@ export class MarketGateway {
   async api(url, localSymbols, signal) {
     if (!this.enabled) return null;
     const endpoint = url.pathname;
-    const routes = new Set(['/api/init','/api/bars','/api/trades','/api/bigtrades','/api/profile','/api/lvn','/api/heatmap','/api/book','/api/options','/api/kronos']);
-    if (endpoint !== '/api/watchlist' && !(routes.has(endpoint) && dhanSymbol(url.searchParams.get('symbol')))) return null;
+    const routes = new Set(['/api/init','/api/bars','/api/trades','/api/bigtrades','/api/profile','/api/lvn','/api/heatmap','/api/book','/api/options']);
+    if (endpoint !== '/api/watchlist' && !((routes.has(endpoint) || endpoint.startsWith('/api/mbo/')) && dhanSymbol(url.searchParams.get('symbol')))) return null;
     const q = new URLSearchParams(url.searchParams);
     if (q.has('symbol')) q.set('symbol', cashId(q.get('symbol')));
     let result;
@@ -96,7 +96,7 @@ class DhanRelay {
       if (m.ch === 'ping') return this.write({ op: 'ping' });
       if (m.ch === 'watch') { const frame = { ...m, rows: cashRows(m.rows), removed: (Array.isArray(m.removed) ? m.removed : []).filter(id => id.startsWith('EQ:')) }; if (Array.isArray(m.pins)) frame.pins = [...new Set(m.pins.map(cashId).filter(id => /^EQ:[^\s:]+$/.test(id || '')))]; return this.send(frame); }
       if (m.ch === 'error') return this.send({ ...m, provider: 'Dhan' });
-      if (['trades','price','book','heat','subscribed','unsubscribed'].includes(m.ch) && dhanSymbol(m.symbol) && !String(m.symbol).startsWith('FUT:')) this.send(m);
+      if (['trades','price','book','heat','mbo','subscribed','unsubscribed'].includes(m.ch) && dhanSymbol(m.symbol) && !String(m.symbol).startsWith('FUT:')) this.send(m);
     });
     ws.on('close', () => { if (!this.closed) { this.timer = setTimeout(() => this.connect(), this.backoff); this.backoff = Math.min(10000, this.backoff * 2); this.timer.unref(); } });
   }
@@ -114,7 +114,8 @@ class DhanRelay {
     const symbol = cashId(m.symbol);
     if (m.op === 'subscribe') {
       if (!this.subs.has(symbol) && this.subs.size >= 1000) throw new Error('too many market subscriptions');
-      const safe = { op:'subscribe', symbol, channels:Array.isArray(m.channels) ? m.channels.filter(c => ['trades','book','heat'].includes(c)) : ['trades','book','heat'],depth:Math.max(1,Math.min(1000,Number(m.depth)||200)) };
+      const safe = { op:'subscribe', symbol, channels:Array.isArray(m.channels) ? m.channels.filter(c => ['trades','book','heat','mbo'].includes(c)) : ['trades','book','heat'],depth:Math.max(1,Math.min(1000,Number(m.depth)||200)) };
+      if (m.mbo && typeof m.mbo === 'object' && safe.channels.includes('mbo') && JSON.stringify(m.mbo).length <= 2000) safe.mbo = m.mbo; // checked by the upstream server
       this.subs.set(symbol,safe); this.write(safe);
     } else { this.subs.delete(symbol); this.write({ op:'unsubscribe',symbol }); }
     return true;

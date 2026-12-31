@@ -292,3 +292,215 @@ snapshots, and separately consumes recorded `/api/profile` rows for optional
 session VP. It cannot synthesize executions, delta or VAP from OHLCV. Current
 Dhan/reference feed differences and incomplete captured VP remain explicit.
 Existing CME TPO definitions and Nifty footprint `/10` projection are unchanged.
+
+## v1.6 — Order-by-order (MBO) events
+
+Additive and opt-in. Existing endpoints, frames, defaults and `data/gravity.db` are unchanged. The engine runs
+in its own thread with its own database, `data/mbo.db`.
+
+Conventions: times are epoch ms; prices are integer `pt` ticks. For `iceberg` and `life`, `side` is the resting
+side (`1` bid, `-1` ask). For `sweep` and `order` it is the aggressor (`1` buyer, `-1` seller). Order IDs are
+strings. Every estimated event carries `estimate: true`; exact ones omit the field.
+
+### Capabilities
+
+`GET /api/mbo/capabilities?symbol=NQ` → `{symbol, mode, tools}`; `GET /api/symbols?caps=1` adds the same `tools`
+object to each row as `mbo`.
+
+```jsonc
+"tools": { "icebergs": {"mode":"exact","reason":"one plain line"}, "sweeps": {...}, "flow": {...}, "orders": {...} }
+```
+
+| Symbols | icebergs | sweeps | flow (pulling/stacking) | orders (joined fills) |
+|---|---|---|---|---|
+| CME NQ, GC | exact | exact | exact | exact |
+| NSE futures and stocks | estimate | estimate | estimate | unavailable |
+| Index, or engine switched off | unavailable | unavailable | unavailable | unavailable |
+
+`mode` at the top level is the symbol as a whole. The other endpoints answer an unavailable symbol with status
+200, `mode: "unavailable"`, a `reason` and empty lists.
+
+### Events
+
+`GET /api/mbo/events?symbol=&from=&to=&kinds=iceberg,sweep&minConf=&minSize=&limit=2000`
+→ `{symbol, tick, mode, from, to, events, truncated}`
+
+Default range is the current session. The newest `limit` events (max 20000) touching the range are returned,
+oldest first. Default kinds are all except `life`. `minConf` applies to icebergs only.
+**An event can arrive again with the same `id` and newer values: replace it, do not append it.**
+
+| `k` | Fields besides `k, id, t, t2` |
+|---|---|
+| `iceberg` | `side, pt, status, refills, shown, size, hidden, conf, active, oid`. `status`: `confirmed` (one order ID traded more than it openly showed), `likely` (same-size orders replacing each other), `possible` (NSE estimate). `size` = traded, `shown` = largest displayed size, `hidden` = least size that was never shown, `conf` 0..1, `active: false` once a confirmed order has gone, `oid` is null unless confirmed |
+| `sweep` | `side, pt, pt2, prices, size, fills, agg`. From `pt` to `pt2`; `prices` = different prices hit; `agg` null for estimates |
+| `order` | `side, pt, pt2, vwapPt, size, fills, iceberg, ordinary, hidden, agg`. Fills of one aggressor joined; `iceberg + ordinary = size`; `hidden` = the part the book was not showing. Saved from `orderMinSize` up, or at any size when it hit an iceberg |
+| `life` | `side, pt, size, what, oid, left, age`. `what`: `added`, `resized` (larger), `traded`, `pulled`. Orders of `lifeMinSize` or more only. `age` in ms, null when the order was there before we were |
+| `reset` | `reason`: `start`, `gap`, `reconnect`, `snapshot` (a snapshot disagreed with our book), `crossed-snapshot`. Order ages and windows start again here |
+
+### Pulling and stacking
+
+- Now: `GET /api/mbo/flow?symbol=` → `{symbol, tick, mode, t, windows:[1000,5000,30000], b, a}`; rows are
+  `[pt, added1, pulled1, added5, pulled5, added30, pulled30]`, best price first, within `flowTicks` of the touch.
+- Past: `GET /api/mbo/flow/history?symbol=&from=&to=&res=10000&lo=&hi=` → `{..., res, cols:[{t, b:[[pt,added,pulled],...], a}]}`,
+  at most the newest 2000 columns. `res` is a multiple of 10000 ms.
+
+Traded size is removed first. A size drop waits `matchMs` (NSE: `estMatchMs`) for its trade, so pulled size is
+reported, and time-stamped, that much late. Refills of a confirmed iceberg are not counted as added.
+
+### Other endpoints
+
+`GET /api/mbo/settings?symbol=` → the thresholds in use. `GET /api/mbo/status` → engine health: sequence gaps,
+duplicates, resets, orders held, read lag, storage queue and memory.
+All `/api/mbo/*` answers are `no-store`. 503 means the engine is starting, restarting or busy: retry.
+
+### WebSocket channel `mbo`
+
+`{"op":"subscribe","symbol":"NQ","channels":["trades","book","mbo"]}`. It is never part of the default channels.
+
+- First: `{"ch":"mbo","symbol":"NQZ6","full":true,"mode":"exact","tools":{...},"ready":true,"lastReset":{"t":..,"reason":".."},"flow":{"t","windows","b","a"}}`.
+  An unavailable symbol gets `mode` and `tools` only, and nothing after. It is sent again if the engine restarts:
+  reload the visible range over HTTP then.
+- Events: `{"ch":"mbo","symbol":"NQZ6","events":[...]}`, at most 10 frames per second.
+- Flow: `{"ch":"mbo","symbol":"NQZ6","flow":{"t","windows","b","a"}}`, about once per second; each is a full replacement.
+
+A slow client skips frames; missed events can be read over HTTP.
+
+## v1.7 — Order-by-order tools (M4 to M7, M10, M11, server side of M13)
+
+Additive to v1.6 and opt-in. Existing endpoints, frames and defaults are unchanged: the event kinds `large`,
+`strong` and `stoprun` are listed and sent only when a client names them. Same conventions as v1.6. Limits below
+are names in `server/src/mbo/settings.js`; all can be changed with `GC_MBO_SETTINGS`, globally or per root.
+
+### Capabilities
+
+`tools` has these further keys, each `{mode, reason}`. An index, or a server with the engine off, has all of them unavailable.
+
+| Key | CME NQ, GC | NSE futures and stocks |
+|---|---|---|
+| `large` | exact | estimate (large levels) |
+| `queue` | exact | unavailable |
+| `strong` | exact | unavailable |
+| `depth` (size filter) | exact | unavailable |
+| `liquidity` | exact | estimate, without size filter |
+| `alerts` (inputs) | exact | estimate |
+| `stopruns` | unavailable while off (the default), estimate when `stopOn` is 1. Never exact | unavailable |
+
+On the endpoints below `mode` and `reason` are those of the tool. An unavailable tool answers with status 200 and
+`{symbol, tick, mode, reason}` only. Bad arguments give 400. `ready: false` means the book is not known right now.
+"Exact" is about displayed size; hidden size is never included.
+
+### Subscribing
+
+```jsonc
+{"op":"subscribe","symbol":"NQ","channels":["mbo"],"mbo":{
+  "kinds": ["large","strong","stoprun"],          // further kinds in the usual `events` frames
+  "queue": {"levels":10,"orders":50,"pt":null,"place":{"side":1,"pt":84000,"t":1767080000000}},
+  "depth": {"min":10,"max":null,"ticks":40},
+  "liquidity": {"min":0,"max":null},              // or true
+  "alerts": true }}
+```
+
+Every part is optional, and a later subscribe for the symbol replaces it. Live views come as
+`{"ch":"mbo","symbol","view":"queue","args":{...},"data":{...}}`, each a full replacement. `args` is what the server
+made of the request, with limits applied. `data` is the body of the matching endpoint. `queue` and `depth` come at most every
+`viewPushMs` (250 ms), `liquidity` and `alerts` once per second, and only when something other than `t` changed.
+A request that is wrong, or that the symbol cannot do (`queue`, `depth` or a size filter on NSE), gets an `error` frame and the
+subscription is **not** made, so read the capabilities first. The server holds at most 64 different views.
+
+### Large orders (M10)
+
+Event `large`: `{k, id, t, t2, side, pt, size, left, traded, pulled, state, active, from, moves, path, since, oid}`.
+One event per order, sent again under the same `id` as it changes: replace it.
+
+- `side` is the resting side. `size` = largest displayed size, `left` = displayed now, `traded` and `pulled` = totals since `t`
+  (`traded` includes what an order traded before it was large).
+- `state`: `resting`, `traded`, `pulled` (its last part was cancelled; see `traded` for the rest) or `unknown`
+  (a gap, or out of sight). `active` is true only while resting. A refilled iceberg can go from `traded` back to `resting`.
+- `from` = first price, `moves` = number of price changes, `path` = the last 20 places `[[t, pt], ...]`.
+- `since` = when the order was first seen, null when it was there before we were. `t` = when it became large.
+- An order counts from `largeMinSize` (50) displayed. Changes are gathered for `largeEmitMs` (250).
+- **NSE**: `estimate: true`, `oid`, `path` and `since` null. A level counts when it is `estLargeTimes` (5) times the middle size of the
+  levels shown on its side, and ends below half of that. It may be many orders. Traded or pulled is decided by the larger part.
+
+`GET /api/mbo/large?symbol=` → `{..., t, ready, orders:[event]}`, those resting now.
+After a server restart an old event can still say `active: true`. Trust it only if it is in this list.
+
+### Queue (M5)
+
+`GET /api/mbo/queue?symbol=&levels=10&orders=50&pt=&place=side,pt[,t]` →
+`{..., t, ready, b:[level], a:[level], place}`; level = `{pt, size, orders, complete, rows:[[oid, size, age, seenFor], ...]}`.
+
+- Rows are in feed order, front first, at most `orders` (200 at most); `size` and `orders` of the level cover all. `pt` selects one price.
+- `age` in ms is null when the order was there before we were; `seenFor` is then the least it can be. `complete: false`: the
+  feed listed only part of this queue.
+- `place`: an order placed at the back of the queue at time `t` (server receive time; default and latest: now) →
+  `{side, pt, t, ok, ahead, ordersAhead, aheadAtStart, traded, pulled, movedBack, waiting, tradedBehind, reached, complete}`.
+  `aheadAtStart = ahead + traded + pulled + movedBack + waiting`. `movedBack`: orders made larger, which lose their place (an
+  assumption about the exchange's rule). `waiting`: gone from the book, trade or cancel not yet decided (`matchMs`). `reached`: an order
+  that joined after `t` has traded, so this one would have been reached. Its own size is not modelled.
+- `{ok: false, reason}` when `t` is before the last reset or load of the book, or older than the last `queueLogMax` (50000) departures.
+
+A live request with `place` and no `t` means "now" on every frame. Send `t` to follow one order.
+
+### Size-filtered depth (M6)
+
+`GET /api/mbo/depth?symbol=&min=&max=&ticks=40` → `{..., t, ready, b:[[pt, size, orders], ...], a}`, best first. An order counts when its
+displayed size **now** is within `min..max`. `ticks` is counted from the best price of the whole book.
+
+`GET /api/mbo/depth/history?symbol=&min=&max=&from=&to=&res=1000&lo=&hi=` →
+`{..., from, to, res, min, max, recording, since, cols:[{t, b:[[pt, size], ...], a}]}`. `from` defaults to one hour before `to`.
+
+- **Not recorded all day.** Recording starts with the first live view or history request for a filter, so the first answer is empty, and is
+  dropped `depthKeepMs` (5 min) after the last use, or when the server restarts. `since` = start of the first column ever kept.
+- One column per second with the book at its end; at most `depthHistoryCols` (3600) columns, `depthTicks` (100) each side.
+  A wider `res` keeps the largest size per price. A missing column means the feed was silent: the previous one still holds.
+  `{t, gap: true}` marks a break: draw nothing until the next column.
+- At most `depthMaxFilters` (4) filters per symbol, shared by all clients; the one unused longest makes room. If all are being watched:
+  `recording: false` with a `reason`. The same limits apply separately to liquidity.
+
+### Liquidity (M7)
+
+`GET /api/mbo/liquidity?symbol=&min=&max=` → `{..., t, ready, ticks, bid, ask, imb}`. Each level or order counts with weight
+`1 - distance / ticks` from the mid price (`liqTicks` 20; NSE `estLiqTicks` 100). `imb = (bid - ask) / (bid + ask)`, -1 to 1. All null while
+one side is empty. On NSE only the few levels shown count.
+
+`GET /api/mbo/liquidity/history?symbol=&min=&max=&from=&to=` → `{..., recording, since, points:[[t, bid, ask, imb], ...]}`, one per second, at most
+`liqPoints` (7200), kept like depth history. A point of nulls is a break.
+
+### Strong levels (M11)
+
+Event `strong`: `{k, id, t, t2, side, pt, size, left, orders, oldest, usual, active, end}`, sent when a mark is made and when it ends.
+`GET /api/mbo/strong?symbol=` → `{..., t, ready, levels:[event]}`, the marks now.
+
+A price is marked when, for `strongHoldMs` (30 s) without a break, it had at least `strongMinOrders` (8) orders, the oldest seen for at
+least `strongMinAgeMs` (60 s), and at least `strongTimes` (3) times the usual size. Usual = middle size of the levels on that side within
+`strongTicks` (40). Checked every second; at most `strongMarks` (3) a side. A mark keeps its place until it fails a test.
+
+`t` = when all tests were first passed (the mark came `strongHoldMs` later), `size` = largest while followed, `left` = at `t2`, `oldest` in ms.
+`end`: `weaker`, `gone` or `unknown` (a gap), null while active. The limits are starting values, not tuned.
+
+### Alert inputs (M13)
+
+There is no alert system on the server. Icebergs (M2) and sweeps (M3) are the v1.6 live events; large orders (M10) are the live kind
+`large`. Alert once per `id` and state, because events are repeated with newer values.
+
+For pulling and stacking (M8) and absorption (M9): `GET /api/mbo/alerts?symbol=` → `{..., t, ready, windows:[1000,5000,30000], since, range, b, a}`.
+Rows are `[pt, resting, traded1, traded5, traded30, added1, pulled1, added5, pulled5, added30, pulled30]` within `flowTicks` of the touch, all from
+one moment. `b` is trades that hit bids. `range` = lowest and highest price traded in 30 s. Trades are counted from `since`,
+the first request, so a window is whole only once `t - since` is longer than it. Counting stops 5 min after the last use.
+
+### Stop runs (M4): an unproven estimate, off by default
+
+Event `stoprun`: `{k, id, t, t2, side, pt, pt2, size, orders, old, share, conf, estimate: true}`. `side` is the aggressor. `conf` never exceeds
+0.5 and is a rough score, not a measured probability.
+
+Rule: a burst of `stopMinOrders` (5) aggressors on one side, pauses up to `stopGapMs`, that were never seen resting and whose ID is lower than IDs
+given to new orders `stopAgeMs` (5 s) earlier; they must be at least half of that side's aggressors in the burst. `stopCountUnseen: 1` also
+accepts orders whose ID is not old; most market orders fit that, so it is weak evidence.
+
+**What it cannot know.** The feed never says that an order was a stop. Limit orders repriced from outside the recorded book and other
+order types that keep an old ID look the same. Stops that get a new ID when triggered are missed, as are stops
+entered less than 5 s before. All of it rests on IDs rising with time: this is measured, and below `stopMinOrdered` (0.9) the tool says nothing.
+
+Before setting `{"stopOn":1}`, run `node server/bench/mbo-stops.js recording.jsonl[.gz] --root NQ --tick 0.25`. It compares the runs found with
+shuffled labels and with recent highs and lows, and `--known` checks IDs of stops you placed yourself.

@@ -1,3 +1,10 @@
+import './ui/flow-scanner.js';
+import { installStudyPanels } from './ui/study-panels.js';
+import { setupUpgrade } from './ui/upgrade.js';
+import { EXTRA_TYPES, EXTRA_TYPE_ICONS } from './chart/types/index.js';
+import { parseInterval, isInterval } from './data/intervals/parse.js';
+import { formulaRoot, isFormula } from './data/intervals/formula.js';
+import { ALL_TFS, TRADE_TFS, tradeInterval } from './util.js';
 import { indicatorArtwork } from './ui/indicator-art.js';
 import { applyColorPreset } from './chart/color-presets.js';
 import { T, applyTheme } from './chart/theme.js';
@@ -9,15 +16,31 @@ import { icon } from './icons.js';
 import { hub, API } from './data/hub.js';
 import { chartFeedStatus, chartMarketSession, refreshChartFeedLegends } from './data/feed-status.js';
 import { applyNiftyComparisonPreset } from './data/nifty-preset.js';
-import { Chart } from './chart/chart.js';
 import { DrawToolbar } from './chart/drawings/toolbar.js';
 import { TOOL_GROUPS, toolDef } from './chart/drawings.js';
 import { Agents } from './ui/agents.js';
 import { loadRegistry, registry, registrySource, defaultInputsFor, MAX_INDICATORS, isOrderFlow } from './chart/indicators.js';
+import { mountSettings, openSettings } from './ui/indicator-settings.js';
+import { packInputs } from './chart/indicator-inputs.js';
 import { STUDIES, STUDY, studyDefaults, studyTitle, studyDescription } from './chart/studies.js';
-import { Dock } from './ui/panels.js';
+import { hhmm } from './data/nse-hours.js';
+import { AlertCenter } from './ui/alerts.js';
+import { LayoutChart, applyScreenOptions } from './ui/layouts/chart-view.js';
+import { parseLayout, layoutIcon, gridTemplate } from './ui/layouts/grid.js';
+import { PanelDock } from './ui/layouts/panel-dock.js';
+import { openPanelsMenu, renderPins } from './ui/layouts/panels-menu.js';
+import { LayoutSync } from './ui/layouts/sync.js';
+import { REGULAR_HOURS as RTH } from './ui/layouts/hours.js';
+import { goTo } from './ui/layouts/navigate.js';
+import { mountStatusTools, renderStatusTools, openGoTo } from './ui/layouts/status-tools.js';
+import { openChartMenu } from './ui/layouts/context-menu.js';
+import { openIndicatorMenu } from './ui/layouts/indicator-menu.js';
+import { openLayoutMenu, openLayoutManager, closeLayoutTab } from './ui/layouts/manager.js';
+import { repairState, openTabs, addLayout, viewState } from './ui/layouts/workspaces.js';
+import { saveScreenshot, openScreenshotMenu } from './ui/layouts/screenshot.js';
+import { openChartSettings } from './ui/chart-settings/dialog.js';
 import { openPopover, closePopover, sec, sep, item, toggleItem, openDialog, toast, initTooltips } from './ui/popover.js';
-import { Emitter, store, TFS, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtHMS, fmtPriceComma, fmtVol, fmtPrice, escapeHTML, tzOffset, isDhanSymbol } from './util.js';
+import { Emitter, store, PILL_TFS, tfLabel, tfLong, tzLabel, LOCAL_TZ, fmtHMS, fmtPriceComma, fmtVol, fmtPrice, escapeHTML, tzOffset, isDhanSymbol } from './util.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 
@@ -30,9 +53,11 @@ const CHART_TYPES = [
   { sec: 'Bars' }, { id: 'bars', label: 'Bars' },
   { sec: 'Lines' }, { id: 'line', label: 'Line' },
   { sec: 'Areas' }, { id: 'area', label: 'Area' },
+  ...EXTRA_TYPES,
 ];
 const CU = '#cc7c5e', CD = '#cecece';
 const TYPE_ICONS = {
+  ...EXTRA_TYPE_ICONS,
   candles: `<svg width="22" height="14" viewBox="0 0 22 14"><rect x="2" y="5" width="2" height="5" fill="${CD}"/><rect x="2.75" y="3" width=".5" height="9" fill="${CD}"/><rect x="7" y="6" width="2" height="3" fill="${CU}"/><rect x="7.75" y="4" width=".5" height="7" fill="${CU}"/><rect x="12" y="4" width="2" height="5" fill="${CD}"/><rect x="12.75" y="2" width=".5" height="9" fill="${CD}"/><rect x="17" y="2" width="2" height="4" fill="${CU}"/><rect x="17.75" y="1" width=".5" height="7" fill="${CU}"/></svg>`,
   hollow: `<svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke-width="1"><rect x="2.5" y="5.5" width="2" height="4" stroke="${CD}" fill="${CD}"/><rect x="7.5" y="4.5" width="2" height="4" stroke="${CU}"/><rect x="12.5" y="3.5" width="2" height="5" stroke="${CD}" fill="${CD}"/><rect x="17.5" y="2.5" width="2" height="4" stroke="${CU}"/></svg>`,
   ha: `<svg width="22" height="14" viewBox="0 0 22 14"><rect x="2" y="6" width="3" height="4" fill="${CD}"/><rect x="7" y="5" width="3" height="3" fill="${CD}"/><rect x="12" y="3" width="3" height="4" fill="${CU}"/><rect x="17" y="1" width="3" height="4" fill="${CU}"/></svg>`,
@@ -42,21 +67,14 @@ const TYPE_ICONS = {
   footprint: `<svg width="22" height="14" viewBox="0 0 22 14"><rect x="2" y="1" width="1.5" height="12" fill="${CU}"/><rect x="6" y="2" width="6" height="2" fill="${CD}" opacity=".7"/><rect x="12" y="2" width="4" height="2" fill="${CU}"/><rect x="8" y="5" width="4" height="2" fill="${CD}" opacity=".7"/><rect x="12" y="5" width="8" height="2" fill="${CU}"/><rect x="5" y="8" width="7" height="2" fill="${CD}" opacity=".7"/><rect x="12" y="8" width="3" height="2" fill="${CU}"/></svg>`,
   heatmap: '<svg width="22" height="14" viewBox="0 0 22 14"><rect x="1" y="2" width="20" height="2" fill="#35648a"/><rect x="1" y="6" width="12" height="2" fill="#37a666"/><rect x="5" y="10" width="16" height="2" fill="#481669"/><rect x="14" y="6" width="7" height="2" fill="#c9de20"/></svg>',
 };
-const LAYOUTS = [{ id: 'l1', n: 1, label: 'Single chart' }, { id: 'l2', n: 2, label: 'Two charts, side by side' }, { id: 'l2v', n: 2, label: 'Two charts, stacked' }, { id: 'l4', n: 4, label: 'Four charts' }];
-const LAYOUT_IC = {
-  l1: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/></svg>',
-  l2: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M10 1v12"/></svg>',
-  l2v: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M1 7h18"/></svg>',
-  l4: '<svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" stroke-width="1.3"><rect x=".65" y=".65" width="18.7" height="12.7" rx="1"/><path d="M10 1v12M1 7h18"/></svg>',
-};
 const TZS = [['America/New_York', 'Exchange (New York)'], ['UTC', 'UTC'], ['local', 'Local'], ['America/Chicago', 'Chicago'], ['Europe/London', 'London'], ['Asia/Kolkata', 'Kolkata']];
-const RTH = { NQ: [9 * 60 + 30, 16 * 60], GC: [8 * 60 + 20, 13 * 60 + 30] };
 
 class App extends Emitter {
   constructor() {
     super();
-    const saved = store.get('state', null);
-    this.state = saved && saved.workspaces && saved.workspaces.length ? saved : {
+    let saved = store.get('state', null);
+    saved = Array.isArray(saved?.workspaces) ? repairState(saved) : null;
+    this.state = saved?.workspaces.length ? saved : {
       workspaces: [{ id: 1, name: NSE_ONLY ? 'Nifty Futures' : 'Nasdaq', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT)] }, { id: 2, name: 'Gold', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root:'GC'})] }],
       ws: 0, tz: 'local', panels: [], magnet: false, lockDrawings: false, hideDrawings: false, stayInDrawMode: false, syncCrosshair: true, favTfs: PILL_TFS, bigAlerts: false, bigMin: {}, groupTool: {},
     };
@@ -78,7 +96,9 @@ class App extends Emitter {
     if (!this.state.niftyComparisonVersion) { applyNiftyComparisonPreset(this.state); this.save(); }
     migrateUnifiedMarkets(this.state, CHART_DEFAULT);
     migrateNseMarkets(this.state, CHART_DEFAULT, NSE_ONLY ? 'nse' : 'all');
-    const requested = cashStockId(new URLSearchParams(location.search).get('symbol')?.toUpperCase());
+    const query = new URLSearchParams(location.search), view = viewState(this.state, Number(query.get('view') || NaN));
+    if (view) { this.readOnly = true; this.saver.close(); this.state = view; } // ?view=<id>: from here on nothing is saved
+    const requested = view ? null : cashStockId(query.get('symbol')?.toUpperCase());
     const applyRequested=shouldApplyDeepLink(this.state,requested);
     this.requestedStock = applyRequested && isStockId(requested) ? requested : null;
     if (applyRequested && (NSE_ONLY ? ['NIFTY', 'NIFTY_SPOT'] : ['NQ', 'GC', 'NIFTY', 'NIFTY_SPOT']).includes(requested)) {
@@ -94,7 +114,12 @@ class App extends Emitter {
     this.syncX = null; this.syncSource = null;
     this.undo = []; this.redo = [];
     this.marketOpen = true;
+    this.sync = new LayoutSync(this);
+    this.supportsSymbol = root => !NSE_ONLY || ['NIFTY', 'NIFTY_SPOT'].includes(root) || isStockId(root);
     this.agents = new Agents(this);
+    this.alerts = new AlertCenter(this);
+    this.alerts.book.on('change', () => this.alertsChanged());
+    this.alerts.sound.on('state', () => this.renderSoundState());
   }
   get ws() { return this.state.workspaces[this.state.ws] || this.state.workspaces[0]; }
   get tz() { return this.state.tz === 'local' ? LOCAL_TZ : this.state.tz; }
@@ -102,8 +127,11 @@ class App extends Emitter {
 
   async start() {
     initTooltips();
+    document.documentElement.classList.toggle('light-mode', !!this.state.lightMode);
     this.buildTopbar(); this.buildTicker(); this.buildDrawbar(); this.buildStatus();
-    this.dock = new Dock(this, $('#dock'));
+    setupUpgrade(this);
+    this.dock = new PanelDock(this, $('#dock'));
+    if (this.readOnly) this.markReadOnly();
     // Symbols come from the localStorage cache or the inline prefetch. The indicator library (17 modules) only blocks
     // the first draw when a chart on this workspace uses it; otherwise it loads once the first candles are up.
     const needsLib = !!this.requestedStock || this.ws.charts.some(c => c && c.indicators && c.indicators.length);
@@ -111,7 +139,9 @@ class App extends Emitter {
 
     for (const [root, min] of Object.entries(this.state.bigMin || {})) hub.sym(root).setBigMin(min);
     await this.agents.initialize();
+    installStudyPanels(this);
     this.mountCharts();
+    this.alerts.start(); this.renderSoundState();
     if (this.requestedStock) { const requested = this.requestedStock; this.requestedStock = null; await this.openStock(requested, true); }
     this.save();
     if (!needsLib) { // after the first candles (or 2.5 s), when the connections are free
@@ -157,8 +187,10 @@ class App extends Emitter {
     for (const c of this.charts) c.destroy();
     this.charts = [];
     const host = $('#charts');
-    host.className = 'charts ' + this.ws.layout;
-    const n = LAYOUTS.find(l => l.id === this.ws.layout).n;
+    delete this.ws.closed;
+    const n = parseLayout(this.ws.layout).n;
+    host.className = 'charts' + (n === 1 ? ' l1' : n > 8 ? ' small dense' : n > 4 ? ' small' : '');
+    host.style.gridTemplate = gridTemplate(this.ws.layout);
     while (this.ws.charts.length < n) this.ws.charts.push(createChartSettings(CHART_DEFAULT,EXTRA_CHARTS[(this.ws.charts.length - 1) % EXTRA_CHARTS.length]));
     for (let i = 0; i < n; i++) {
       const saved = this.ws.charts[i] || {};
@@ -170,18 +202,20 @@ class App extends Emitter {
         s.heatv = 2;
       }
       s.studyInputs = s.studyInputs || {}; s.studyHidden = s.studyHidden || {};
-      const ch = new Chart(host, s, this);
+      const ch = new LayoutChart(host, s, this);
       ch.index = i;
-      this.charts.push(ch);
+      this.charts.push(ch); this.sync.attach(ch);
       this.decorateChart(ch);
-      ch.on('settings', () => { this.save(); if (ch === this.active) { this.syncActiveUrl();this.renderTicker(); } this.decorateChart(ch); });
+      ch.on('settings', () => { this.alerts.level3.sync(); this.save(); if (ch === this.active) { this.syncActiveUrl();this.renderTicker(); } this.decorateChart(ch); });
       ch.on('live', () => { if (ch === this.active) this.tickerDirty(); });
       ch.on('data', () => { if (ch === this.active) this.renderTicker(); });
     }
     this.setActive(this.charts[Math.min(this.ws.active || 0, n - 1)], true);
+    this.alerts.level3.sync();
     this.renderTabs();
   }
   decorateChart(ch) {
+    applyScreenOptions(ch);
     let ctl = ch.el.querySelector('.axis-ctrls');
     if (!ctl) {
       ctl = document.createElement('div'); ctl.className = 'axis-ctrls';
@@ -193,6 +227,8 @@ class App extends Emitter {
         this.decorateChart(ch);
       });
       ch.el.append(ctl);
+      // capture: the chart's own handler cancels an unfinished drawing, and that right-click should not open a menu
+      ch.el.addEventListener('contextmenu', e => { if (e.target === ch.over && this.tool === 'cursor' && !this.zoomMode && !ch.drawings.creating) { this.setActive(ch); openChartMenu(this, ch, e); } }, true);
       // floating nav toolbar (spec §14)
       const nav = document.createElement('div'); nav.className = 'nav-bar';
       nav.innerHTML = `<div class="grp"><button class="chart-btn" data-n="out" aria-label="Zoom out" data-tip="Zoom out">${icon('minus', 14, 1.5)}</button><button class="chart-btn" data-n="in" aria-label="Zoom in" data-tip="Zoom in">${icon('plus', 14, 1.5)}</button></div>
@@ -214,7 +250,7 @@ class App extends Emitter {
       ex.onclick = () => this.toggleMaximize(ch);
       ch.el.append(ex); ch.expandBtn = ex;
     }
-    ch.expandBtn.classList.toggle('hidden', this.ws.layout === 'l1');
+    ch.expandBtn.classList.toggle('hidden', this.charts.length < 2 && parseLayout(this.ws.layout).n < 2);
     ch.expandBtn.innerHTML = icon($('#charts').classList.contains('maxed') ? 'minimize-2' : 'maximize-2', 12, 1.5);
     ctl.querySelector('[data-k=auto]').classList.toggle('on', !!(ch.panes[0] && ch.panes[0].auto));
     ctl.querySelector('[data-k=log]').classList.toggle('on', !!ch.s.log);
@@ -263,12 +299,7 @@ class App extends Emitter {
     for (const c of this.charts) if (c !== src) c.invalidateOverlay();
   }
   setLayout(id) { this.ws.layout = id; $('#charts').classList.remove('maxed'); this.save(); this.mountCharts(); }
-  focusTime(t) {
-    const ch = this.active; if (!ch) return;
-    const i = ch.idxAtTime(t);
-    ch.ro = i - (ch.bars.length - 1) + ch.plotW / ch.spacing / 2;
-    ch.clampView(); ch.invalidate();
-  }
+  focusTime(t) { if (this.active) goTo(this.active, { kind: 'date', t }); }
   syncActiveUrl() {
     if(this.requestedStock || !this.active)return;
     if(new URLSearchParams(location.search).get('symbol')!==this.active.s.root)history.replaceState(history.state,'',chartSettingsUrl(location.href,this.active.s.root));
@@ -287,7 +318,7 @@ class App extends Emitter {
     if(!target)return;
     target.s.studyInputs={...target.s.studyInputs,bubbles:{...target.studyIn('bubbles'),min}};
     this.syncBigTradeThresholds();this.save();target.legend.render();target.invalidate();
-    for(const id of ['big','tape'])this.dock?.get(id)?.schedule();
+    for(const id of ['big','tape','alerts'])this.dock?.get(id)?.schedule();
   }
   // Drawing history retains the chart slot and symbol even across workspace remounts.
   recordDrawing(ch, before, after, root = ch.s.root) {
@@ -322,27 +353,28 @@ class App extends Emitter {
       <button class="tb-layouts" data-tip="Layouts" aria-label="Layouts"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="4"/><path d="M8 21h8"/></svg>${icon('chevron-down', 14, 2)}</button>
       <div class="tabs" role="tablist" aria-label="Workspaces"></div>
       <div class="tb-right">
-        <button class="tb-icon" data-act="shot" data-tip="Save a screenshot of the charts" aria-label="Screenshot">${icon('camera', 14, 1.5)}</button>
-        <button class="tb-icon" data-act="settings" data-tip="Settings" aria-label="Settings">${icon('settings', 14, 1.5)}</button>
+        <button class="tb-icon" data-act="shot" data-tip="Screenshot" aria-label="Screenshot">${icon('camera', 14, 1.5)}</button>
+        <button class="tb-icon" data-act="settings" data-tip="Chart settings" aria-label="Chart settings">${icon('settings', 14, 1.5)}</button>
         <button class="tb-icon" data-act="status" data-tip="Server status" aria-label="Server status">${icon('activity', 14, 1.5)}</button>
         <span class="tb-vsep"></span>
         <button class="avatar" data-act="menu" aria-label="Menu">G</button>
       </div>`;
-    el.querySelector('.tb-layouts').onclick = e => this.openLayoutMenu(e.currentTarget);
+    el.querySelector('.tb-layouts').onclick = () => openLayoutManager(this);
     el.querySelector('.brand').onclick = e => e.preventDefault();
-    el.querySelector('[data-act=shot]').onclick = () => this.screenshot();
+    el.querySelector('[data-act=shot]').onclick = () => openScreenshotMenu(this, el.querySelector('[data-act=shot]'));
     el.querySelector('[data-act=status]').onclick = () => this.openStatusDialog();
-    el.querySelector('[data-act=settings]').onclick = e => this.openAppMenu(e.currentTarget);
+    el.querySelector('[data-act=settings]').onclick = () => this.openChartSettings();
     el.querySelector('[data-act=menu]').onclick = e => this.openAppMenu(e.currentTarget);
   }
   renderTabs() {
     const tabs = $('#topbar .tabs');
-    tabs.innerHTML = this.state.workspaces.map((w, i) => {
+    const open = openTabs(this.state);
+    tabs.innerHTML = open.map(({ w, i }) => {
       const root = (w.charts[0] && w.charts[0].root) || CHART_DEFAULT.root;
       return `<div class="tab${i === this.state.ws ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${i === this.state.ws}" data-i="${i}" title="Double-click to rename">
         <span class="tab-ic ${root.toLowerCase()}">${escapeHTML(root === 'NIFTY_SPOT' ? 'NIFTY' : root.replace(/^EQ:/, ''))}</span>
         <span class="tab-name">${escapeHTML(w.name)}</span>
-        ${this.state.workspaces.length > 1 ? `<button class="tab-x" data-x="${i}" aria-label="Close workspace">${icon('x', 12, 1.8)}</button>` : ''}
+        ${w.pinned ? `<span class="tab-pin" title="Pinned">${icon('pin', 11, 1.8)}</span>` : open.length > 1 ? `<button class="tab-x" data-x="${i}" aria-label="Close tab">${icon('x', 12, 1.8)}</button>` : ''}
       </div>`;
     }).join('') + `<span class="tab-sep"></span><button class="tab-add" data-tip="New workspace" aria-label="New workspace">${icon('plus', 16, 1.8)}</button>`;
     tabs.querySelectorAll('.tab').forEach(t => {
@@ -353,20 +385,16 @@ class App extends Emitter {
     });
     tabs.querySelectorAll('.tab-x').forEach(b => b.onclick = e => {
       e.stopPropagation();
-      const i = +b.dataset.x;
-      this.state.workspaces.splice(i, 1);
-      if (this.state.ws >= this.state.workspaces.length) this.state.ws = this.state.workspaces.length - 1;
-      else if (this.state.ws > i) this.state.ws--;
-      this.save(); this.mountCharts();
+      closeLayoutTab(this, +b.dataset.x);
     });
-    tabs.querySelector('.tab-add').onclick = () => {
-      const id = Math.max(0, ...this.state.workspaces.map(w => w.id)) + 1;
-      const root = this.active ? this.active.s.root : 'NQ';
-      this.state.workspaces.push({ id, name: 'Workspace ' + id, layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root})] });
-      this.state.ws = this.state.workspaces.length - 1; this.save(); this.mountCharts();
-    };
+    tabs.querySelector('.tab-add').onclick = () => this.newLayout();
+  }
+  newLayout() {
+    addLayout(this.state, { name: 'Workspace', layout: 'l1', active: 0, charts: [createChartSettings(CHART_DEFAULT,{root:this.active ? this.active.s.root : CHART_DEFAULT.root})] });
+    this.ws.name = 'Workspace ' + this.ws.id; this.save(); this.mountCharts();
   }
   renameTab(t, i) {
+    if (this.readOnly) return;
     const nameEl = t.querySelector('.tab-name');
     const inp = document.createElement('input'); inp.value = this.state.workspaces[i].name; inp.setAttribute('aria-label', 'Workspace name');
     nameEl.replaceWith(inp); inp.focus(); inp.select();
@@ -396,14 +424,14 @@ class App extends Emitter {
         <button class="tk-ibtn" data-k="bubbles" data-tip="Big trade bubbles" aria-label="Big trade bubbles">${icon('circle-dot', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="book" data-tip="Orderbook" aria-label="Orderbook">${icon('book-open', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="tape" data-tip="Tape" aria-label="Tape">${icon('scroll-text', 13, 1.8)}</button>
-        <button class="tk-ibtn" data-k="alerts" data-tip="Big trade alerts" aria-label="Big trade alerts">${icon('bell', 13, 1.8)}</button>
+        <button class="tk-ibtn" data-k="alerts" data-tip="Alerts" data-kbd="⌥A" aria-label="Alerts">${icon('bell', 13, 1.8)}</button>
         <button class="tk-ibtn" data-k="cvd" data-tip="CVD pane" aria-label="CVD pane">${icon('activity', 12, 1.6)}</button>
-        <button class="tk-btn" data-k="watchlist" aria-label="F&O Watchlist">Watchlist</button><button class="tk-btn" data-k="panels">${icon('panels-top-left', 12, 1.5)}<span class="lbl">Panels</span><i class="tk-dot hidden"></i></button>
+        <span class="tk-pins"></span><button class="tk-btn" data-k="watchlist" aria-label="F&O Watchlist">Watchlist</button><button class="tk-btn" data-k="panels">${icon('panels-top-left', 12, 1.5)}<span class="lbl">Panels</span><i class="tk-dot hidden"></i></button>
       </div>`;
     el.querySelector('.tk-search').onclick = () => this.openSymbolDialog();
     el.querySelector('.tk-symbol').onclick = () => this.openSymbolDialog();
     el.querySelector('[data-k=type]').onclick = e => this.openTypeMenu(e.currentTarget);
-    el.querySelector('[data-k=layout]').onclick = e => this.openLayoutMenu(e.currentTarget);
+    el.querySelector('[data-k=layout]').onclick = e => openLayoutMenu(this, e.currentTarget);
     el.querySelector('[data-k=ind]').onclick = () => this.openIndicatorsDialog();
     el.querySelector('[data-k=opt]').onclick = e => this.openOptionsMenu(e.currentTarget);
     el.querySelector('[data-k=watchlist]').onclick = () => this.togglePanel('watchlist');
@@ -413,7 +441,7 @@ class App extends Emitter {
     el.querySelector('[data-k=cvd]').onclick = () => this.active && this.active.setStudy('cvd', !this.active.studyVis('cvd'));
     el.querySelector('[data-k=book]').onclick = () => this.togglePanel('book');
     el.querySelector('[data-k=tape]').onclick = () => this.togglePanel('tape');
-    el.querySelector('[data-k=alerts]').onclick = () => { this.state.bigAlerts = !this.state.bigAlerts; this.save(); this.renderTicker(); toast(this.state.bigAlerts ? 'Big trade alerts <b>on</b>' : 'Big trade alerts <b>off</b>', 1800); };
+    el.querySelector('[data-k=alerts]').onclick = () => this.togglePanel('alerts');
     this.bigTradeOffs = new Map();
     const listen = () => { for (const root of hub.symbols.keys()) if (!this.bigTradeOffs.has(root)) this.bigTradeOffs.set(root, hub.sym(root).on('bigtrade', row => this.onBigTrade(root, row))); };
     listen(); hub.on('symbols', listen);
@@ -426,28 +454,29 @@ class App extends Emitter {
     el.querySelector('.tk-symbol .sym').textContent = (s.root === 'NIFTY_SPOT' ? 'NIFTY' : meta.kind === 'EQ' ? (meta.underlying || s.root.slice(3)) : s.root) + (isStockId(s.root) || meta.kind === 'INDEX' ? '' : '1!');
     el.querySelector('.tk-vol .lbl').textContent = isDhanSymbol(s.root) ? (s.root === 'NIFTY' ? 'SESSION QTY ÷10' : 'SESSION VOLUME') : '24H VOLUME';
     const favs = this.state.favTfs || PILL_TFS;
-    const pills = [...favs]; if (!pills.includes(s.tf)) pills.push(s.tf);
+    const pills = favs.filter(isInterval); if (!pills.includes(s.tf)) pills.push(s.tf);
     pills.sort((a, b) => a - b);
     const pg = el.querySelector('.pills');
     const prevGl = pg.querySelector('.pill-glider');
     const from = prevGl ? { l: prevGl.style.left, w: prevGl.style.width } : null;
     pg.innerHTML = '<span class="pill-glider"></span>' + pills.map(tf => `<button class="pill${tf === s.tf ? ' active' : ''}" data-tf="${tf}" aria-pressed="${tf === s.tf}" data-tip="${tfLong(tf)}">${tfLabel(tf)}</button>`).join('') + `<button class="pill chev" aria-label="All intervals">${icon('chevron-down', 12, 2)}</button>`;
-    pg.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => ch.setTf(+b.dataset.tf));
+    pg.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => this.changeInterval(ch, tradeInterval(b.dataset.tf) ? b.dataset.tf : Number(b.dataset.tf)));
     pg.querySelector('.chev').onclick = e => this.openTfMenu(e.currentTarget, ch);
     const act = pg.querySelector('.pill.active'), gl = pg.querySelector('.pill-glider');
     if (from && from.l) { gl.style.transition = 'none'; gl.style.left = from.l; gl.style.width = from.w; void gl.offsetWidth; gl.style.transition = ''; }
     if (act) { gl.style.left = act.offsetLeft + 'px'; gl.style.width = act.offsetWidth + 'px'; } else gl.style.width = '0';
     el.querySelector('[data-k=type] .ti').innerHTML = TYPE_ICONS[s.type] || TYPE_ICONS.candles;
-    el.querySelector('[data-k=layout] .li').innerHTML = LAYOUT_IC[this.ws.layout];
+    el.querySelector('[data-k=layout] .li').innerHTML = layoutIcon(this.ws.layout);
     el.querySelector('[data-k=ind] .cnt').innerHTML = `<b>${ch.inds.counted()}</b>/${MAX_INDICATORS}`;
     el.querySelector('[data-k=heat]').classList.toggle('on', ch.studyVis('heatmap') || s.type === 'heatmap');
     el.querySelector('[data-k=bubbles]').classList.toggle('on', ch.studyVis('bubbles'));
     el.querySelector('[data-k=cvd]').classList.toggle('on', ch.studyVis('cvd'));
     el.querySelector('[data-k=book]').classList.toggle('on', this.state.panels.includes('book'));
     el.querySelector('[data-k=tape]').classList.toggle('on', this.state.panels.includes('tape'));
-    el.querySelector('[data-k=alerts]').classList.toggle('on', !!this.state.bigAlerts);
-    el.querySelector('[data-k=panels]').classList.toggle('on', this.state.panels.length > 0);
-    const folded = this.state.panels.length > 0;
+    el.querySelector('[data-k=alerts]').classList.toggle('on', this.alerts.inUse);
+    el.querySelector('[data-k=panels]').classList.toggle('on', this.dock.known(this.state.panels).length > 0);
+    const folded = this.dock.known(this.state.panels).length > 0;
+    renderPins(this); renderStatusTools(this);
     $('#app').classList.toggle('folded', folded);
     el.querySelector('.tk-dot').classList.toggle('hidden', !folded);
     this.renderTickerPrice();
@@ -518,6 +547,7 @@ class App extends Emitter {
         <span class="sb-src">Rithmic · CME</span>
       </div>
       <div class="sb-right">
+        <button class="sb-btn sb-sound hidden" data-k="sound" aria-label="Click to enable sound" data-tip="The browser blocks alert sounds until you click">${icon('bell', 15, 1.6)}<span>Click to enable sound</span></button>
         <span class="sb-item" data-k="feed"><span class="dot idle"></span><span class="t">Connecting</span></span>
         <span class="sb-sep sb-hide-sm"></span>
         <span class="sb-item sb-hide-sm" data-k="event"></span>
@@ -528,8 +558,10 @@ class App extends Emitter {
         <span class="sb-item" data-k="lat" data-tip="Round trip to the Gravity server"><span class="dot idle"></span><span class="t num">—</span></span>
       </div>`;
     const sb = $('#statusbar');
+    mountStatusTools(this, sb.querySelector('.sb-left'));
     sb.querySelector('[data-open-agents]').onclick = () => this.agents.open();
     this.agents.updateBadge();
+    sb.querySelector('[data-k=sound]').onclick = () => this.alerts.sound.unlock();
     sb.querySelector('[data-k=undo]').onclick = () => this.undoDrawing();
     sb.querySelector('[data-k=redo]').onclick = () => this.redoDrawing();
     const tz = sb.querySelector('[data-k=tz]');
@@ -565,11 +597,11 @@ class App extends Emitter {
       const market = chartMarketSession(this.active, hub, { now });
       const mins = market.minute;
       this.marketOpen = market.open;
-      sb.querySelector('[data-k=sess]').textContent = this.marketOpen ? `NSE closes ${Math.floor((930 - mins) / 60)}h ${(930 - mins) % 60}m` : market.holiday ? 'Market holiday' : 'NSE closed';
+      sb.querySelector('[data-k=sess]').textContent = this.marketOpen ? `NSE closes ${Math.floor((market.closeMinute - mins) / 60)}h ${(market.closeMinute - mins) % 60}m` : market.holiday ? 'Market holiday' : 'NSE closed';
       const ev = sb.querySelector('[data-k=event]');
       const symbols = hub.status?.symbols;
       const ds = (Array.isArray(symbols) ? symbols : Object.values(symbols || {})).find(s => s.symbol === this.active?.sym.meta.symbol) || hub.watchlist.get(this.active?.s.root);
-      ev.textContent = `09:15–15:30 IST${ds?.oi != null ? ' · OI ' + fmtVol(ds.oi) + ' units' : ''}`; ev.classList.remove('hidden');
+      ev.textContent = `${hhmm(market.openMinute)}–${hhmm(market.closeMinute)} IST${ds?.oi != null ? ' · OI ' + fmtVol(ds.oi) + ' units' : ''}`; ev.classList.remove('hidden');
       this.renderStatus(); for (const c of this.charts) if (c.s.countdown !== false) c.invalidate();
       return;
     }
@@ -578,10 +610,12 @@ class App extends Emitter {
     const mins = et.getUTCHours() * 60 + et.getUTCMinutes() + et.getUTCSeconds() / 60, dow = et.getUTCDay();
     const weekend = dow === 6 || (dow === 0 && mins < 18 * 60) || (dow === 5 && mins >= 17 * 60);
     const maint = mins >= 17 * 60 && mins < 18 * 60;
-    this.marketOpen = !weekend && !maint;
+    const cme = chartMarketSession(this.active, hub, { now });
+    this.marketOpen = cme.open;
     const fmtD = m => { m = Math.max(0, Math.round(m)); return m >= 60 ? Math.floor(m / 60) + 'h' + (m % 60 && m < 600 ? ' ' + (m % 60) + 'm' : '') : m + 'm'; };
     let txt;
     if (weekend) txt = 'CME closed';
+    else if (cme.holiday) txt = 'CME holiday';
     else if (maint) txt = `CME opens ${fmtD(18 * 60 - mins)}`;
     else txt = `NY closes ${fmtD(mins < 17 * 60 ? 17 * 60 - mins : 17 * 60 + 1440 - mins)}`;
     const root = this.active ? this.active.s.root : 'NQ';
@@ -601,11 +635,28 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- menus (§12)
+  changeInterval(ch, tf) {
+    if (!isInterval(tf)) return;
+    if (isFormula(ch.s.root) && tradeInterval(tf)) return toast('Formula charts need a time interval.');
+    ch.setTf(tf);
+  }
   openTfMenu(anchor, ch) {
     const collapsed = this.state.tfCollapsed || {};
     openPopover(anchor, (el, close) => {
-      el.style.width = '190px';
-      const groups = [['Seconds', TFS.filter(t => t < 60)], ['Minutes', TFS.filter(t => t >= 60 && t < 3600)], ['Hours', TFS.filter(t => t >= 3600 && t < 86400)], ['Days', TFS.filter(t => t >= 86400)]];
+      el.style.width = '224px';
+      const form = document.createElement('form');
+      form.className = 'custom-interval';
+      form.innerHTML = '<input aria-label="Custom interval" placeholder="45m, 2W, 100T, 10R" maxlength="24" required><button>Apply</button>';
+      const input = form.querySelector('input');
+      input.oninput = () => input.setCustomValidity('');
+      form.onsubmit = e => {
+        e.preventDefault();
+        const { tf, error } = parseInterval(input.value);
+        if (error) { input.setCustomValidity(error); input.reportValidity(); return; }
+        this.changeInterval(ch, tf); close();
+      };
+      el.append(form);
+      const groups = [['Seconds', ALL_TFS.filter(t => t < 60)], ['Minutes', ALL_TFS.filter(t => t >= 60 && t < 3600)], ['Hours', ALL_TFS.filter(t => t >= 3600 && t < 86400)], ['Days and longer', ALL_TFS.filter(t => t >= 86400)], ['Ticks and range', TRADE_TFS]];
       groups.forEach(([name, list], gi) => {
         if (gi) sep(el);
         const h = sec(el, name);
@@ -625,7 +676,7 @@ class App extends Emitter {
               this.renderTicker();
               return;
             }
-            ch.setTf(tf); close();
+            this.changeInterval(ch, tf); close();
           } });
         }
       });
@@ -642,15 +693,6 @@ class App extends Emitter {
       const n = document.createElement('div'); n.className = 'menu-note';
       n.textContent = 'Footprint needs about 60 px per bar. Zoom in with the wheel; zoomed out it shows candles.';
       el.append(n);
-    });
-  }
-  openLayoutMenu(anchor) {
-    openPopover(anchor, (el, close) => {
-      el.style.width = '240px';
-      sec(el, 'Layout');
-      for (const l of LAYOUTS) item(el, { label: l.label, ic: `<span class="mi-glyph">${LAYOUT_IC[l.id]}</span>`, sel: this.ws.layout === l.id, check: this.ws.layout === l.id, onClick: () => { close(); this.setLayout(l.id); } });
-      sep(el);
-      toggleItem(el, { label: 'Sync crosshair', on: this.state.syncCrosshair !== false, onChange: v => { this.state.syncCrosshair = v; this.save(); } });
     });
   }
   openOptionsMenu(anchor) {
@@ -672,29 +714,8 @@ class App extends Emitter {
       toggleItem(el, { label: 'Log scale', ic: g('spline'), on: !!ch.s.log, onChange: v => { ch.setOpt('log', v); this.decorateChart(ch); } });
     }, { align: 'right' });
   }
-  openPanelsMenu(anchor) {
-    const ch = this.active;
-    openPopover(anchor, (el, close) => {
-      el.classList.add('panels');
-      const grid = document.createElement('div'); grid.className = 'menu-grid'; el.append(grid);
-      const col1 = document.createElement('div'), col2 = document.createElement('div'); grid.append(col1, col2);
-      const g = n => `<span class="mi-glyph">${icon(n, 16, 1.6)}</span>`;
-      const book = this.dock.get('book');
-      sec(col1, 'Order flow');
-      item(col1, { label: 'Orderbook', ic: g('book-open'), sel: !!book && book.mode === 'book', onClick: () => { this.openPanel('book', 'book'); close(); } });
-      item(col1, { label: 'DOM ladder', ic: g('rows-3'), sel: !!book && book.mode === 'dom', onClick: () => { this.openPanel('book', 'dom'); close(); } });
-      item(col1, { label: 'F&O Watchlist', ic: g('list'), sel: this.state.panels.includes('watchlist'), onClick: () => { this.togglePanel('watchlist'); close(); } });
-      item(col1, { label: 'Tape', ic: g('scroll-text'), sel: this.state.panels.includes('tape'), onClick: () => { this.togglePanel('tape'); close(); } });
-      item(col1, { label: 'Big trades', ic: g('zap'), sel: this.state.panels.includes('big'), onClick: () => { this.togglePanel('big'); close(); } });
-      sec(col2, 'Tools');
-      item(col2, { label: 'Heatmap', ic: g('flame'), sel: ch.studyVis('heatmap'), kbd: ['⌥', '⇧', 'H'], onClick: () => { ch.setStudy('heatmap', !ch.studyVis('heatmap')); this.renderTicker(); close(); } });
-      item(col2, { label: 'Volume Footprint', ic: g('layers'), sel: ch.studyVis('footprint'), kbd: ['⌥', '⇧', 'F'], onClick: () => { ch.setStudy('footprint', !ch.studyVis('footprint')); this.renderTicker(); close(); } });
-      sec(col2, 'Yours');
-      item(col2, { label: 'Big trade alerts', ic: g('bell'), sel: !!this.state.bigAlerts, onClick: () => { this.state.bigAlerts = !this.state.bigAlerts; this.save(); this.renderTicker(); close(); } });
-      sep(el);
-      item(el, { label: 'Hide panels', ic: g('panels-top-left'), disabled: !this.state.panels.length, onClick: () => { this.state.panels = []; this.save(); this.dock.sync([], ch.s.root); this.renderTicker(); this.resizeAll(); close(); } });
-    }, { align: 'right' });
-  }
+  openPanelsMenu(anchor) { openPanelsMenu(this, anchor); }
+  hidePanels() { for (const id of this.dock.known(this.state.panels)) this.togglePanel(id, false); }
   openPanel(id, mode) {
     if (!this.state.panels.includes(id)) this.togglePanel(id, true);
     const p = this.dock.get(id); if (p && mode && p.setMode) p.setMode(mode);
@@ -714,15 +735,24 @@ class App extends Emitter {
       sec(el, 'Time zone');
       for (const [id, name] of TZS) {
         const tz = id === 'local' ? LOCAL_TZ : id;
-        item(el, { html: `${name} <span style="color:var(--text-faint)">${id === 'UTC' ? 'UTC' : tzLabel(tz)}</span>`, sel: this.state.tz === id, check: this.state.tz === id, onClick: () => { this.state.tz = id; this.save(); this.tick1s(); for (const c of this.charts) c.invalidate(); close(); } });
+        item(el, { html: `${name} <span style="color:var(--text-faint)">${id === 'UTC' ? 'UTC' : tzLabel(tz)}</span>`, sel: this.state.tz === id, check: this.state.tz === id, onClick: () => { this.setTz(id); close(); } });
       }
     }, { align: 'right' });
+  }
+  setTz(id) { this.state.tz = id; this.save(); this.tick1s(); for (const c of this.charts) c.invalidate(); }
+  setLightMode(on) { this.state.lightMode = on; this.save(); document.documentElement.classList.toggle('light-mode', on); this.resizeAll(); }
+  openChartSettings(tab) { if (this.active) openChartSettings(this, TZS, tab); }
+  refreshCharts() { for (const c of this.charts) this.decorateChart(c); this.renderTicker(); }
+  markReadOnly() {
+    this.lockDrawings = true; $('#app').classList.add('read-only');
+    const note = document.createElement('div'); note.className = 'view-note'; note.innerHTML = '<span>Read-only view. Changes are not saved.</span><a href="/">Open Gravity</a>';
+    $('#topbar .tabs').after(note);
   }
   setTheme(theme) {
     this.state.theme = applyTheme(theme);
     this.save();
     for (const panel of this.dock?.panels?.values?.() || []) panel.render?.();
-    for (const chart of this.charts) { chart.invalidate(); chart.legend.render(); }
+    for (const chart of this.charts) { chart.inds.syncTheme(); chart.invalidate(); chart.legend.render(); }
   }
   setColorPreset(value) {
     this.state.colorPreset=applyColorPreset(value);
@@ -755,7 +785,7 @@ class App extends Emitter {
       d.style.width = 'min(640px, calc(100vw - 32px))';
       const cur = this.active.s.root;
       d.innerHTML = `<div class="seg" role="tablist"><button class="active" role="tab">All</button><button role="tab">Indices & futures</button><button role="tab">Cash stocks</button></div>
-        <label class="search-card">${icon('search', 20, 1.8)}<span style="font-size:11px;color:var(--text-warm-sub);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:2px 9px;font-weight:600;white-space:nowrap">${escapeHTML(cur.replace('EQ:', '').replace('NIFTY_SPOT','Nifty Index'))}</span><input type="text" placeholder="Search symbol or company" value="${escapeHTML(initial)}" aria-label="Search symbols"></label>
+        <label class="search-card">${icon('search', 20, 1.8)}<span style="font-size:11px;color:var(--text-warm-sub);border:1px solid rgba(255,255,255,.22);border-radius:999px;padding:2px 9px;font-weight:600;white-space:nowrap">${escapeHTML(cur.replace('EQ:', '').replace('NIFTY_SPOT','Nifty Index'))}</span><input type="text" placeholder="Search symbols or type =NQ/GC" value="${escapeHTML(initial)}" aria-label="Search symbols"></label>
         <div class="list-card" role="listbox"><div class="rows"></div><div class="foot-hints"><span><span class="kbdh">↑↓</span> Navigate</span><span><span class="kbdh">↵</span> Open</span><span><span class="kbdh">ESC</span> Close</span></div></div>`;
       const inp = d.querySelector('input'), body = d.querySelector('.rows');
       let kb = 0, rows = [], market = 'All';
@@ -764,6 +794,19 @@ class App extends Emitter {
         const q = inp.value.trim().toUpperCase();
         const metas = [...hub.symbols.values()];
         if (!metas.length) metas.push({ root: 'NQ', symbol: 'NQ', name: 'E-mini Nasdaq-100', exchange: 'CME', decimals: 2 }, { root: 'GC', symbol: 'GC', name: 'Gold', exchange: 'COMEX', decimals: 1 });
+        if (q.startsWith('=') || (/[+*/-]/.test(q) && !metas.some(m => m.root === q || m.symbol === q))) {
+          try {
+            const root = formulaRoot(q, metas.map(m => m.root));
+            if (tradeInterval(this.active.s.tf)) throw new Error('Select a time interval before opening a formula.');
+            rows = [{ root }]; kb = 0;
+            body.innerHTML = '<div class="sym-row kb" role="option" aria-selected="true"></div>';
+            body.firstChild.textContent = 'Formula · ' + root.slice(1);
+            body.firstChild.onclick = () => pick(root);
+            return;
+          } catch (error) {
+            if (q.startsWith('=')) { rows = []; body.textContent = error.message; return; }
+          }
+        }
         rows = metas.filter(m => m.kind !== 'FUT' && !m.root.startsWith('FUT:') && (market === 'All' || (market === 'Cash stocks' ? m.kind === 'EQ' : m.kind !== 'EQ')) && (!q || m.root.includes(q) || (m.symbol || '').includes(q) || (m.name || '').toUpperCase().includes(q))).slice(0, 30);
         kb = Math.min(kb, Math.max(0, rows.length - 1));
         body.innerHTML = rows.map((m, i) => {
@@ -801,15 +844,15 @@ class App extends Emitter {
     x.strokeStyle = v[v.length - 1] >= v[0] ? T.up : T.down; x.lineWidth = 3; x.lineJoin = 'round';
     x.beginPath(); v.forEach((p, i) => { const xx = i / (v.length - 1) * (W - 4) + 2, yy = H - 4 - (p - lo) / (hi - lo || 1) * (H - 8); i ? x.lineTo(xx, yy) : x.moveTo(xx, yy); }); x.stroke();
   }
-  async openIndicatorsDialog(opts = {}) {
+  async openIndicatorsDialog() {
     if (registrySource() === 'loading') await loadRegistry();
     const ch = this.active;
-    let tab = 'All', detail = opts.detail || null;
+    let tab = 'All', detail = null;
     openDialog((d, close) => {
       const defs = Object.values(registry());
       const groups = ['Order Flow', ...[...new Set(defs.map(x => x.group || 'Other'))].filter(g => g !== 'Order Flow')];
       d.innerHTML = `<div class="seg" role="tablist"></div>
-        <label class="search-card">${icon('search', 20, 1.8)}<input type="text" placeholder="Search indicators" aria-label="Search indicators"><span class="kbdh">⌘ K</span><span class="slots">${icon('layers', 14, 1.6)}<span class="cnt"></span></span></label>
+        <label class="search-card">${icon('search', 20, 1.8)}<input type="text" placeholder="Search indicators" aria-label="Search indicators"><span class="kbdh">⌘ I</span><span class="slots">${icon('layers', 14, 1.6)}<span class="cnt"></span></span></label>
         <div class="list-card"></div>`;
       const seg = d.querySelector('.seg'), inp = d.querySelector('input'), card = d.querySelector('.list-card'), cnt = d.querySelector('.cnt');
       const added = id => ch.inds.list.filter(i => i.id === id);
@@ -849,60 +892,53 @@ class App extends Emitter {
         card.querySelectorAll('[data-srm]').forEach(b => b.onclick = e => { e.stopPropagation(); ch.setStudy(b.dataset.srm, false); this.renderTicker(); render(); });
         card.querySelectorAll('.ind-row').forEach(r => { r.onclick = e => { if (e.target.closest('button')) return; detail = r.dataset.sid ? { study: r.dataset.sid } : { id: r.dataset.id }; render(); }; r.onkeydown = e => { if (e.key === 'Enter') r.click(); }; });
       };
-      const renderStudyDetail = id => {
-        const st = STUDY[id], on = ch.studyOn(id);
-        const vals = ch.studyIn(id);
-        if (id === 'bubbles') vals.min = ch.studyIn('bubbles').min;
-        card.innerHTML = `<button class="back-pill">${icon('chevron-left', 16, 2)} Back</button>
-          ${indicatorArtwork(st, { detail: true })}
-          <div class="detail-title">${escapeHTML(studyTitle(st, ch.s.root))}</div>
-          <div class="detail-meta">Order Flow · built in · ${st.position === 'pane' ? 'Own pane' : 'On price'} · ${on ? 'on this chart' : 'not on this chart'}</div>
-          <div class="detail-desc">${escapeHTML(studyDescription(st, ch.s.root))}</div>
-          <div class="form">${inputsForm({ id, inputs: st.inputs }, vals)}</div>
-          <div class="dlg-foot"><button class="btn" data-a="def">Defaults</button><span style="flex:1"></span>${on ? '<button class="btn" data-a="rm">Remove</button><button class="btn primary" data-a="apply">Apply</button>' : '<button class="btn primary" data-a="add">+ Add to chart</button>'}</div>`;
-        card.querySelector('.back-pill').onclick = () => { if (opts.detail) return close(); detail = null; render(); };
-        card.querySelector('[data-a=def]').onclick = () => { const dv = studyDefaults(id, ch.s.root); if (id === 'bubbles') dv.min = ch.s.root === 'GC' ? 30 : 50; card.querySelector('.form').innerHTML = inputsForm({ id, inputs: st.inputs }, dv); };
-        const read = () => readForm(card, { inputs: st.inputs });
-        const a1 = card.querySelector('[data-a=apply]'), a2 = card.querySelector('[data-a=add]'), a3 = card.querySelector('[data-a=rm]');
-        if (a1) a1.onclick = () => { ch.setStudy(id, null, read()); close(); };
-        if (a2) a2.onclick = () => { ch.setStudy(id, null, read()); ch.setStudy(id, true); this.renderTicker(); close(); };
-        if (a3) a3.onclick = () => { ch.setStudy(id, false); this.renderTicker(); close(); };
-      };
+      // One page for a library indicator or a built-in study; settings use the shared layout.
       const renderDetail = det => {
-        const def = registry()[det.id];
-        const ind = det.uid ? ch.inds.list.find(x => x.uid === det.uid) : null;
-        const vals = { ...defaultInputsFor(det.id), ...(ind ? ind.inputs : {}) };
+        const st = det.study && STUDY[det.study], def = st || registry()[det.id], on = st && ch.studyOn(st.id);
+        const title = st ? studyTitle(st, ch.s.root) : def.title, text = st ? studyDescription(st, ch.s.root) : def.description;
+        const meta = [st ? 'Order Flow · built in' : def.group || '', def.position === 'pane' ? 'Own pane' : 'On price', ...(st ? [on ? 'on this chart' : 'not on this chart'] : [])].join(' · ');
         card.innerHTML = `<button class="back-pill">${icon('chevron-left', 16, 2)} Back</button>
           ${indicatorArtwork(def, { detail: true })}
-          <div class="detail-title">${escapeHTML(def.title)}</div>
-          <div class="detail-meta">${escapeHTML(def.group || '')} · ${def.position === 'pane' ? 'Own pane' : 'On price'}</div>
-          ${def.description ? `<div class="detail-desc">${escapeHTML(def.description)}</div>` : ''}
-          <div class="form">${inputsForm(def, vals)}</div>
-          <div class="dlg-foot"><button class="btn" data-a="def">Defaults</button><span style="flex:1"></span>${ind ? '<button class="btn primary" data-a="apply">Apply</button>' : `<button class="btn primary" data-a="add" ${!isOrderFlow(def) && ch.inds.counted() >= MAX_INDICATORS ? 'disabled' : ''}>+ Add to chart</button>`}</div>`;
-        card.querySelector('.back-pill').onclick = () => { if (opts.detail) return close(); detail = null; render(); };
-        card.querySelector('[data-a=def]').onclick = () => { card.querySelector('.form').innerHTML = inputsForm(def, defaultInputsFor(det.id)); };
-        const btnA = card.querySelector('[data-a=apply]'), btnAdd = card.querySelector('[data-a=add]');
-        if (btnA) btnA.onclick = () => { ch.inds.setInputs(ind.uid, readForm(card, def)); close(); };
-        if (btnAdd) btnAdd.onclick = () => { ch.inds.add(det.id, readForm(card, def)); this.renderTicker(); close(); };
+          <div class="detail-title">${escapeHTML(title)}</div>
+          <div class="detail-meta">${escapeHTML(meta)}</div>
+          ${text ? `<div class="detail-desc">${escapeHTML(text)}</div>` : ''}<div class="set-host"></div>`;
+        card.querySelector('.back-pill').onclick = () => { detail = null; render(); };
+        const host = card.querySelector('.set-host');
+        const done = () => { this.renderTicker(); close(); };
+        if (st) mountSettings(host, { ...this.studyOptions(ch, st.id), actions: on
+          ? [{ id: 'rm', label: 'Remove', run: () => { ch.setStudy(st.id, false); done(); } }, { id: 'apply', label: 'Apply', primary: true, run: v => { this.applyStudy(ch, st.id, v); close(); } }]
+          : [{ id: 'add', label: 'Add to chart', primary: true, run: v => { this.applyStudy(ch, st.id, v, true); done(); } }] });
+        else mountSettings(host, { key: 'ind:' + det.id, def, defaults: () => defaultInputsFor(det.id), settings: null, actions: [
+          { id: 'add', label: 'Add to chart', primary: true, disabled: !isOrderFlow(def) && full(), run: v => { ch.inds.add(det.id, packInputs(def, v.inputs, v.own), true, false, { tfs: v.tfs }); done(); } }] });
       };
       const render = () => {
         renderSeg();
         cnt.innerHTML = `<b>${ch.inds.counted()}</b> / ${MAX_INDICATORS}`;
-        if (detail && detail.study) renderStudyDetail(detail.study); else if (detail) renderDetail(detail); else renderList();
+        if (detail) renderDetail(detail); else renderList();
       };
       inp.oninput = () => { detail = null; render(); };
       render();
       if (registrySource() === 'missing') toast('The indicator library failed to load. See the console.', 4000);
     });
   }
+  // what the shared settings layout needs to know about a built-in study
+  studyOptions(ch, id) {
+    const st = STUDY[id], used = ch.studyOn(id) || !!ch.s.studyInputs?.[id];
+    const defaults = () => ({ ...studyDefaults(id, ch.s.root), ...(id === 'bubbles' ? { min: ch.s.root === 'GC' ? 30 : 50 } : {}) });
+    return { key: 'study:' + id, heatLayer: id === 'heatmap' ? ch.heat : null, def: { ...st, title: studyTitle(st, ch.s.root) }, defaults, settings: used ? { ...ch.studySettings(id), tfs: ch.s.studyTfs?.[id] } : null };
+  }
+  applyStudy(ch, id, { inputs, own, tfs }, on = null) { ch.setStudy(id, on, packInputs(STUDY[id], inputs, own), tfs); }
   openStudySettings(ch, id) {
     this.setActive(ch);
-    this.openIndicatorsDialog({ detail: { study: id } });
+    const options = this.studyOptions(ch, id);
+    openSettings({ ...options, title: options.def.title, meta: 'Built in', returnFocus: () => legendButton(ch, `data-sid="${id}"`), apply: v => this.applyStudy(ch, id, v) });
   }
+  openIndicatorMenu(anchor, ch, ind) { openIndicatorMenu(this, ch, ind, anchor); }
   openIndicatorSettings(ch, ind) {
     if (!ind) return;
     this.setActive(ch);
-    this.openIndicatorsDialog({ detail: { id: ind.id, uid: ind.uid } });
+    openSettings({ key: 'ind:' + ind.id, def: ind.def, title: ind.def.title, meta: ind.def.group, defaults: () => defaultInputsFor(ind.id), settings: ind,
+      returnFocus: () => legendButton(ch, `data-uid="${ind.uid}"`), apply: v => ch.inds.setSettings(ind.uid, v) });
   }
   async openStatusDialog() {
     let data = hub.status;
@@ -917,7 +953,7 @@ class App extends Emitter {
   openAbout() {
     openDialog((d, close) => {
       d.classList.add('card'); d.style.width = 'min(560px, calc(100vw - 32px))';
-      const rows = [['Symbol search', '/ or type a letter'], ['Indicators', '⌘ K'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
+      const rows = [['Symbol search', '/ or type a letter'], ['Command search', '⌘ K'], ['Indicators', '⌘ I'], ['Zoom', 'Wheel, ↑ ↓, or drag the time axis'], ['Pan', 'Drag, ← →, Shift+wheel'], ['Price scale', 'Drag the price axis · double-click resets'], ['Trend line · Ray · Horizontal line', '⌥T · ⌥R · ⌥H'], ['Rectangle · Text', '⌥⇧R · ⌥X'], ['Measure', 'Hold Shift and drag'], ['Undo · Redo drawings', '⌘Z · ⌘⇧Z'], ['Delete drawing', 'Select, then Delete'], ['Price alert', 'Right-click a price, or ⌥A'], ['Go to date', '⌥G'], ['Heatmap · Footprint', '⌥⇧H · ⌥⇧F'], ['Cancel', 'Esc']];
       d.innerHTML = `<div class="dlg-head">Keyboard shortcuts<span class="sp"></span><button aria-label="Close">${icon('x', 16, 1.8)}</button></div>
         <div class="form" style="grid-template-columns:1fr auto;padding:4px 20px 12px">${rows.map(([a, b]) => `<label>${a}</label><span class="kbdh">${b}</span>`).join('')}</div>
         <div style="padding:0 20px 18px;color:var(--text-faint);font-size:11.5px">Gravity Chart · live CME order flow from the Rithmic MBO recorder. Icons: Lucide (ISC). Fonts: Inter, Barlow Semi Condensed (OFL).</div>`;
@@ -926,55 +962,43 @@ class App extends Emitter {
   }
 
   // ---------------------------------------------------------------- misc
+  // Only symbols on an open chart: a price alert can keep another symbol's feed open.
   onBigTrade(root, row) {
-    if (!this.state.bigAlerts || row[2]<this.chartBigMin(root)) return;
-    const meta = hub.meta(root) || hub.sym(root).meta;
-    toast(`<span class="${row[3] > 0 ? 'buy' : 'sell'}">${row[3] > 0 ? 'BUY' : 'SELL'}</span> <b>${Math.round(row[2])}</b> ${root} @ ${fmtPriceComma(+row[1], meta.decimals)}`, 5000);
-    try {
-      const ac = this._ac || (this._ac = new AudioContext());
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = row[3] > 0 ? 880 : 620; g.gain.value = 0.05;
-      o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.12);
-    } catch { /* audio blocked */ }
+    if (this.charts.some(c => c.s.root === root) && row[2] >= this.chartBigMin(root)) this.alerts.bigTrade(root, row);
   }
-  screenshot() {
-    const host = $('#charts');
-    const r = host.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const out = document.createElement('canvas'); out.width = r.width * dpr; out.height = r.height * dpr;
-    const x = out.getContext('2d');
-    x.fillStyle = '#121214'; x.fillRect(0, 0, out.width, out.height);
-    for (const c of this.charts) {
-      if (!c.el.offsetParent) continue;
-      const cr = c.el.getBoundingClientRect();
-      x.drawImage(c.main, (cr.left - r.left) * dpr, (cr.top - r.top) * dpr);
-      x.save(); x.scale(dpr, dpr);
-      x.font = '600 13px Inter, sans-serif'; x.fillStyle = '#e8e6e3';
-      const b = c.bars[c.bars.length - 1];
-      x.fillText(`${c.s.root}1! · ${tfLabel(c.s.tf)} · ${b ? fmtPrice(b.c, c.decimals) : ''} · Gravity`, cr.left - r.left + 20, cr.top - r.top + 30);
-      x.restore();
-    }
-    out.toBlob(blob => {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-      a.download = `gravity-${this.active.s.root}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`;
-      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    });
-    toast('Screenshot saved', 1500);
+  alertsChanged() {
+    // state.bigAlerts is only a copy for older builds; gravity.alerts holds the setting
+    const big = this.alerts.book.data.big;
+    if (this.state.bigAlerts !== big) { this.state.bigAlerts = big; this.save(); }
+    $('#tickerbar [data-k=alerts]')?.classList.toggle('on', this.alerts.inUse);
+    this.renderSoundState();
   }
+  renderSoundState() { $('#statusbar [data-k=sound]')?.classList.toggle('hidden', !(this.alerts.inUse && this.alerts.sound.state === 'blocked')); }
+  screenshot() { return saveScreenshot(this); }
   bindKeys() {
     document.addEventListener('keydown', e => {
+      if (e.defaultPrevented) return;
       if (e.target.closest('input, select, textarea')) return;
       if (document.querySelector('.backdrop')) return;
       const ch = this.active; if (!ch) return;
       const mod = e.metaKey || e.ctrlKey;
+      if (this.readOnly && !e.key.startsWith('Arrow')) return;
       if (e.key === 'Escape') { closePopover(); ch.drawings.cancel(); ch.drawings.select(null); this.setTool('cursor'); return; }
       if (e.key === 'Enter' && ch.drawings.creating) { e.preventDefault(); ch.drawings.finishCreate(); return; }
-      if (mod && e.code === 'KeyK') { e.preventDefault(); this.openIndicatorsDialog(); return; }
-      if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? this.redoDrawing() : this.undoDrawing(); return; }
+      if (this.shortcuts && !this.readOnly) {
+        // Only non-configurable keys belong here. A remapped command must release its old key.
+        if (e.key === 'Backspace' && ch.drawings.sel) { ch.drawings.deleteSelected(); e.preventDefault(); }
+        else if (e.altKey && !mod && !e.shiftKey && e.code === 'KeyG') { openGoTo(this, $('#statusbar [data-go]')); e.preventDefault(); }
+        else if (!mod && !e.altKey && /^[a-zA-Z0-9]$/.test(e.key)) { e.preventDefault(); this.openSymbolDialog(e.key.toUpperCase()); }
+        return;
+      }
       if ((e.key === 'Delete' || e.key === 'Backspace') && ch.drawings.sel) { ch.drawings.deleteSelected(); e.preventDefault(); return; }
       if (e.altKey && !mod) {
         if (e.shiftKey && e.code === 'KeyH') { ch.setStudy('heatmap', !ch.studyVis('heatmap')); this.renderTicker(); e.preventDefault(); return; }
         if (e.shiftKey && e.code === 'KeyF') { ch.setStudy('footprint', !ch.studyVis('footprint')); this.renderTicker(); e.preventDefault(); return; }
         if (e.shiftKey && e.code === 'KeyR') { this.setTool('rect'); e.preventDefault(); return; }
+        if (!e.shiftKey && e.code === 'KeyA') { this.alerts.openForm(ch); e.preventDefault(); return; }
+        if (!e.shiftKey && e.code === 'KeyG') { openGoTo(this, $('#statusbar [data-go]')); e.preventDefault(); return; }
         const map = { KeyT: 'trend', KeyH: 'hline', KeyR: 'ray', KeyX: 'text' };
         if (map[e.code]) { this.setTool(map[e.code]); e.preventDefault(); return; }
       }
@@ -987,44 +1011,14 @@ class App extends Emitter {
       else if (e.key === '/' || /^[a-zA-Z0-9]$/.test(e.key)) { e.preventDefault(); this.openSymbolDialog(e.key === '/' ? '' : e.key.toUpperCase()); }
     });
     // hold Shift and drag = measure
-    document.addEventListener('keydown', e => { if (e.key === 'Shift' && this.tool === 'cursor' && !document.querySelector('.backdrop') && !e.target.closest('input,select,textarea')) { this._shiftMeasure = true; this.setTool('measure'); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Shift' && !this.readOnly && this.tool === 'cursor' && !document.querySelector('.backdrop') && !e.target.closest('input,select,textarea')) { this._shiftMeasure = true; this.setTool('measure'); } });
     document.addEventListener('keyup', e => { if (e.key === 'Shift' && this._shiftMeasure) { this._shiftMeasure = false; if (this.tool === 'measure') this.setTool('cursor'); } });
     window.addEventListener('resize', () => closePopover());
   }
 }
 
-// ---------------------------------------------------------------- indicator inputs form
-function inputsForm(def, val) {
-  let lastGroup = null;
-  return (def.inputs || []).map(i => {
-    let head = '';
-    if (i.group && i.group !== lastGroup) { head = `<div class="fgroup">${escapeHTML(String(i.group).replace(/^\d+\.\s*/, ''))}</div>`; lastGroup = i.group; }
-    const v = val[i.name], id = 'in-' + def.id + '-' + i.name, lab = escapeHTML(i.label || i.name);
-    if (i.type === 'boolean') return head + `<label for="${id}">${lab}</label><span><input id="${id}" type="checkbox" data-n="${i.name}" ${v ? 'checked' : ''}></span>`;
-    if (i.type === 'select' || i.type === 'source') return head + `<label for="${id}">${lab}</label><select id="${id}" data-n="${i.name}">${(i.options || []).map(o => `<option ${o === v ? 'selected' : ''}>${escapeHTML(o)}</option>`).join('')}</select>`;
-    if (i.type === 'color') return head + `<label for="${id}">${lab}</label><span><input id="${id}" type="color" data-n="${i.name}" value="${toHex(v)}"></span>`;
-    if (i.type === 'color[]') return head + `<label>${lab}</label><span class="colors">${(v || []).map((c, k) => `<input type="color" data-n="${i.name}" data-k="${k}" value="${toHex(c)}" aria-label="${lab} ${k + 1}">`).join('')}</span>`;
-    return head + `<label for="${id}">${lab}</label><input id="${id}" type="number" data-n="${i.name}" value="${v}" ${i.min != null ? `min="${i.min}"` : ''} ${i.max != null ? `max="${i.max}"` : ''} step="${i.step || 'any'}">`;
-  }).join('') || '<span style="color:var(--text-muted)">This indicator has no settings.</span>';
-}
-function readForm(root, def) {
-  const out = {};
-  for (const i of def.inputs || []) {
-    if (i.type === 'color[]') { out[i.name] = [...root.querySelectorAll(`[data-n="${i.name}"]`)].map(x => x.value); continue; }
-    const e = root.querySelector(`[data-n="${i.name}"]`); if (!e) continue;
-    out[i.name] = i.type === 'boolean' ? e.checked : i.type === 'number' ? +e.value : e.value;
-  }
-  return out;
-}
-function toHex(c) {
-  if (!c) return '#d97757';
-  if (/^#[0-9a-f]{6}$/i.test(c)) return c;
-  if (/^#[0-9a-f]{8}$/i.test(c)) return c.slice(0, 7);
-  if (/^#[0-9a-f]{3}$/i.test(c)) return '#' + c.slice(1).split('').map(x => x + x).join('');
-  const m = String(c).match(/\d+(\.\d+)?/g);
-  if (m && m.length >= 3) return '#' + m.slice(0, 3).map(x => (+x).toString(16).padStart(2, '0')).join('');
-  return '#d97757';
-}
+// the legend is drawn again after a change, so find the row's button anew
+const legendButton = (ch, row) => ch.el.querySelector(`[${row}] .lg-ind-name`) || ch.el;
 
 const app = new App();
 app.start().catch(e => { console.error(e); document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;left:50%;top:40%;transform:translateX(-50%);color:#e6e7ec;font:13px Inter,sans-serif">Gravity failed to start: ${escapeHTML(e.message)}</div>`); });

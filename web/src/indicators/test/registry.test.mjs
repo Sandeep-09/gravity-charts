@@ -3,14 +3,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { INDICATORS, defaultInputs } from "../index.js";
 import { synth } from "./synth.mjs";
+import { assertShape } from "./shape-contract.mjs";
 
 const { bars, trades, tick } = synth(2000);
 const TYPES = new Set(["number", "boolean", "select", "color", "color[]", "source"]);
 
 test("registry retains the original indicators and adds market profile / options studies", () => {
   const ids = Object.keys(INDICATORS);
-  assert.equal(ids.length, 62);
-  for (const id of ["cvd", "delta", "vwap", "bigtrades", "volumebubbles", "barstats", "ichimoku", "zigzag", "pivots"]) assert.ok(INDICATORS[id], id);
+  assert.equal(ids.length, 152);
+  for (const id of ["sun", "sunmain", "sunguide", "cvd", "delta", "vwap", "bigtrades", "volumebubbles", "barstats", "ichimoku", "zigzag", "pivots", "cloud1020", "cloudv1", "cloudv2", "cloudt5"]) assert.ok(INDICATORS[id], id);
 });
 
 for (const [id, def] of Object.entries(INDICATORS)) {
@@ -46,13 +47,9 @@ for (const [id, def] of Object.entries(INDICATORS)) {
       for (const end of [f.from, f.to]) assert.ok(typeof end === "number" || plotIds.has(end), `fill end ${end}`);
       if (f.colors) assert.equal(f.colors.length, bars.length);
     }
-    for (const s of res.shapes) {
-      assert.ok(Number.isInteger(s.i) && s.i >= 0 && s.i < bars.length, `shape index ${s.i}`);
-      assert.ok(Number.isFinite(s.price), "shape price");
-      if (s.kind === "line") assert.ok(Number.isFinite(s.price2) && Number.isInteger(s.i2));
-    }
+    for (const s of res.shapes) assertShape(s, bars);
     if (res.rows) for (const r of res.rows) assert.equal(r.values.length, bars.length);
-    assert.ok(res.plots.length || res.shapes.length || res.rows?.length || res.profiles?.length || res.status, "draws something or explains missing source data");
+    assert.ok(res.plots.length || res.shapes.length || res.rows?.length || res.profiles?.length || res.status || (res.reason?.kind && res.reason.text && res.reason.detail), "draws something or explains missing source data");
   });
 
   test(`${id}: empty bars, missing trades and odd inputs do not throw`, () => {

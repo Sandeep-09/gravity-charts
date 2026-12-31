@@ -55,6 +55,10 @@ export function normalizeItem(raw) {
     extendLeft: raw.extendLeft === true,
     extendRight: raw.extendRight === true,
     ...(Array.isArray(raw.pattern) ? { pattern: raw.pattern.slice(0, 500).filter(b => b && ['o', 'h', 'l', 'c'].every(k => Number.isFinite(b[k]))).map(({ o, h, l, c }) => ({ o, h, l, c })) } : {}),
+    // optional fields: written only when used, so older drawings save exactly as before
+    ...(raw.scope === 'layout' || raw.scope === 'all' ? { scope: raw.scope } : {}),
+    ...(typeof raw.folder === 'string' && raw.folder.trim() ? { folder: raw.folder.trim().slice(0, 40) } : {}),
+    ...(raw.stats === true ? { stats: true } : {}),
   };
   if (!def) { item.readonly = true; item.name = raw.name || type; }
   // a legacy two-point tool that only saved one point falls back to a horizontal line
