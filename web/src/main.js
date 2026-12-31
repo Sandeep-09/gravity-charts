@@ -547,7 +547,7 @@ class App extends Emitter {
         <span class="sb-src">Rithmic · CME</span>
       </div>
       <div class="sb-right">
-        <button class="sb-btn sb-sound hidden" data-k="sound" data-tip="The browser blocks alert sounds until you click">Click to enable sound</button>
+        <button class="sb-btn sb-sound hidden" data-k="sound" aria-label="Click to enable sound" data-tip="The browser blocks alert sounds until you click">${icon('bell', 15, 1.6)}<span>Click to enable sound</span></button>
         <span class="sb-item" data-k="feed"><span class="dot idle"></span><span class="t">Connecting</span></span>
         <span class="sb-sep sb-hide-sm"></span>
         <span class="sb-item sb-hide-sm" data-k="event"></span>

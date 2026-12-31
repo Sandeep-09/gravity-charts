@@ -31,9 +31,8 @@ The Stocks group alert services on Kira stay stopped.
 - Not checked: live data, audible sound, OS notifications.
 
 ## Known, not fixed
-- `ingest-worker.js` can mark a damaged recording as finished, so backfill never retries it.
-- `hub.js` does not retry a failed resync; the last CME bar is dropped on load when it has broker data but no trades.
 - Older builds fail to start if a layout was saved with the Alerts panel open (matters for rollback).
+- Fixed 2026-12-31: damaged recordings marked finished, failed resyncs not retried, last CME bar dropped on load.
 
 ## Deployed to Kira, 2026-12-30 17:11 IST
 - One restart of `gravity-chart.service`. HostBRR, the tunnel, SSH settings and Kronos leftovers untouched.
@@ -57,15 +56,22 @@ Status: **approved by the owner on 2026-12-30**, all batches. X1 to X5 stay excl
 
 ### Progress, 2026-12-31
 All seven batches are built on `c2/takeover`, except the rows under "Not built". Helpers' work was ported by patch from the private snapshot repo; its branches are never merged here.
-Checked: full `npm test`, the browser smoke test on made-up data, and one recorded New York morning (NQ 31 minutes, GC 116 minutes) through the real server on a Mac.
-Not checked: a live session, NSE thresholds, audible sound, OS notifications.
+Checked: full `npm test` (2,085 pass), the browser smoke test, and recordings of 2026-12-30 (NQ 21.1 hours, GC 20.7 hours).
+- 467,633 recorded trades: candles, volume, buy/sell split, footprint rows, profiles and cumulative delta equal an independent count on five intervals.
+- Damaged, missing and restarted recordings: no trade lost or doubled after recovery (37,049 trades).
+- Level 3 alerts reach the browser from the real server. Before 2026-12-31 the server refused the request, so none would have arrived.
+- Volatility formulas equal an independent calculation; closed candles do not change afterwards.
+
+Not checked: a live session, sessions on other days, NSE thresholds, audible sound, OS notifications, frame times on a full day, tape and heatmap cells against the raw files.
+
+Known and left: a 2-hour candle whose first hour was never recorded still counts as a full opening. Where two orders average to almost the same price, rounding decides whether they join (GC, about 9 of 1,269 large trades).
 
 | Rows | State |
 |---|---|
 | I1 to I13, I15 to I19 | built |
 | M1 to M3, M5 to M13 | built. Level 3 alerts are off until switched on |
-| M4 stop runs | built, off. The recorded half hour had 5 runs and none started at a new extreme, so the guess is not supported yet |
-| M11 strong levels | now 8 orders instead of 20, which marked nothing on the recording |
+| M4 stop runs | built, still off. Full day of 2026-12-30: NQ 110 runs against 0.05 by chance, 66% start at a new five-minute extreme against 4% of all orders; GC 5 runs. Promising, but one day only. The owner decides when to switch it on |
+| M11 strong levels | now 8 orders instead of 20, which marked nothing on NQ mornings and once on a full GC day. GC with 8: 268 marks in 20.7 hours |
 | P1 to P28, P30, P31, P33, P35 to P42, P44 to P50 | built |
 | P25 options | 31 indicators and the finder are built. They need a chain source: `GC_OPT_FETCH=1` turns on delayed CBOE data, off by default |
 | P29 status bar | built without settlement close and back-adjust |

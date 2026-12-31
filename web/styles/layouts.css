@@ -47,7 +47,7 @@
 .sb-range:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .sb-range:disabled { opacity: .4; cursor: default; }
 .sb-range.on { color: var(--up); }
-@media (max-width: 1180px) { .sb-ranges { display: none; } }
+@media (max-width: 1360px) { .sb-ranges { display: none; } }
 @media (max-width: 760px) { .sb-tools { display: none; } }
 .goto form { width: 236px; padding: 8px; display: grid; gap: 8px; }
 .goto label { font-size: 13px; font-weight: 600; color: var(--text); }
@@ -138,4 +138,4 @@
 .custom-interval input { min-width:0; flex:1; padding:7px; border:1px solid var(--border); border-radius:6px; color:inherit; background:transparent; font:inherit; }
 .custom-interval button { padding:7px; color:inherit; font-weight:600; }
 /* the sound button needs the room of the range buttons until it is clicked away */
-@media (max-width: 1640px) { .sb-left:has(.sb-sound:not(.hidden)) .sb-ranges { display: none; } }
+@media (max-width: 1640px) { #statusbar:has(.sb-sound:not(.hidden)) .sb-ranges { display: none; } }
