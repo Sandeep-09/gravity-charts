@@ -495,3 +495,5 @@
   .th-preview-col { order: -1; }
   .th-preview-canvas { height: 148px; }
 }
+
+:root[data-theme="light"], :root[data-theme-mode="light"] { --tint: #000000; }

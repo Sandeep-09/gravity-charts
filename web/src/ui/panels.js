@@ -8,7 +8,7 @@ import { HolidaysPanel } from './holidays.js';
 import { icon } from '../icons.js';
 import { hub } from '../data/hub.js';
 import { fmtPrice, fmtPriceComma, fmtPriceFixed, fmtVol, fmtHMS, store, escapeHTML } from '../util.js';
-import { T, isLightTheme } from '../chart/theme.js';
+import { T } from '../chart/theme.js';
 
 // To add a dock panel:
 //   1. an entry here
@@ -27,7 +27,7 @@ export const PANEL_DEFS = {
 // Resolve shared theme tokens at paint time, including already-open canvas panels.
 const DARK_PANEL = {bg:'#121214', num:'#eeeef1', muted:'#888b95', hdr:'#888b95',ask:'#cecece',bid:'#d97757',askTick:'#724234',bidTick:'#bc684d',ask3:[206,206,206],bid3:[217,119,87],line:'rgba(255,255,255,.05)',mid:'#161618',sub:'#c2c0bd'};
 const PANEL_KEYS={bg:'bg',num:'text',muted:'text2',hdr:'text2',ask:'down',bid:'up',askTick:'down',bidTick:'up',ask3:'fpSell',bid3:'fpBuy',line:'border',mid:'timeHover',sub:'text2'};
-const C = new Proxy(DARK_PANEL,{get:(target,key)=>isLightTheme()?T[PANEL_KEYS[key]]:target[key]});
+const C = new Proxy(DARK_PANEL,{get:(target,key)=>T.name==='dark'?target[key]:T[PANEL_KEYS[key]]});
 const F = (px, w = 400) => `${w} ${px}px "Inter", -apple-system, sans-serif`;
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`;
 

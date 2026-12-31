@@ -56,11 +56,13 @@ Status: **approved by the owner on 2026-12-30**, all batches. X1 to X5 stay excl
 
 ### Progress, 2026-12-31
 All seven batches are built on `c2/takeover`, except the rows under "Not built". Helpers' work was ported by patch from the private snapshot repo; its branches are never merged here.
-Checked: full `npm test` (2,085 pass), the browser smoke test, and recordings of 2026-12-30 (NQ 21.1 hours, GC 20.7 hours).
+Checked: full `npm test` (2,089 pass), the browser smoke test, and recordings of 2026-12-30 (NQ 21.1 hours, GC 20.7 hours).
 - 467,633 recorded trades: candles, volume, buy/sell split, footprint rows, profiles and cumulative delta equal an independent count on five intervals.
 - Damaged, missing and restarted recordings: no trade lost or doubled after recovery (37,049 trades).
 - Level 3 alerts reach the browser from the real server. Before 2026-12-31 the server refused the request, so none would have arrived.
 - Volatility formulas equal an independent calculation; closed candles do not change afterwards.
+
+- Theme audit, 2026-12-31: panels, area chart, drawing tags, options profile, Buy/Sell Ratio, Large Prints, Initial Balance, Previous Session and watchlist flags used fixed colours in some of the ten themes. All now follow the theme; a test refuses fixed colours in indicator files. Viewed in a browser: dark, pine-studio and warm-linen.
 
 Not checked: a live session, sessions on other days, NSE thresholds, audible sound, OS notifications, frame times on a full day, tape and heatmap cells against the raw files.
 

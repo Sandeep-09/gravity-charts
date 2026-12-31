@@ -388,7 +388,7 @@ export const initialBalance = {
   id:'initialbalance', title:'Initial Balance', group:'Market Profile', position:'overlay', needs:['bars','entryMinutes'],
   description:'High and low of the opening 60 minutes, from 1-minute history when chart bars do not line up with that window. Developing values use no future bars. Left blank when the opening is not recorded. NSE 09:15, CME session or regular-session anchor.',
   entryMinutes:sessionHistory({minutes:true}),
-  inputs:[inp.num('minutes','Opening minutes',60,{min:5,max:240,step:5}),inp.bool('rthOnly','Regular session only',false),inp.bool('extensions','1× range extensions',true)],
+  inputs:[inp.num('minutes','Opening minutes',60,{min:5,max:240,step:5}),inp.bool('rthOnly','Regular session only',false),inp.bool('extensions','1× range extensions',true),inp.color('rangeColor','theme:line2','High and low'),inp.color('extensionColor','theme:line1','Extensions')],
   compute({bars,inputs,symbol,chartTf,entryMinutes:history}) {
     const r=emptyResult(), n=bars.length, high=nan(n), low=nan(n), upper=nan(n), lower=nan(n);
     const step=barStep(bars,chartTf), layout=barOpens(bars,step,symbol), sessions=anchoredPeriods(bars,'session',symbol,step,layout), ranges=new Map();
@@ -403,23 +403,24 @@ export const initialBalance = {
       }
     }
     const breaks=sessions.map(p=>p.first), plots=[['high',high],['low',low],...(inputs.extensions?[['upper',upper],['lower',lower]]:[])];
-    plots.forEach(([k,values],i)=>r.plots.push(line(k,`IB ${k}`,values,i<2?'#d6a45c':'#7aa2f7',1,{breaks})));
+    plots.forEach(([k,values],i)=>r.plots.push(line(k,`IB ${k}`,values,(i<2?inputs.rangeColor:inputs.extensionColor)||(i<2?'theme:line2':'theme:line1'),1,{breaks})));
     if (!known) r.status=history?.loading?'Loading 1-minute history':'Opening minutes not available';
     return r;
   }
 };
 
 export const previousSession = {
-  id:'previoussession',title:'Previous Session OHLC',group:'Market Profile',position:'overlay',needs:['bars','entryMinutes'],inputs:[],
+  id:'previoussession',title:'Previous Session OHLC',group:'Market Profile',position:'overlay',needs:['bars','entryMinutes'],
+  inputs:[inp.color('highColor','theme:line2','High'),inp.color('lowColor','theme:line1','Low'),inp.color('openColor','theme:muted','Open'),inp.color('closeColor','theme:line4','Close')],
   description:'Previous observed trading session high, low, open and close. Breaks at session boundaries; never substitutes the current session, and stays blank unless the whole previous session is known.',
   entryMinutes:sessionHistory({hours:true}),
-  compute({bars,symbol,chartTf,entryMinutes:history}){
+  compute({bars,inputs={},symbol,chartTf,entryMinutes:history}){
     const r=emptyResult(), sessions=anchoredPeriods(bars,'session',symbol,barStep(bars,chartTf)), prior=priorPeriods(sessions,'session',symbol,history?.hours);
     const breaks=sessions.map(p=>p.first);
     ['h','l','o','c'].forEach((k,j)=>{
       const values=nan(bars.length);
       sessions.forEach((p,i)=>{if(prior[i])values.fill(prior[i][k],p.first,p.last+1);});
-      r.plots.push(line(k,`Previous ${k.toUpperCase()}`,values,['#d6a45c','#7aa2f7','#979aa5','#bb9af7'][j],1,{breaks}));
+      r.plots.push(line(k,`Previous ${k.toUpperCase()}`,values,[inputs.highColor||'theme:line2',inputs.lowColor||'theme:line1',inputs.openColor||'theme:muted',inputs.closeColor||'theme:line4'][j],1,{breaks}));
     });
     if(sessions.length&&!prior.at(-1))r.status=history?.loading?'Loading previous session':'Previous session not fully loaded';
     return r;

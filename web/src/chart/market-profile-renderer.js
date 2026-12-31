@@ -1,4 +1,5 @@
 import { T, isLightTheme, font } from './theme.js';
+import { resolveColor } from './theme-roles.js';
 import { periodId } from '../indicators/lib/session.js';
 
 function indexAt(bars,time) { let a=0,z=bars.length;while(a<z){const m=(a+z)>>1;if(bars[m].t<time)a=m+1;else z=m;}return a; }
@@ -157,8 +158,8 @@ export function drawOptionsProfile(ch,ctx,p,result) {
   const width=ch.plotW*.22,axis=ch.plotW-width/2-8;
   let max=1;for(const row of data.rows)max=Math.max(max,Math.abs(row.value));
   ctx.font=font(10);ctx.textBaseline='middle';
-  for(const row of data.rows){const y=ch.y(p,row.strike);if(y<p.top||y>p.top+p.h)continue;const w=width/2*row.value/max;ctx.fillStyle=row.value>=0?'rgba(217,119,87,.65)':'rgba(122,162,247,.65)';ctx.fillRect(Math.min(axis,axis+w),y-2,Math.max(1,Math.abs(w)),4);}
-  for(const [label,price]of Object.entries(data.levels||{})){if(!Number.isFinite(price))continue;const y=ch.y(p,price);if(y<p.top||y>p.top+p.h)continue;ctx.strokeStyle='#d6a45c';ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(axis-width/2,y);ctx.lineTo(ch.plotW,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=T.text;ctx.fillText(label,axis-width/2,y-7);}
+  for(const row of data.rows){const y=ch.y(p,row.strike);if(y<p.top||y>p.top+p.h)continue;const w=width/2*row.value/max;ctx.fillStyle=resolveColor(row.value>=0?'theme:line7/65':'theme:line1/65');ctx.fillRect(Math.min(axis,axis+w),y-2,Math.max(1,Math.abs(w)),4);}
+  for(const [label,price]of Object.entries(data.levels||{})){if(!Number.isFinite(price))continue;const y=ch.y(p,price);if(y<p.top||y>p.top+p.h)continue;ctx.strokeStyle=resolveColor('theme:line2');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(axis-width/2,y);ctx.lineTo(ch.plotW,y);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=T.text;ctx.fillText(label,axis-width/2,y-7);}
 }
 
 function drawDetails(ch,ctx,p,d,o,x,width) {

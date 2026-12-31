@@ -14,17 +14,17 @@ export const OF_INDICATORS = {
       for (let i = 0; i < n; i++) {
         const b = bars[i], t = b.bv + b.sv;
         v[i] = t > 0 ? b.bv / t * 100 : NaN;
-        colors[i] = v[i] >= 50 ? 'rgba(217,119,87,0.85)' : 'rgba(206,206,206,0.7)';
+        colors[i] = v[i] >= 50 ? 'theme:up/85' : 'theme:down/70';
         if (isFinite(v[i])) { q.push(v[i]); acc += v[i]; cnt++; if (q.length > k) { acc -= q.shift(); cnt--; } sm[i] = acc / cnt; }
       }
       const base = new Float64Array(n).fill(50);
       return {
         plots: [
           { id: 'base', title: 'Mid', type: 'line', values: base, visible: false },
-          { id: 'ratio', title: 'Buy %', type: 'histogram', color: '#d97757', values: v, colors, priceLabel: false },
-          ...(k > 1 ? [{ id: 'sm', title: 'Smoothed', type: 'line', color: '#e8e6e3', width: 1.5, values: sm }] : []),
+          { id: 'ratio', title: 'Buy %', type: 'histogram', color: 'theme:up', values: v, colors, priceLabel: false },
+          ...(k > 1 ? [{ id: 'sm', title: 'Smoothed', type: 'line', color: 'theme:text', width: 1.5, values: sm }] : []),
         ],
-        levels: [{ value: 50, color: 'rgba(152,154,164,0.45)', dash: true }, { value: 70, color: 'rgba(217,119,87,0.3)', style: 'dotted' }, { value: 30, color: 'rgba(206,206,206,0.3)', style: 'dotted' }],
+        levels: [{ value: 50, color: 'theme:muted/45', dash: true }, { value: 70, color: 'theme:up/30', style: 'dotted' }, { value: 30, color: 'theme:down/30', style: 'dotted' }],
       };
     },
   },
@@ -43,7 +43,7 @@ export const OF_INDICATORS = {
         if (size < inputs.min) continue;
         while (j + 1 < bars.length && bars[j + 1].t <= ts) j++;
         if (ts < bars[0].t || ts > bars[bars.length - 1].t + tf) continue;
-        shapes.push({ kind: 'square', i: j, t: ts, atTime: true, price, size: Math.min(26, 6 + Math.sqrt(size) * 1.6), color: side > 0 ? 'rgba(217,119,87,0.45)' : 'rgba(206,206,206,0.4)', stroke: side > 0 ? '#d97757' : '#cecece', text: String(size), tooltip: `${side > 0 ? 'Buy' : 'Sell'} print ${size} @ ${price}` });
+        shapes.push({ kind: 'square', i: j, t: ts, atTime: true, price, size: Math.min(26, 6 + Math.sqrt(size) * 1.6), color: side > 0 ? 'theme:up/45' : 'theme:down/40', stroke: side > 0 ? 'theme:up' : 'theme:down', text: String(size), tooltip: `${side > 0 ? 'Buy' : 'Sell'} print ${size} @ ${price}` });
       }
       return { plots: [], shapes };
     },

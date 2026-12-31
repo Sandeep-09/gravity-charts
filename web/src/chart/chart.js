@@ -2,6 +2,7 @@ import { stockChartDefaults, isStockId, autoRowTicks } from '../data/watchlist.j
 import { switchChartSymbol } from '../data/chart-settings.js';
 // Chart engine: one instance per chart cell. Canvas 2D, index-based time axis, panes, interactions.
 import { T, font } from './theme.js';
+import { resolveColor } from './theme-roles.js';
 import { hub, fpRows, timing, API } from '../data/hub.js';
 import { Emitter, clamp, lowerBound, fmtPrice, fmtHMS, localParts, tzOffset, nextBarTime, sessionStart, MONTHS } from '../util.js';
 import { drawFootprint, drawFootprintCompact, footprintGeometry, drawProfiles, drawBubbles, drawCVDPane, cvdRange, drawDevelopingProfile, drawDeltaProfile, drawBookProfile } from './orderflow.js';
@@ -756,7 +757,7 @@ export class Chart extends Emitter {
       if (type === 'area' && b >= a) {
         ctx.lineTo(this.xAt(b), p.top + p.h); ctx.lineTo(this.xAt(a), p.top + p.h); ctx.closePath();
         const g = ctx.createLinearGradient(0, p.top, 0, p.top + p.h);
-        g.addColorStop(0, 'rgba(217,119,87,0.28)'); g.addColorStop(1, 'rgba(217,119,87,0.02)');
+        g.addColorStop(0, resolveColor('theme:accent/28')); g.addColorStop(1, resolveColor('theme:accent/2'));
         ctx.fillStyle = g; ctx.fill();
       }
       return;

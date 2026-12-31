@@ -1,7 +1,10 @@
 // Colour defaults follow the theme, every colour in a list has a name, and price-only data gets a reason.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { INDICATORS, defaultInputs } from "../index.js";
+import { OF_INDICATORS } from "../../chart/of-indicators.js";
+import { inkOn } from "../../chart/theme-roles.js";
 import { charts } from "./output-digest.mjs";
 import { THEME_ROLES, resolveInputColors } from "../../chart/theme-roles.js";
 import { indicatorStatus } from "../../chart/indicator-status.js";
@@ -24,7 +27,7 @@ test("every default colour is a theme role and every list entry has a name", () 
 });
 
 // These draw no lines or marks of their own colour: the chart draws them from the theme.
-const DRAWN_BY_CHART = new Set(["gex", "absgex", "optionsoi", "dex", "tpo", "sessiontpo", "marketprofile", "initialbalance", "previoussession",
+const DRAWN_BY_CHART = new Set(["gex", "absgex", "optionsoi", "dex", "tpo", "sessiontpo", "marketprofile",
   "volatilityContext", "volatilityRegime", "optionStance", "optionsDashboard"]); // text tiles
 test("everything drawn in its own colour has a colour setting", () => {
   for (const def of Object.values(INDICATORS)) {
@@ -83,4 +86,40 @@ test("the volume row keeps its heat colour until the user picks one", () => {
   const colour = (inputs) => def.compute({ ...all.cme, inputs: resolveInputColors(def, { ...defaultInputs("barstats"), ...inputs }) }).rows.find((x) => x.id === "volume").color;
   assert.equal(colour({}), undefined);
   assert.equal(colour({ vol_color: "#7d8aa0" }), "#7d8aa0");
+});
+
+test("no indicator file names a fixed colour", () => {
+  const dir = new URL("../", import.meta.url), files = readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => new URL(f, dir));
+  files.push(new URL("../../chart/of-indicators.js", import.meta.url), new URL("../../chart/market-profile-renderer.js", import.meta.url));
+  for (const f of files) {
+    const code = readFileSync(f, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "");
+    assert.deepEqual(code.match(/["'`]#[0-9a-f]{6}["'`]|["'`]rgba?\(\s*\d/gi), null, f.pathname.split("/").at(-1));
+  }
+});
+
+test("the web app's own order-flow indicators draw in theme roles", () => {
+  const trades = all.cme.bars.slice(-5).map((b) => [b.t, b.c, 50, 1]);
+  for (const def of Object.values(OF_INDICATORS)) {
+    const r = def.compute({ ...all.cme, trades, inputs: { smooth: 3, min: 20 } });
+    const colours = coloursOf({ fills: [], levels: [], shapes: [], ...r });
+    assert.ok(colours.size, def.id);
+    for (const c of colours) assert.ok(role(c), `${def.id} ${c}`);
+  }
+});
+
+test("saved Initial Balance and Previous Session studies without colours still draw", () => {
+  for (const id of ["initialbalance", "previoussession"]) {
+    const r = INDICATORS[id].compute({ ...all.cme, inputs: { minutes: 60, extensions: true } });
+    assert.ok(r.plots.length);
+    for (const p of r.plots) assert.ok(role(p.color), `${id} ${p.color}`);
+  }
+});
+
+test("text on a filled tag is readable in every theme", (t) => {
+  t.after(() => applyTheme("dark", null));
+  for (const id of ["dark", "light", "deep-harbor", "obsidian-contrast", "clear-horizon"]) {
+    applyTheme(id, null);
+    assert.equal(inkOn("#ffffff"), "#121214");
+    assert.equal(inkOn("#102030"), "#ffffff");
+  }
 });

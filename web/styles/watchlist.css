@@ -7,7 +7,7 @@
   --wl-flag-blue: #7aa2f7;
   --wl-flag-purple: #bb9af7;
 }
-:root[data-theme="light"] {
+:root[data-theme="light"], :root[data-theme-mode="light"] {
   --wl-flag-red: #c52e28;
   --wl-flag-orange: #b5522a;
   --wl-flag-amber: #9c6b00;

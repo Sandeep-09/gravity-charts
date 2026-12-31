@@ -68,6 +68,12 @@ export function resolveInputColors(def, inputs, palette = T) {
   return out;
 }
 
+/** Readable text on a filled colour, whatever the theme. */
+export function inkOn(c, palette = T) {
+  const rgb = parseColor(resolveColor(c, palette)) || [200, 200, 200];
+  return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 140 ? '#121214' : '#ffffff';
+}
+
 const hex2 = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
 /** #rrggbb for a colour field. Opacity is dropped here; withOpacityOf() puts it back on a new pick. */
 export function toHexColor(c, fallback = '#808080', palette = T) {

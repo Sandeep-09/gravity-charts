@@ -1,6 +1,7 @@
 // The drawing manager for one chart. Keeps the item list in the chart-settings slot, builds
 // pixel shapes from (time, price) anchors, and handles selection, creation, snapping and undo.
 import { T, font } from '../theme.js';
+import { inkOn } from '../theme-roles.js';
 import { clamp, fmtPrice, fmtHMS } from '../../util.js';
 import { ICONS } from '../../icons.js';
 import { toolDef, defaultItem, TOOLS, STATS_TOOLS, statsShape } from './types.js';
@@ -271,7 +272,7 @@ export class Drawings {
     }
     return img;
   }
-  iconFor(name, color = '#e6e7ec', size = 24) {
+  iconFor(name, color = T.text, size = 24) {
     const key = name + '|' + color + '|' + size;
     let img = this.icons.get(key);
     if (!img) {
@@ -791,7 +792,7 @@ export class Drawings {
         if (y < 0 || y > ch.panes[0].h) continue;
         ctx.fillStyle = item.color || T.drawing;
         roundRect(ctx, ch.plotW + 3, y - 9, 74, 18, 3); ctx.fill();
-        ctx.fillStyle = '#0d0d0f'; ctx.font = font(11, 600); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = inkOn(item.color || T.drawing); ctx.font = font(11, 600); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
         ctx.fillText(fmtPrice(pt.p, ch.decimals), ch.plotW + 8, y);
       }
     }
