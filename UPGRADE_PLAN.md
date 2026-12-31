@@ -40,6 +40,7 @@ The Stocks group alert services on Kira stay stopped.
 - Checked live: NQ and GC candles, order book (no mismatches), Level 3 events and sweep, stacking, pulling and absorption alerts in a browser, no browser or service errors. Iceberg, large-order and strong-level alerts had no event to show in a quiet hour.
 - Level 3 events now persist in the new `server/data/mbo.db`.
 - Roll back: close the Alerts panel, restore `app.tgz`, restart. The databases can stay.
+- 2026-12-31, later: page files only, no restart (commit 8e53450). Sweep labels no longer overlap; the order book marks window matches the app.
 
 ## Deployed to Kira, 2026-12-30 17:11 IST
 - One restart of `gravity-chart.service`. HostBRR, the tunnel, SSH settings and Kronos leftovers untouched.
