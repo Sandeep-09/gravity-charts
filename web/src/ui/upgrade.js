@@ -122,10 +122,17 @@ export function setupUpgrade(app) {
 }
 
 export async function openIndicatorBrowser(app) {
-    if (registrySource() === 'loading') await loadRegistry();
+    // Even a cached registry yields until Command Search closes and restores focus.
+    await loadRegistry();
     const ch = app.active;
     showBrowser({
       indicators: registry(),
+      libraryMissing: registrySource() === 'missing',
+      studyOptions: id => app.studyOptions(ch, id),
+      onApplyStudy: (id, values) => {
+        app.applyStudy(ch, id, values);
+        app.renderTicker();
+      },
       studies: STUDIES,
       symbolMeta: hub.meta(ch.s.root) || ch.sym.meta,
       favourites: app.indFavs,

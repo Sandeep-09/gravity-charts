@@ -191,10 +191,11 @@ export function scoreIndicator(rawQuery, entry, { synonymHits = null } = {}) {
   }
 
   // 2. Category / group match
-  if (group === q) {
+  const groups = [group, entry.category?.toLowerCase(), entry.subheading?.toLowerCase()].filter(Boolean);
+  if (groups.includes(q)) {
     score = Math.max(score, 75);
     if (!matchedBy) { matchedBy = 'group'; matchReason = `Category: ${entry.group || 'Order Flow'}`; }
-  } else if (group.includes(q) && q.length >= 2) {
+  } else if (q.length >= 2 && groups.some(name => name.includes(q))) {
     score = Math.max(score, 62);
     if (!matchedBy) { matchedBy = 'group'; matchReason = `Category: ${entry.group || 'Order Flow'}`; }
   }
