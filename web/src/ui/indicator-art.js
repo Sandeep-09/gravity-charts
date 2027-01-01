@@ -38,6 +38,6 @@ export function indicatorArtworkURL(def = {}) {
 /** Small list image by default; a captioned preview for indicator detail pages. */
 export function indicatorArtwork(def = {}, { detail = false } = {}) {
   const title = escapeHTML(def.title || def.shortTitle || 'Indicator');
-  const img = `<img class="ind-art" src="${indicatorArtworkURL(def)}" width="240" height="144" alt="${title}: illustrative preview" loading="lazy" decoding="async">`;
+  const img = `<img class="ind-art" src="${indicatorArtworkURL(def)}" width="240" height="144" alt="${title}: illustrative preview" decoding="sync">`;
   return detail ? `<figure class="indicator-preview">${img}<figcaption>Illustrative preview</figcaption></figure>` : img;
 }

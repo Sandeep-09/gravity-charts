@@ -41,6 +41,8 @@ The Stocks group alert services on Kira stay stopped.
 - Level 3 events now persist in the new `server/data/mbo.db`.
 - Roll back: close the Alerts panel, restore `app.tgz`, restart. The databases can stay.
 - 2026-12-31, later: page files only, no restart (commit 8e53450). Sweep labels no longer overlap; the order book marks window matches the app.
+- 2027-01-01: one Indicators window with categories replaces the two old ones (built by Devin, reviewed and finished here). Not on Kira yet.
+- The New York live check of 2026-12-31 was cut off before giving results; iceberg, large-order and strong-level alerts are still unseen live.
 
 ## Deployed to Kira, 2026-12-30 17:11 IST
 - One restart of `gravity-chart.service`. HostBRR, the tunnel, SSH settings and Kronos leftovers untouched.
