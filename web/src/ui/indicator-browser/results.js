@@ -40,7 +40,7 @@ export function browserResults(catalog, {
       if (a.category !== b.category) return order.indexOf(a.category) - order.indexOf(b.category);
       if (query.trim()) return 0;
       const sections = Object.keys(categories[a.category] || {});
-      return sections.indexOf(a.subheading) - sections.indexOf(b.subheading);
+      return sections.indexOf(a.subheading) - sections.indexOf(b.subheading) || a.subheading.localeCompare(b.subheading);
     });
   }
   return { rows, counts };
