@@ -62,6 +62,8 @@ const aliases = {
 
 export function categoryFor({ id, group }) {
   if (placements.has(id)) return placements.get(id);
+  // Indicators and scripts the user made sit beside the strategies, under their own headings.
+  if (group === 'My indicators' || group === 'My scripts') return { category: 'Strategies', subheading: group };
   const category = Object.hasOwn(categories, group) ? group
     : Object.hasOwn(aliases, group) ? aliases[group] : 'Other';
   return { category, subheading: '' };

@@ -49,3 +49,11 @@ test('original favourites and templates storage keys still load', () => {
   assert.deepEqual(new IndicatorFavourites({ storage }).list(), ['study:svp']);
   assert.equal(new IndicatorTemplates({ storage }).list()[0].indicators[0].id, 'ema');
 });
+
+test('indicators and scripts the user made are grouped with the strategies', () => {
+  const mine = [{ id: 'b', group: 'My scripts' }, { id: 'a', group: 'My indicators' }, { id: 'c', group: 'My scripts' }, { id: 'd', group: 'My indicators' }];
+  const { rows, counts } = browserResults(mine);
+  assert.equal(counts.get('Strategies'), 4);
+  assert.ok(!counts.has('Other'));
+  assert.deepEqual(rows.map(h => h.entry.id), ['a', 'd', 'b', 'c']);
+});
