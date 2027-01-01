@@ -336,17 +336,28 @@ input, select { font: inherit; color: var(--text); }
 .dialog { width: min(720px, calc(100vw - 32px)); color: var(--text); display: flex; flex-direction: column; gap: 12px; max-height: calc(100vh - 90px); animation: dlgin .15s var(--ease); }
 @keyframes dlgin { from { opacity: 0; transform: scale(.98); } }
 .dialog.card { background: var(--card); border: 1px solid var(--border-2); border-radius: 18px; box-shadow: 0 16px 48px rgba(0,0,0,.45); overflow: hidden; gap: 0; }
-.seg { align-self: center; display: flex; gap: 2px; height: 48px; padding: 5px; border-radius: 18px; background: var(--field); border: 1px solid var(--border-2); position: relative; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg { flex: none; align-self: center; display: flex; gap: 2px; height: 48px; padding: 5px; border-radius: 18px; background: var(--field); border: 1px solid var(--border-2); position: relative; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .seg button { height: 36px; padding: 0 14px; border-radius: 13px; color: var(--text-warm-sub); font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .seg button:hover { background: var(--border); }
 .seg button.active { background: var(--up); color: var(--button-ink); }
-.search-card { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 18px; border-radius: 18px; background: var(--field); border: 1px solid var(--border-2); color: var(--text-table); width: min(640px, 100%); align-self: center; }
+.search-card { flex: none; display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 18px; border-radius: 18px; background: var(--field); border: 1px solid var(--border-2); color: var(--text-table); width: min(640px, 100%); align-self: center; }
 .search-card input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; font-size: 18px; color: var(--text-hi); }
 .search-card input::placeholder { color: var(--text-faint); }
 .kbdh { height: 22px; padding: 0 7px; border-radius: 6px; background: var(--border); color: var(--text-muted); font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 .slots { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-table); }
 .slots b { color: var(--text-hi); font-weight: 700; }
 .list-card { background: var(--card); border: 1px solid var(--border-2); border-radius: 20px; box-shadow: 0 16px 48px rgba(0,0,0,.45); overflow-y: auto; padding: 18px 16px 12px; min-height: 0; scrollbar-width: thin; }
+@media (max-width: 540px) {
+  .list-card { padding: 8px; }
+  .list-card [role="option"][data-root] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .list-card canvas { grid-column: 2; grid-row: 2; max-width: 100%; }
+  .list-card [role="option"] > :last-child { grid-column: 3; grid-row: 1 / span 2; min-width: 0; }
+}
 .lc-head { display: flex; align-items: flex-end; justify-content: space-between; padding: 6px 8px 10px; }
 .lc-title { font-size: 20px; font-weight: 700; letter-spacing: -.3px; color: var(--text-hi); }
 .lc-sub { font-size: 12.5px; color: var(--text-table); margin-top: 3px; }

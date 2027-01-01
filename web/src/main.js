@@ -1,11 +1,10 @@
 import './ui/flow-scanner.js';
 import { installStudyPanels } from './ui/study-panels.js';
-import { setupUpgrade } from './ui/upgrade.js';
+import { setupUpgrade, openIndicatorBrowser } from './ui/upgrade.js';
 import { EXTRA_TYPES, EXTRA_TYPE_ICONS } from './chart/types/index.js';
 import { parseInterval, isInterval } from './data/intervals/parse.js';
 import { formulaRoot, isFormula } from './data/intervals/formula.js';
 import { ALL_TFS, TRADE_TFS, tradeInterval } from './util.js';
-import { indicatorArtwork } from './ui/indicator-art.js';
 import { applyColorPreset } from './chart/color-presets.js';
 import { T, applyTheme } from './chart/theme.js';
 import { migrateUnifiedMarkets, migrateNseMarkets } from './data/unified-markets.js';
@@ -19,10 +18,10 @@ import { applyNiftyComparisonPreset } from './data/nifty-preset.js';
 import { DrawToolbar } from './chart/drawings/toolbar.js';
 import { TOOL_GROUPS, toolDef } from './chart/drawings.js';
 import { Agents } from './ui/agents.js';
-import { loadRegistry, registry, registrySource, defaultInputsFor, MAX_INDICATORS, isOrderFlow } from './chart/indicators.js';
-import { mountSettings, openSettings } from './ui/indicator-settings.js';
+import { loadRegistry, registrySource, defaultInputsFor, MAX_INDICATORS } from './chart/indicators.js';
+import { openSettings } from './ui/indicator-settings.js';
 import { packInputs } from './chart/indicator-inputs.js';
-import { STUDIES, STUDY, studyDefaults, studyTitle, studyDescription } from './chart/studies.js';
+import { STUDY, studyDefaults, studyTitle } from './chart/studies.js';
 import { hhmm } from './data/nse-hours.js';
 import { AlertCenter } from './ui/alerts.js';
 import { LayoutChart, applyScreenOptions } from './ui/layouts/chart-view.js';
@@ -418,7 +417,7 @@ class App extends Emitter {
         <div class="tk-vol"><span class="lbl">24H VOLUME</span><span class="val num">—</span></div>
       </div>
       <div class="tk-right">
-        <button class="tk-btn" data-k="ind" data-kbd="⌘K" data-tip="Indicators"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 20V10m-6 10V4M6 20v-6"/></svg><span class="lbl">Indicators</span><span class="div"></span><span class="cnt"><b>0</b>/${MAX_INDICATORS}</span></button>
+        <button class="tk-btn" data-k="ind" data-kbd="⌘I" data-tip="Indicators"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 20V10m-6 10V4M6 20v-6"/></svg><span class="lbl">Indicators</span><span class="div"></span><span class="cnt"><b>0</b>/${MAX_INDICATORS}</span></button>
         <button class="tk-btn" data-k="opt">${icon('grid-2x2', 12, 1.5)}<span class="lbl">Options</span></button>
         <button class="tk-ibtn" data-k="heat" data-tip="Order book heatmap" data-kbd="⌥⇧H" aria-label="Heatmap">${icon('flame', 12, 1.5)}</button>
         <button class="tk-ibtn" data-k="bubbles" data-tip="Big trade bubbles" aria-label="Big trade bubbles">${icon('circle-dot', 13, 1.8)}</button>
@@ -828,7 +827,7 @@ class App extends Emitter {
       inp.onkeydown = e => {
         if (e.key === 'ArrowDown') { kb = Math.min(rows.length - 1, kb + 1); render(); e.preventDefault(); }
         if (e.key === 'ArrowUp') { kb = Math.max(0, kb - 1); render(); e.preventDefault(); }
-        if (e.key === 'Enter' && rows[kb]) pick(rows[kb].root);
+        if (e.key === 'Enter' && rows[kb]) { e.preventDefault(); pick(rows[kb].root); } // focus moves back to a button, which must not take this Enter
       };
       render();
       setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); });
@@ -844,82 +843,8 @@ class App extends Emitter {
     x.strokeStyle = v[v.length - 1] >= v[0] ? T.up : T.down; x.lineWidth = 3; x.lineJoin = 'round';
     x.beginPath(); v.forEach((p, i) => { const xx = i / (v.length - 1) * (W - 4) + 2, yy = H - 4 - (p - lo) / (hi - lo || 1) * (H - 8); i ? x.lineTo(xx, yy) : x.moveTo(xx, yy); }); x.stroke();
   }
-  async openIndicatorsDialog() {
-    if (registrySource() === 'loading') await loadRegistry();
-    const ch = this.active;
-    let tab = 'All', detail = null;
-    openDialog((d, close) => {
-      const defs = Object.values(registry());
-      const groups = ['Order Flow', ...[...new Set(defs.map(x => x.group || 'Other'))].filter(g => g !== 'Order Flow')];
-      d.innerHTML = `<div class="seg" role="tablist"></div>
-        <label class="search-card">${icon('search', 20, 1.8)}<input type="text" placeholder="Search indicators" aria-label="Search indicators"><span class="kbdh">⌘ I</span><span class="slots">${icon('layers', 14, 1.6)}<span class="cnt"></span></span></label>
-        <div class="list-card"></div>`;
-      const seg = d.querySelector('.seg'), inp = d.querySelector('input'), card = d.querySelector('.list-card'), cnt = d.querySelector('.cnt');
-      const added = id => ch.inds.list.filter(i => i.id === id);
-      const thumb = def => indicatorArtwork(def);
-      const renderSeg = () => {
-        seg.innerHTML = ['All', ...groups].map(g => `<button role="tab" aria-selected="${g === tab}" class="${g === tab ? 'active' : ''}" data-g="${escapeHTML(g)}">${escapeHTML(g)}</button>`).join('');
-        seg.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { tab = b.dataset.g; detail = null; render(); });
-      };
-      const full = () => ch.inds.counted() >= MAX_INDICATORS;
-      const studyRowHTML = st => {
-        const on = ch.studyOn(st.id);
-        return `<div class="ind-row" data-sid="${st.id}" role="button" tabindex="0">
-          <span class="ind-thumb">${thumb(st)}</span>
-          <div class="grow"><div class="t">${escapeHTML(studyTitle(st, ch.s.root))}<span class="badge-of">BUILT-IN</span></div><div class="d desc">${escapeHTML(studyDescription(st, ch.s.root))}</div><div class="m">Order Flow · ${st.position === 'pane' ? 'Own pane' : 'On price'} · no slot</div></div>
-          <div class="ind-add">${on ? `<button class="pill-btn outline" data-srm="${st.id}">Remove</button>` : `<button class="pill-btn" data-sadd="${st.id}">Add</button>`}<small>free</small></div></div>`;
-      };
-      const renderList = () => {
-        const q = inp.value.trim().toLowerCase();
-        const match = (title, id, group, desc) => !q || title.toLowerCase().includes(q) || id.includes(q) || (group || '').toLowerCase().includes(q) || (desc || '').toLowerCase().includes(q);
-        const list = defs.filter(x => (tab === 'All' || (x.group || 'Other') === tab) && match(x.title, x.id, x.group, x.description));
-        const studies = (tab === 'All' || tab === 'Order Flow') ? STUDIES.filter(st => match(st.title, st.id, 'order flow', st.desc)) : [];
-        const byG = new Map(groups.map(g => [g, []]));
-        for (const x of list) { const g = x.group || 'Other'; if (!byG.has(g)) byG.set(g, []); byG.get(g).push(x); }
-        const total = list.length + studies.length;
-        card.innerHTML = `<div class="lc-head"><div><div class="lc-title">${tab === 'All' ? 'Indicators' : escapeHTML(tab)}</div><div class="lc-sub">${total} available · order-flow studies are free; up to ${MAX_INDICATORS} others per chart</div></div></div>` +
-          [...byG].filter(([g, xs]) => xs.length || (g === 'Order Flow' && studies.length)).map(([g, xs]) => `${tab === 'All' ? `<div class="menu-sec" style="padding:14px 8px 6px">${escapeHTML(g)}</div>` : ''}` +
-            (g === 'Order Flow' ? studies.map(studyRowHTML).join('') : '') + xs.map(x => {
-            const on = added(x.id).length, of = isOrderFlow(x);
-            return `<div class="ind-row" data-id="${x.id}" role="button" tabindex="0">
-              <span class="ind-thumb">${thumb(x)}</span>
-              <div class="grow"><div class="t">${escapeHTML(x.title)}</div>${x.description ? `<div class="d desc">${escapeHTML(x.description)}</div>` : ''}<div class="m">${escapeHTML(x.group || '')} · ${x.position === 'pane' ? 'Own pane' : 'On price'}${(x.needs || []).includes('trades') ? ' · uses the tape' : ''}${of ? ' · no slot' : ''}</div></div>
-              <div class="ind-add">${on ? `<button class="pill-btn outline" data-rm="${x.id}">Remove</button>` : `<button class="pill-btn" data-add="${x.id}" ${!of && full() ? 'disabled' : ''}>Add</button>`}<small>${of ? 'free' : '1 slot'}</small></div></div>`;
-          }).join('')).join('') || '<div class="empty">No indicators match.</div>';
-        card.querySelectorAll('[data-add]').forEach(b => b.onclick = e => { e.stopPropagation(); if (!ch.inds.add(b.dataset.add)) return toast(`Up to ${MAX_INDICATORS} indicators per chart (order-flow studies are free).`); this.renderTicker(); render(); });
-        card.querySelectorAll('[data-rm]').forEach(b => b.onclick = e => { e.stopPropagation(); const x = added(b.dataset.rm).pop(); if (x) ch.inds.remove(x.uid); this.renderTicker(); render(); });
-        card.querySelectorAll('[data-sadd]').forEach(b => b.onclick = e => { e.stopPropagation(); ch.setStudy(b.dataset.sadd, true); this.renderTicker(); render(); });
-        card.querySelectorAll('[data-srm]').forEach(b => b.onclick = e => { e.stopPropagation(); ch.setStudy(b.dataset.srm, false); this.renderTicker(); render(); });
-        card.querySelectorAll('.ind-row').forEach(r => { r.onclick = e => { if (e.target.closest('button')) return; detail = r.dataset.sid ? { study: r.dataset.sid } : { id: r.dataset.id }; render(); }; r.onkeydown = e => { if (e.key === 'Enter') r.click(); }; });
-      };
-      // One page for a library indicator or a built-in study; settings use the shared layout.
-      const renderDetail = det => {
-        const st = det.study && STUDY[det.study], def = st || registry()[det.id], on = st && ch.studyOn(st.id);
-        const title = st ? studyTitle(st, ch.s.root) : def.title, text = st ? studyDescription(st, ch.s.root) : def.description;
-        const meta = [st ? 'Order Flow · built in' : def.group || '', def.position === 'pane' ? 'Own pane' : 'On price', ...(st ? [on ? 'on this chart' : 'not on this chart'] : [])].join(' · ');
-        card.innerHTML = `<button class="back-pill">${icon('chevron-left', 16, 2)} Back</button>
-          ${indicatorArtwork(def, { detail: true })}
-          <div class="detail-title">${escapeHTML(title)}</div>
-          <div class="detail-meta">${escapeHTML(meta)}</div>
-          ${text ? `<div class="detail-desc">${escapeHTML(text)}</div>` : ''}<div class="set-host"></div>`;
-        card.querySelector('.back-pill').onclick = () => { detail = null; render(); };
-        const host = card.querySelector('.set-host');
-        const done = () => { this.renderTicker(); close(); };
-        if (st) mountSettings(host, { ...this.studyOptions(ch, st.id), actions: on
-          ? [{ id: 'rm', label: 'Remove', run: () => { ch.setStudy(st.id, false); done(); } }, { id: 'apply', label: 'Apply', primary: true, run: v => { this.applyStudy(ch, st.id, v); close(); } }]
-          : [{ id: 'add', label: 'Add to chart', primary: true, run: v => { this.applyStudy(ch, st.id, v, true); done(); } }] });
-        else mountSettings(host, { key: 'ind:' + det.id, def, defaults: () => defaultInputsFor(det.id), settings: null, actions: [
-          { id: 'add', label: 'Add to chart', primary: true, disabled: !isOrderFlow(def) && full(), run: v => { ch.inds.add(det.id, packInputs(def, v.inputs, v.own), true, false, { tfs: v.tfs }); done(); } }] });
-      };
-      const render = () => {
-        renderSeg();
-        cnt.innerHTML = `<b>${ch.inds.counted()}</b> / ${MAX_INDICATORS}`;
-        if (detail) renderDetail(detail); else renderList();
-      };
-      inp.oninput = () => { detail = null; render(); };
-      render();
-      if (registrySource() === 'missing') toast('The indicator library failed to load. See the console.', 4000);
-    });
+  openIndicatorsDialog() {
+    return openIndicatorBrowser(this);
   }
   // what the shared settings layout needs to know about a built-in study
   studyOptions(ch, id) {

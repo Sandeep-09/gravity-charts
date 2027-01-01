@@ -26,3 +26,4 @@ export {
   mountIndicatorBrowser,
   openIndicatorBrowser,
 } from './browser.js';
+export { registerCategory } from './categories.js';

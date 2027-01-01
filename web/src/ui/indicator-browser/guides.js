@@ -261,7 +261,7 @@ export const INDICATOR_GUIDES = Object.freeze({
   volumebubbles: {
     shows: 'Circles or pill labels highlighting the heaviest price buckets inside unusually high-volume candles, chosen either by Z-score or automatic/manual volume tiers, plus an optional readout table.',
     howToRead: 'Pinpoints the specific price cluster inside a high-activity bar where most contracts traded and colours it by the dominant aggressor side in that bucket.',
-    dataNeeds: 'Chart bars plus trade tape or recorded footprint rows (`fp`). Needs 20 earlier bars for automatic floors; unavailable on price-only indices.',
+    dataNeeds: 'Chart bars plus trade tape or recorded footprint rows. Needs 20 earlier bars for automatic floors; unavailable on price-only indices.',
     limits: 'Only annotates bars passing the tier threshold, so quiet bars stay unmarked. Automatic thresholds depend on the prior 200-bar distribution and NSE sides are estimates.',
     plainWords: ['volume clusters', 'heavy volume', 'whales', 'unusual volume', 'volume spikes', 'price clusters', 'order flow'],
   },
@@ -317,14 +317,14 @@ export const INDICATOR_GUIDES = Object.freeze({
   footprintpoc: {
     shows: 'An overlay line connecting the Point of Control (single price level with highest captured volume) inside each footprint bar.',
     howToRead: 'Traces where the heaviest execution clustered bar by bar, highlighting whether bar-level acceptance is stepping up, down or stalling at a price.',
-    dataNeeds: 'Bars loaded with footprint price rows (`fp`). Exact on CME; estimated on NSE; unavailable on broker-only candles or index symbols.',
+    dataNeeds: 'Bars loaded with footprint price rows. Exact on CME; estimated on NSE; unavailable on broker-only candles or index symbols.',
     limits: 'No volume is inferred from OHLCV candles; bars without recorded footprint rows leave gaps, and ties keep the first highest-volume price.',
     plainWords: ['bar poc', 'point of control', 'heaviest price', 'footprint', 'volume profile'],
   },
   imbalancecount: {
     shows: 'A pane histogram counting diagonal buy imbalances (above zero) and diagonal sell imbalances (below zero) inside each footprint bar using the same ratio and minimum-volume rules as the footprint chart.',
     howToRead: 'Tall bars indicate candles where aggressive trade overwhelmed opposing liquidity across multiple price levels simultaneously.',
-    dataNeeds: 'Bars with recorded footprint price rows (`fp`). NSE trade sides are estimated; unavailable on price-only indices.',
+    dataNeeds: 'Bars with recorded footprint price rows. NSE trade sides are estimated; unavailable on price-only indices.',
     limits: 'Counts depend directly on ratio, minimum volume and tick row size settings; an empty opposing price level counts as 1 per standard diagonal imbalance rules.',
     plainWords: ['stacked imbalance', 'footprint imbalances', 'diagonal imbalance', 'aggressive buying', 'aggressive selling', 'order flow'],
   },
@@ -461,7 +461,7 @@ export const STUDY_GUIDES = Object.freeze({
   footprint: {
     shows: 'Bid × ask executed volume at every price tick inside each candle, with bar POC, value area, diagonal imbalances and optional delta/volume footer rows.',
     howToRead: 'Inspect where aggressive buying or selling concentrated inside each candle and where diagonal imbalances or high-volume nodes formed. Auto candles switches to candlesticks when zoomed out.',
-    dataNeeds: 'Bars with recorded footprint price rows (`fp`). Exact on CME NQ/GC; estimated from quote increments on NSE; unavailable on price-only indices.',
+    dataNeeds: 'Bars with recorded footprint price rows. Exact on CME NQ/GC; estimated from quote increments on NSE; unavailable on price-only indices.',
     limits: 'Needs sufficient horizontal zoom (~60 px per bar in Auto mode) to read numbers; broker OHLCV history without captured flow stays plain candles.',
     plainWords: ['volume footprint', 'cluster chart', 'bid ask ladder', 'imbalance', 'order flow', 'bar profile'],
   },
