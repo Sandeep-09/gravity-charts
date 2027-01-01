@@ -1,6 +1,10 @@
 # Gravity Charts
 
-One chart application for NQ and GC on Probe/Rithmic, Nifty 50 index and Nifty futures on Dhan, and the complete NSE F&O cash-stock universe on Dhan. Plain ES modules and Canvas 2D in the browser; Node.js 24+ on the server. The chart, market-data ingestion, and optional CLI agent worker remain separate processes.
+One chart application that works with any market data API. **Rithmic** (CME NQ and GC, order by order) and **Dhan** (Nifty index, Nifty futures and the NSE F&O cash stocks) are built in. Any other API connects through a small adapter that writes the documented event format: see [connect another API](docs/DATA-SOURCES.md).
+
+What you see depends on what the source sends. Trades alone give candles, footprints and delta; depth adds the order book and heatmap; order IDs add the Level 3 tools. Missing data is shown as unavailable, never invented.
+
+Plain ES modules and Canvas 2D in the browser; Node.js 24+ on the server. The chart, market-data ingestion, and optional CLI agent worker remain separate processes.
 
 The NSE installation runs on **HostBRR** (`ssh traderpro`), loopback port **8791**, from `/srv/gravity-charts`. Its recorder history is in `/var/lib/gravity-charts/data`. NQ/GC remain on Kira. The Mac's persistent chart tunnel keeps the existing `http://localhost:8791` origin, preserving browser settings, drawings and installed extensions.
 
@@ -38,7 +42,7 @@ Bar Pattern uses a recorded OHLC snapshot from the selected range. Ghost Feed is
 
 ## Indicators
 
-The library contains 62 definitions, alongside the chart's existing built-in order-flow surfaces. New definitions include MA Ribbon, cumulative session returns, key levels, CVD by trade size, CVD flow dominance, volume ratio, depth/pressure studies, and external economic/positioning series. Existing session/visible volume profiles remain the authoritative built-in implementations.
+The library has 154 indicators alongside the chart's 10 built-in order-flow studies, sorted into nine categories in one Indicators window (Cmd/Ctrl+I). They include MA Ribbon, cumulative session returns, key levels, CVD by trade size, CVD flow dominance, volume ratio, depth/pressure studies, and external economic/positioning series. Existing session/visible volume profiles remain the authoritative built-in implementations.
 
 Missing history, uncaptured order flow, stale books, and unavailable external data are shown explicitly. The Dhan classification remains estimated. Daily macro observations are dated by observation date, not publication timestamp; they must not be treated as release-time historical signals. See [indicator details](web/src/indicators/README.md) and [external sources](server/src/extdata/README.md).
 
